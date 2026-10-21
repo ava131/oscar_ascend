@@ -1,7 +1,7 @@
 """Archive #94/#95/#125: failures/stale results cannot become valid scores.
 User rule: exactly ten successful runs, mean of the highest three.
 """
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
 import io
 from pathlib import Path
@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from tools.phase import PhaseResult
-from tools.run_sink_recent_sweep import (BENCH_COMMAND, aggregate, evaluate_round,
-    main, run_config, score_from_workdir, write_summary)
+from tools.run_sink_recent_sweep import (BENCH_COMMAND, aggregate, benchmark_identity,
+    evaluate_round, main, run_config, score_from_workdir, write_summary)
 
 
 def make_result(work, accuracy):
@@ -138,6 +138,26 @@ class RoundTests(unittest.TestCase):
             report = json.loads((Path(temporary) / "summary.json").read_text())
             self.assertEqual(report["completed_configs"], 2)
             self.assertEqual(report["status"], "complete")
+
+    def test_identity_skips_dead_config_entries(self):
+        # Real machine 2026-10-21: dangling configs/models/vllm_api/vllm_api_chat_temp.py
+        # symlink was listed by rglob but unreadable, aborting the sweep pre-flight.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "ais_bench/benchmark"
+            models = root / "configs/models/vllm_api"
+            models.mkdir(parents=True)
+            good = models / "vllm_api_stream_chat.py"
+            good.write_text("models = []\n")
+            (models / "vllm_api_chat_temp.py").symlink_to(models / "missing_target.py")
+            spec = SimpleNamespace(submodule_search_locations=[str(root)])
+            with patch("tools.run_sink_recent_sweep.shutil.which",
+                       return_value="/fake/ais_bench"), \
+                 patch("tools.run_sink_recent_sweep.importlib.util.find_spec",
+                       return_value=spec), \
+                 redirect_stderr(io.StringIO()) as errors:
+                identity = benchmark_identity()
+            self.assertEqual(list(identity["config_sha256"]), [str(good.resolve())])
+            self.assertIn("vllm_api_chat_temp.py", errors.getvalue())
 
     def test_plan_never_starts_service_or_benchmark(self):
         with patch("tools.run_sink_recent_sweep.run_config") as run, \

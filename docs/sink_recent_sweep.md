@@ -52,6 +52,9 @@ Outputs under `--output`:
 
 - `summary.csv` / `summary.json`: configuration results and ranking of complete rounds.
 - `manifest.json`: source/config identity and installed AISBench config hashes.
+  Unreadable entries in the benchmark tree (e.g. dangling symlinks under
+  `configs`) are ignored and reported: AISBench cannot load them, so they are
+  not part of the resume identity.
 - `sink-N_recent-M/result.json`: latest round status and all run scores.
 - `sink-N_recent-M/round-*/`: effective target, live service log, cleanup evidence,
   and `eval-01` through `eval-10`, each with command, exit code, log and AISBench artifacts.

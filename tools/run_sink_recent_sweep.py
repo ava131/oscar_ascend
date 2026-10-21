@@ -164,8 +164,18 @@ def benchmark_identity():
     files = {}
     for root in spec.submodule_search_locations:
         for path in sorted(Path(root).rglob("*.py")):
-            if "configs" in path.parts:
-                files[str(path.resolve())] = hashlib.sha256(path.read_bytes()).hexdigest()
+            if "configs" not in path.parts:
+                continue
+            try:
+                content = path.read_bytes()
+            except OSError as error:
+                # 2026-10-21 real machine: benchmark trees can carry dangling
+                # symlinks under configs (FileNotFoundError on read). AISBench
+                # cannot load such entries either, so they are outside identity.
+                print(f"[sweep] ignoring unreadable AISBench config entry {path}: {error}",
+                      file=sys.stderr, flush=True)
+                continue
+            files[str(path.resolve())] = hashlib.sha256(content).hexdigest()
     if not files:
         raise ValueError("cannot identify installed AISBench configs for safe resume")
     return {"executable": executable, "config_sha256": files}
