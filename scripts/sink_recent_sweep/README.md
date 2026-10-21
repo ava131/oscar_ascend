@@ -1,5 +1,8 @@
 # Manual sink/recent sweep
 
+For the combined automatic ten-run/top-three workflow, use
+`bash scripts/run_sink_recent_sweep.sh`. See `docs/sink_recent_sweep.md`.
+
 Run one .sh at a time from any working directory. Wait for service readiness, then run your usual evaluation in another terminal. Save its result in results.csv. Stop the service with Ctrl-C and wait for worker cleanup before starting the next script.
 
 Start with sink-64_recent-256.sh (current default), then the paper pairs 32/128, 128/512, 256/1024. The 0/0 pair is a no-protection ablation. Cross-pairs isolate sink and recent effects. All scripts accept --rear-cards, --model, and --plan through the existing launcher. --plan does not start a service.
