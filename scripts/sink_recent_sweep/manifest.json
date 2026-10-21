@@ -1,0 +1,150 @@
+{
+  "paper": "https://arxiv.org/html/2605.17757v1#S5.SS3",
+  "paper_pairs": [
+    [
+      0,
+      0
+    ],
+    [
+      32,
+      128
+    ],
+    [
+      64,
+      256
+    ],
+    [
+      128,
+      512
+    ],
+    [
+      256,
+      1024
+    ]
+  ],
+  "scope": "all requested combinations; cross-pairs are extensions, not paper experiments",
+  "runtime_validation": "native page padding must fit sink+recent+MTP; checked at service startup",
+  "accuracy": "not_measured",
+  "performance": "not_measured",
+  "runs": [
+    {
+      "sink": 0,
+      "recent": 0,
+      "config": "sink-0_recent-0.json",
+      "script": "sink-0_recent-0.sh",
+      "paper_pair": true
+    },
+    {
+      "sink": 32,
+      "recent": 128,
+      "config": "sink-32_recent-128.json",
+      "script": "sink-32_recent-128.sh",
+      "paper_pair": true
+    },
+    {
+      "sink": 32,
+      "recent": 256,
+      "config": "sink-32_recent-256.json",
+      "script": "sink-32_recent-256.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 32,
+      "recent": 512,
+      "config": "sink-32_recent-512.json",
+      "script": "sink-32_recent-512.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 32,
+      "recent": 1024,
+      "config": "sink-32_recent-1024.json",
+      "script": "sink-32_recent-1024.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 64,
+      "recent": 128,
+      "config": "sink-64_recent-128.json",
+      "script": "sink-64_recent-128.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 64,
+      "recent": 256,
+      "config": "sink-64_recent-256.json",
+      "script": "sink-64_recent-256.sh",
+      "paper_pair": true
+    },
+    {
+      "sink": 64,
+      "recent": 512,
+      "config": "sink-64_recent-512.json",
+      "script": "sink-64_recent-512.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 64,
+      "recent": 1024,
+      "config": "sink-64_recent-1024.json",
+      "script": "sink-64_recent-1024.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 128,
+      "recent": 128,
+      "config": "sink-128_recent-128.json",
+      "script": "sink-128_recent-128.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 128,
+      "recent": 256,
+      "config": "sink-128_recent-256.json",
+      "script": "sink-128_recent-256.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 128,
+      "recent": 512,
+      "config": "sink-128_recent-512.json",
+      "script": "sink-128_recent-512.sh",
+      "paper_pair": true
+    },
+    {
+      "sink": 128,
+      "recent": 1024,
+      "config": "sink-128_recent-1024.json",
+      "script": "sink-128_recent-1024.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 256,
+      "recent": 128,
+      "config": "sink-256_recent-128.json",
+      "script": "sink-256_recent-128.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 256,
+      "recent": 256,
+      "config": "sink-256_recent-256.json",
+      "script": "sink-256_recent-256.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 256,
+      "recent": 512,
+      "config": "sink-256_recent-512.json",
+      "script": "sink-256_recent-512.sh",
+      "paper_pair": false
+    },
+    {
+      "sink": 256,
+      "recent": 1024,
+      "config": "sink-256_recent-1024.json",
+      "script": "sink-256_recent-1024.sh",
+      "paper_pair": true
+    }
+  ]
+}
