@@ -122,10 +122,119 @@ def test_causal_partition_has_no_duplicates_or_missing_positions(length):
 
 def test_snapshot_capacity_mismatch_is_not_an_int2_window_substitution():
     page = HybridPageLayout(SlotLayout(256), 15360, 393216, 768)
-    with pytest.raises(ValueError, match="exact prefix snapshots need"):
-        SnapshotLayout(page, 64, 256, 3)
+    snapshot = SnapshotLayout(page, 64, 256, 3)
+    assert snapshot.storage_mode == "separate"
+    assert snapshot.extra_bytes_per_page == (snapshot.required_bytes+31)//32*32
 
 
 def test_current_chunk_is_uncompressed_without_recovering_history():
     assert causal_segments(50000, 50003, 64, 256) == (
         (0, 64), (64, 49748), (49748, 50000), (50000, 50004))
+
+
+@pytest.mark.parametrize("sink,recent", [(1024,2048),(63,257),(0,1),(0,2049),(2304,2301)])
+def test_flexible_snapshot_storage_isolation_and_stable_addresses(sink, recent):
+    page = HybridPageLayout(SlotLayout(256, metadata_bytes=4), 15360, 393216, 768,
+                            native_page_size_bytes=801792)
+    layout = SnapshotLayout(page, sink, recent, 3)
+    raw = torch.full((page.page_size_bytes*2,), 91, dtype=torch.uint8)
+    before = raw.clone()
+    k,v,t = layout.allocate_views(raw,2)
+    addresses = [x.data_ptr() for x in (k,v,t)]
+    for value in (1,2,3):
+        k.fill_(value);v.fill_(value+1);t.fill_(value)
+        assert [x.data_ptr() for x in (k,v,t)] == addresses
+    assert t.stride(0)*8 == layout.page_stride_bytes
+    assert all(tensor[page].data_ptr()%32==0 for tensor in (k,v) for page in range(2))
+    if layout.storage_mode == "separate":
+        assert torch.equal(raw,before)
+        assert k.untyped_storage().data_ptr() != raw.data_ptr()
+    else:
+        assert torch.equal(raw[:2*(15360+393216)],before[:2*(15360+393216)])
+
+
+@pytest.mark.parametrize("sink,recent,spec", [(True,1,3),(1,False,3),(1,0,3),
+    (-1,1,3),(1,-1,3),(1,1,True),(1.0,1,3),(1,1.0,3),(2305,1,3),(1,2302,3),
+    (2**64,1,3),(1,2**64,3),(1,1,2**64)])
+def test_flexible_snapshot_rejects_invalid_inputs(snapshot,sink,recent,spec):
+    with pytest.raises(ValueError):SnapshotLayout(snapshot.page,sink,recent,spec)
+
+
+def test_padding_fit_boundary_and_no_allocation_failure_fallback(monkeypatch,snapshot):
+    page = snapshot.page
+    # D256/H1 is 1032 bytes per row; 381 rows fit, 382 do not.
+    assert SnapshotLayout(page,64,314,3).storage_mode == "padding"
+    big = SnapshotLayout(page,64,315,3)
+    assert big.storage_mode == "separate"
+    raw = torch.empty(page.page_size_bytes,dtype=torch.uint8)
+    def fail(*args,**kwargs):raise RuntimeError("out of memory")
+    monkeypatch.setattr(torch,"empty",fail)
+    with pytest.raises(RuntimeError,match="out of memory"):big.allocate_views(raw,1)
+
+
+@pytest.mark.parametrize("sink,recent", [(1024,2048),(63,257),(0,2049),(2304,2301)])
+@pytest.mark.parametrize("accepted", range(4))
+def test_large_odd_zero_max_windows_prefix_chunking_reuse_and_mtp(snapshot,sink,recent,accepted):
+    layout=SnapshotLayout(snapshot.page,sink,recent,3)
+    block=layout.page.block_size
+    values=torch.full((5,layout.rows),-1,dtype=torch.int64)
+    tags=torch.full_like(values,-1)
+    # Chunked prefill spanning complete pages, then a prefix hit at page 3.
+    for start,end in ((0,777),(777,block+1),(block+1,4*block+9)):
+        _publish_raw(values,tags,((p,p+100000) for p in range(start,end)),
+                     block_size=block,sink=sink,ring=layout.ring_tokens)
+    for context in (block,3*block,4*block):
+        for p in list(range(min(sink,context)))+list(range(max(sink,context-recent),context)):
+            page,off=divmod(p,block);row=layout.row_for_position(p)
+            assert tags[page,row]==off and values[page,row]==p+100000
+    # A fork shares only complete prefix pages and writes a fresh private page.
+    prefix=values[:3].clone()
+    context=3*block
+    _publish_raw(values,tags,((p,p+200000) for p in range(context,context+4)),
+                 block_size=block,sink=sink,ring=layout.ring_tokens)
+    assert torch.equal(values[:3],prefix)
+    end=context+1+accepted
+    for p in range(max(sink,end-recent),end):
+        page,off=divmod(p,block);row=layout.row_for_position(p)
+        assert tags[page,row]==off
+        assert values[page,row]==p+(100000 if p<context else 200000)
+    # Recycle first page for a new request, including zero-sink geometry.
+    _publish_raw(values,tags,((p,p+300000) for p in range(400)),
+                 block_size=block,sink=sink,ring=layout.ring_tokens)
+    for p in set(range(min(sink,400))) | set(range(max(sink,400-recent),400)):
+        assert values[0,layout.row_for_position(p)]==p+300000
+
+
+def test_snapshot_allocation_overflow_is_rejected_before_torch_allocation(snapshot):
+    with pytest.raises(ValueError,match="int64 byte addressing"):
+        snapshot.allocate_views(torch.empty(1,dtype=torch.uint8),2**63)
+
+
+@pytest.mark.parametrize("mode", ["none","align"])
+def test_window_bounds_come_from_runtime_page_geometry(mode):
+    page=HybridPageLayout(SlotLayout(256,metadata_bytes=4),30720,393216,
+                          262144 if mode=="none" else 768,
+                          native_page_size_bytes=817152,native_mamba_cache_mode=mode)
+    maximum=SnapshotLayout(page,page.block_size,page.block_size-3,3)
+    assert maximum.ring_tokens==page.block_size
+    assert maximum.sink_tokens==(2688 if mode=="none" else 2304)
+    with pytest.raises(ValueError,match="sink must fit"):
+        SnapshotLayout(page,page.block_size+1,1,3)
+    with pytest.raises(ValueError,match="retention must fit"):
+        SnapshotLayout(page,0,page.block_size-2,3)
+
+
+def test_startup_snapshot_evidence_is_durable_without_device_claim(tmp_path,monkeypatch,capsys):
+    import json
+    from oscar_ascend.integration.snapshot_budget import report
+    target=tmp_path/'effective-target.json'
+    target.write_text('{}')
+    monkeypatch.setenv('OSCAR_TARGET_CONFIG',str(target))
+    report('snapshot_allocation',allocation_completed=True,device_validation=False,
+           physical_blocks=7,total_allocated_bytes=123)
+    records=list(tmp_path.glob('snapshot-storage-*.jsonl'))
+    assert len(records)==1
+    record=json.loads(records[0].read_text())
+    assert record['allocation_completed'] and not record['device_validation']
+    assert record['physical_blocks']==7 and record['total_allocated_bytes']==123
+    assert 'snapshot_allocation' in capsys.readouterr().out

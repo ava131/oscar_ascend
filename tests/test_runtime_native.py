@@ -208,7 +208,8 @@ def native_groups(native_specs, monkeypatch, request):
         "group_and_unify_kv_cache_specs", "get_uniform_page_size", "is_kv_cache_page_size_uniform",
         "unify_kv_cache_spec_page_size", "_get_kv_cache_groups_uniform_page_size", "create_kv_cache_group_specs",
         "_pool_bytes_per_block", "get_num_blocks", "get_kv_cache_config_from_groups", "may_override_num_blocks",
-        "KVCacheBlock", "FreeKVCacheBlockQueue", "BlockHashListWithBlockSize"}
+        "KVCacheBlock", "FreeKVCacheBlockQueue", "BlockHashListWithBlockSize",
+        "get_kv_cache_configs", "_project_kv_cache_groups_to_worker"}
     utils = definitions(
         "references/vllm/vllm/v1/core/kv_cache_utils.py", "native_grouping_contract", functions,
         {**interface.__dict__, "__name__": "native_grouping_contract", "math": math,
@@ -435,10 +436,12 @@ def test_uncached_native_input_batch_keeps_mamba_slots_and_splits_full_pages(nat
     assert runner.input_batch.max_num_blocks_per_req == [94, 4, 4, 4]
 
 
+@pytest.mark.parametrize("window", [(64,256),(1024,2048),(0,2049),(63,257)])
 @pytest.mark.parametrize("prefix", [True, False])
-def test_real_native_gdn_reshape_runs_with_original_objects_and_byte_ranges(native_specs, monkeypatch, prefix):
+def test_real_native_gdn_reshape_runs_with_original_objects_and_byte_ranges(native_specs, monkeypatch, prefix, window):
     interface, ours, registry = native_specs
     full_name = "language_model.model.layers.3.self_attn.attn"
+    alias_name = "mtp.layers.0.self_attn.attn"
     gdn_name = "language_model.model.layers.0.linear_attn"
     native_gdn = interface.MambaSpec(block_size=768 if prefix else 262144,
                                    shapes=((3, 2560), (12, 128, 128)),
@@ -446,9 +449,9 @@ def test_real_native_gdn_reshape_runs_with_original_objects_and_byte_ranges(nati
                                    mamba_cache_mode="align" if prefix else "none")
     native_full = interface.FullAttentionSpec(block_size=768, num_kv_heads=1, head_size=256,
                                              dtype=torch.bfloat16, page_size_padded=801792)
-    specs = ours.transform_native_specs({full_name: native_full, gdn_name: native_gdn})
+    specs = ours.transform_native_specs({full_name: native_full, alias_name: native_full, gdn_name: native_gdn})
     groups = [interface.KVCacheGroupSpec([name], spec) for name, spec in specs.items()]
-    config = interface.KVCacheConfig(3, [interface.KVCacheTensor(3 * 801792, [full_name, gdn_name])], groups)
+    config = interface.KVCacheConfig(3, [interface.KVCacheTensor(3 * 801792, [full_name, alias_name, gdn_name])], groups)
     native = definitions(
         "references/vllm-ascend/vllm_ascend/worker/model_runner_v1.py", "native_runner_contract",
         set(), {"torch": torch, "math": math, **interface.__dict__}, monkeypatch,
@@ -463,13 +466,13 @@ def test_real_native_gdn_reshape_runs_with_original_objects_and_byte_ranges(nati
     runner._kv_cache_spec_attn_group_iterator = lambda: iter(
         SimpleNamespace(backend=object(), layer_names=g.layer_names, kv_cache_spec=g.kv_cache_spec) for g in groups)
     allocation = torch.full((3 * 801792,), 37, dtype=torch.int8)
-    raw = {full_name: allocation, gdn_name: allocation}
+    raw = {full_name: allocation, alias_name: allocation, gdn_name: allocation}
     gdn_original_bytes = allocation[:3 * (15360 + 393216)].clone()
-    provider = AscendRuntimeProvider({"sink_tokens": 64, "recent_tokens": 256,
+    provider = AscendRuntimeProvider({"sink_tokens": window[0], "recent_tokens": window[1],
                                      "speculative_config": {"num_speculative_tokens": 3}})
     rotation = SimpleNamespace(key_transposed=torch.eye(256), value_transposed=torch.eye(256),
                                inverse_value_transposed=torch.eye(256), hadamard=False)
-    monkeypatch.setattr(provider, "_rotations", lambda *_args: {full_name: rotation})
+    monkeypatch.setattr(provider, "_rotations", lambda *_args: {full_name: rotation, alias_name: rotation})
     monkeypatch.setattr(provider, "ensure_workspace", lambda *_args: SimpleNamespace(
         geometry=SimpleNamespace(tokens=16384, total_bytes=1)))
     previous_skip_set = runner.runner_only_attn_layers
@@ -482,7 +485,17 @@ def test_real_native_gdn_reshape_runs_with_original_objects_and_byte_ranges(nati
     assert ssm.data_ptr() == allocation.data_ptr() + 3 * 15360
     assert conv.dtype == ssm.dtype == torch.bfloat16
     assert views[full_name].shape == (3, 2304 if prefix else 2816, 1, 136)
-    assert provider.layers[full_name].window_key.data_ptr() >= allocation.data_ptr() + 3 * (15360 + 393216)
+    state=provider.layers[full_name]
+    if state.snapshots.storage_mode=="padding":
+        assert state.window_key.data_ptr() >= allocation.data_ptr() + 3 * (15360 + 393216)
+    else:
+        assert state.window_key.untyped_storage().data_ptr()!=allocation.data_ptr()
+        assert torch.all(allocation==37)
+    assert torch.all(state.window_tags==-1)
+    alias=provider.layers[alias_name]
+    assert alias.window_key is state.window_key
+    assert alias.window_value is state.window_value
+    assert alias.window_tags is state.window_tags
     torch.testing.assert_close(allocation[:gdn_original_bytes.numel()], gdn_original_bytes, rtol=0, atol=0)
 
 
@@ -733,3 +746,97 @@ def test_aligned_metadata_width_survives_native_spec_copy_and_keeps_gdn(native_s
     assert ours.OscarFullAttentionSpec.merge([physical,copy.deepcopy(physical)])==physical
     with pytest.raises(AssertionError):
         ours.OscarFullAttentionSpec.merge([physical,ours.transform_native_specs({"full":full,"gdn":gdn})["full"]])
+
+
+@pytest.mark.parametrize("native_groups", [True,False], indirect=True)
+@pytest.mark.parametrize("window", [(64,256),(1024,2048),(0,2049),(63,257)])
+def test_snapshot_budget_native_grouping_and_rank_reconciliation(native_groups,monkeypatch,window):
+    from oscar_ascend.integration.snapshot_budget import budget_configs,owner_layouts
+    from functools import partial
+    interface,ours,registry,utils,config,groups=native_groups
+    sink,recent=window
+    groups=copy.deepcopy(groups)
+    for group in groups:
+        if isinstance(group.kv_cache_spec,ours.OscarFullAttentionSpec):
+            group.kv_cache_spec=replace(group.kv_cache_spec,sink_tokens=sink,recent_tokens=recent)
+    worker={name:g.kv_cache_spec for g in groups for name in g.layer_names}
+    config.model_config=SimpleNamespace(original_max_model_len=262144,max_model_len=262144)
+    utils.partial=partial
+    utils._check_enough_kv_cache_memory=lambda *args:None
+    utils._max_memory_usage_bytes_from_groups=lambda *args:0
+    utils._estimate_max_model_len_from_groups=lambda *args:0
+    utils._report_kv_cache_config=lambda *args:None
+    native_bytes=utils._pool_bytes_per_block(groups)
+    one=utils.get_kv_cache_config_from_groups(config,groups,native_bytes)
+    layouts=owner_layouts(one)
+    assert len([x for x in layouts if x is not None])==17  # includes draft storage
+    extra=sum(x.extra_bytes_per_page for x in layouts if x is not None)
+    cost=native_bytes+extra
+    budgets=[cost*100+cost-1,cost*73]
+    original_specs=copy.deepcopy(worker)
+    result=budget_configs(utils.get_kv_cache_configs,utils,config,[worker,worker],budgets)
+    assert [x.num_blocks for x in result]==[73,73]
+    assert all(sum(t.size for t in x.kv_cache_tensors)==73*native_bytes for x in result)
+    assert worker==original_specs
+    assert config.cache_config.num_gpu_blocks_override is None
+    config.cache_config.num_gpu_blocks_override=74
+    with pytest.raises(ValueError,match="exceeds measured"):
+        budget_configs(utils.get_kv_cache_configs,utils,config,[worker,worker],budgets)
+    config.cache_config.num_gpu_blocks_override=12
+    assert [x.num_blocks for x in budget_configs(utils.get_kv_cache_configs,utils,config,[worker,worker],budgets)]==[12,12]
+    config.cache_config.num_gpu_blocks_override=None
+    with pytest.raises(ValueError,match="insufficient memory"):
+        budget_configs(utils.get_kv_cache_configs,utils,config,[worker],[cost-1])
+
+
+def test_snapshot_budget_counts_shared_full_storage_once(native_groups):
+    from oscar_ascend.integration.snapshot_budget import owner_layouts
+    interface,ours,_,utils,config,groups=native_groups
+    spec=replace(groups[0].kv_cache_spec,sink_tokens=1024,recent_tokens=2048)
+    shared=[interface.KVCacheGroupSpec(layer_names=[name],kv_cache_spec=spec)
+            for name in ("full","mtp")]
+    one=utils.get_kv_cache_config_from_groups(config,shared,spec.page_size_bytes)
+    assert len(one.kv_cache_tensors)==1
+    layouts=owner_layouts(one)
+    assert len(layouts)==1 and layouts[0].extra_bytes_per_page==3173408
+
+
+@pytest.mark.parametrize("sink,recent", [(True,2048),(1024,False),(1.5,2048),(1024,0)])
+def test_runtime_rejects_uncoerced_window_inputs(native_groups,sink,recent):
+    spec=native_groups[-1][0].kv_cache_spec
+    provider=AscendRuntimeProvider(dict(sink_tokens=sink,recent_tokens=recent,
+                                      speculative_config=dict(num_speculative_tokens=3)))
+    with pytest.raises(ValueError):provider._snapshot_layout(spec)
+
+
+def test_runtime_serializes_window_geometry_for_controller_budget(native_specs):
+    interface,ours,_=native_specs
+    full=interface.FullAttentionSpec(block_size=768,num_kv_heads=1,head_size=256,
+                                    dtype=torch.bfloat16,page_size_padded=801792)
+    gdn=interface.MambaSpec(block_size=768,shapes=((3,2560),(12,128,128)),
+                           dtypes=(torch.bfloat16,torch.bfloat16),page_size_padded=801792,
+                           num_speculative_blocks=3,mamba_cache_mode="align")
+    provider=AscendRuntimeProvider(dict(sink_tokens=1024,recent_tokens=2048,
+                                      speculative_config=dict(num_speculative_tokens=3)))
+    specs=provider.transform_kv_cache_specs(None,{"full":full,"mtp":full,"gdn":gdn})
+    assert specs["gdn"] is gdn
+    for name in ("full","mtp"):
+        spec=copy.deepcopy(specs[name])
+        assert (spec.sink_tokens,spec.recent_tokens,spec.speculative_tokens)==(1024,2048,3)
+        assert spec.copy_with_new_block_size(128).sink_tokens==1024
+
+
+def test_worker_rejects_budget_geometry_drift_before_allocating(native_groups,monkeypatch):
+    interface,ours,_,utils,config,groups=native_groups
+    native_bytes=utils._pool_bytes_per_block(groups)
+    pool=utils.get_kv_cache_config_from_groups(config,groups,native_bytes*2)
+    specs={name:g.kv_cache_spec for g in groups for name in g.layer_names}
+    runner=SimpleNamespace(device="cpu",vllm_config=SimpleNamespace(kv_transfer_config=None),
+                           _get_layer_kv_cache_specs=lambda _:specs)
+    provider=AscendRuntimeProvider(dict(sink_tokens=1024,recent_tokens=2048,
+                                      speculative_config=dict(num_speculative_tokens=3)))
+    # Host seam double only: any actual tensor allocation must be unreachable.
+    monkeypatch.setattr(torch,"device",lambda _:SimpleNamespace(type="npu"))
+    monkeypatch.setattr(torch,"zeros",lambda *a,**k:pytest.fail("allocated before geometry validation"))
+    with pytest.raises(OscarReadinessError,match="controller budget"):
+        provider.allocate_kv_cache_tensors(runner,pool,None)

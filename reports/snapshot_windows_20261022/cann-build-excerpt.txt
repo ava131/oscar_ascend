@@ -1,0 +1,22 @@
+87: [ 14%] Built target oscar_ascend_kernels_precompile
+288: [ 29%] Built target oscar_ascend_kernels_preprocess
+402: [ 55%] Built target oscar_ascend_kernels_aic_device
+721: [ 70%] Built target oscar_ascend_kernels_host
+752: [ 74%] Built target oscar_ascend_kernels_aiv_device
+755: [ 74%] Built target oscar_ascend_kernels_merge_obj
+757: [ 75%] Built target oscar_ascend_kernels_host_stub_obj
+758: [ 77%] Linking CXX shared library lib/liboscar_ascend_kernels_035e573b833f4487.so
+762: [ 77%] Built target oscar_ascend_kernels
+767: /home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/site-packages/torch/include/torch/csrc/api/include/torch/all.h:5:2: error: #error C++20 or later compatible compiler is required to use PyTorch.
+772: /home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/site-packages/torch/include/torch/csrc/api/include/torch/all.h:5:2: error: #error C++20 or later compatible compiler is required to use PyTorch.
+782: /home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/site-packages/torch/include/ATen/ATen.h:5:2: error: #error C++20 or later compatible compiler is required to use ATen.
+792: /home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/site-packages/torch/include/ATen/ATen.h:5:2: error: #error C++20 or later compatible compiler is required to use ATen.
+808: /usr/include/c++/12/bits/unique_ptr.h:543:15: error: expected identifier before ‘__remove_cv’
+811: /usr/include/c++/12/bits/unique_ptr.h:543:27: error: expected ‘(’ before ‘=’ token
+815: /usr/include/c++/12/bits/unique_ptr.h:543:27: error: expected type-specifier before ‘=’ token
+816: /usr/include/c++/12/bits/unique_ptr.h:543:27: error: expected unqualified-id before ‘=’ token
+817: /usr/include/c++/12/bits/unique_ptr.h:549:69: error: wrong number of template arguments (1, should be 2)
+827: /usr/include/c++/12/bits/unique_ptr.h:549:71: error: template argument 1 is invalid
+830: /usr/include/c++/12/bits/unique_ptr.h:549:73: error: template argument 2 is invalid
+846: /usr/include/c++/12/bits/unique_ptr.h:543:15: error: expected identifier before ‘__remove_cv’
+849: /usr/include/c++/12/bits/unique_ptr.h:543:27: error: expected ‘(’ before ‘=’ token

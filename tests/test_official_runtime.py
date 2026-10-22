@@ -161,7 +161,9 @@ def test_missing_v4_operator_fails_before_npu_availability(monkeypatch,missing):
     import json
     from pathlib import Path
     from oscar_ascend.runtime import AscendRuntimeProvider
-    from oscar_ascend.ops import loader
+    # Native/plugin tests can replace sys.modules entries; patch the canonical module.
+    import importlib
+    loader = importlib.import_module("oscar_ascend.ops.loader")
     from tools.serving_variants import variant_config
     config=variant_config(json.loads(Path('configs/target.json').read_text()),'candidate')
     config['experimental_current_only']=False
@@ -173,3 +175,16 @@ def test_missing_v4_operator_fails_before_npu_availability(monkeypatch,missing):
     monkeypatch.setattr(loader,'require_capabilities',require)
     monkeypatch.setattr(torch,'npu',NS(is_available=lambda:pytest.fail('must reject missing capability first')),raising=False)
     with pytest.raises(loader.OperatorUnavailable,match=missing):provider.assert_ready()
+
+
+@pytest.mark.parametrize('n,later,name',[
+    (8,False,'attention_cv_official_decode_out'),
+    (8,True,'attention_cv_official_decode_q1_out'),
+    (256,False,'attention_cv_official_cluster4_out'),
+    (8192,False,'attention_cv_official_cluster16_out'),
+])
+def test_large_window_candidate_dispatch_uses_separate_snapshot_buffers(n,later,name):
+    from test_runtime import test_forward_dispatches_native_draft_strides_and_int32_slots_in_order
+    test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(
+        n,1,1,n,16,later,True,True,True,_member_pipeline=True,_c16_l1=True,
+        _bf16_expected=name,_aligned=True,_official=True,_snapshot_window=(1024,2048))

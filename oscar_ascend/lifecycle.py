@@ -21,18 +21,49 @@ class SnapshotLayout:
         for name in ("sink_tokens", "recent_tokens", "speculative_tokens"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 0:
                 raise ValueError(f"{name} must be a nonnegative integer")
-        if self.ring_tokens <= 0:
+        if self.recent_tokens <= 0:
             raise ValueError("precise recent ring must contain at least one token")
         if self.sink_tokens > self.page.block_size:
             raise ValueError("sink must fit the first logical FULL page")
         if self.ring_tokens > self.page.block_size:
             raise ValueError("recent plus speculative retention must fit a FULL page")
-        if self.required_bytes > self.page.native_padding_bytes:
-            raise ValueError(
-                f"exact prefix snapshots need {self.required_bytes} bytes/page; "
-                f"native padding provides {self.page.native_padding_bytes}")
-        if self.page.native_padding_bytes % 8:
-            raise ValueError("snapshot page stride must be int64 aligned")
+        if self.rows > 2**31 - 1 or self.required_bytes > 2**63 - 1:
+            raise ValueError("snapshot geometry exceeds the device integer ABI")
+        if self.key_bytes % 32 or self.value_bytes % 32:
+            raise ValueError("snapshot K/V regions must preserve 32-byte DMA alignment")
+
+    @property
+    def storage_mode(self):
+        return ("padding" if self.required_bytes <= self.page.native_padding_bytes
+                and self.page.native_padding_bytes % 32 == 0 else "separate")
+
+    @property
+    def page_stride_bytes(self):
+        # Existing readers use aligned DataCopy for single K/V rows. Odd
+        # token counts leave tags at an 8-byte boundary; round only storage,
+        # never sink/recent geometry, to preserve the next page's DMA alignment.
+        return (self.page.native_padding_bytes if self.storage_mode == "padding"
+                else (self.required_bytes + 31) // 32 * 32)
+
+    @property
+    def extra_bytes_per_page(self):
+        return self.page_stride_bytes if self.storage_mode == "separate" else 0
+
+    def allocate_views(self, raw, num_blocks):
+        """Select storage before allocation; errors never change the selection.
+
+        The returned views retain their storage for the entire cache lifetime.
+        Native physical IDs and all writer/reader strides remain unchanged.
+        """
+        import torch
+        self.base(num_blocks)  # validate integer/overflow bounds before allocation
+        if (raw.ndim != 1 or raw.stride() != (1,) or raw.element_size() != 1
+                or raw.numel() != num_blocks * self.page.page_size_bytes):
+            raise ValueError("snapshot owner must match the native byte allocation")
+        if self.storage_mode == "separate":
+            raw = torch.empty(num_blocks * self.page_stride_bytes,
+                              dtype=torch.uint8, device=raw.device)
+        return self.views(raw, num_blocks)
 
     @property
     def ring_tokens(self):
@@ -62,13 +93,16 @@ class SnapshotLayout:
     def base(self, num_blocks):
         if type(num_blocks) is not int or num_blocks <= 0:
             raise ValueError("num_blocks must be positive")
+        if num_blocks * max(self.page.page_size_bytes, self.page_stride_bytes) > 2**63 - 1:
+            raise ValueError("snapshot allocation exceeds int64 byte addressing")
         # Native GDN views are SoA: all conv pages, then all SSM pages,
         # then the unused native padding. Never use physical_page * P.
-        return num_blocks * (self.page.conv_bytes + self.page.ssm_bytes)
+        return (num_blocks * (self.page.conv_bytes + self.page.ssm_bytes)
+                if self.storage_mode == "padding" else 0)
 
     def interval(self, num_blocks, physical_page):
         self.page._check_page(num_blocks, physical_page)
-        start = self.base(num_blocks) + physical_page * self.page.native_padding_bytes
+        start = self.base(num_blocks) + physical_page * self.page_stride_bytes
         return start, start + self.required_bytes
 
     def row_for_position(self, position):
@@ -80,14 +114,15 @@ class SnapshotLayout:
         return self.sink_tokens + (position % self.page.block_size) % self.ring_tokens
 
     def views(self, raw, num_blocks):
-        """Make zero-copy typed views; never create a second BF16 KV pool."""
+        """Make zero-copy typed views of the deterministically selected storage."""
         import torch
         if raw.ndim != 1 or raw.stride() != (1,) or raw.element_size() != 1:
             raise ValueError("snapshot storage must be contiguous flat bytes")
-        if raw.numel() != num_blocks * self.page.page_size_bytes:
+        size = self.page.page_size_bytes if self.storage_mode == "padding" else self.page_stride_bytes
+        if raw.numel() != num_blocks * size:
             raise ValueError("snapshot allocation does not match the native pool")
         slot = self.page.slot_layout
-        padding = self.page.native_padding_bytes
+        padding = self.page_stride_bytes
         base = raw.storage_offset() + self.base(num_blocks)
         half = raw.view(torch.bfloat16)
         keys = half.as_strided(

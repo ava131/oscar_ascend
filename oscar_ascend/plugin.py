@@ -527,7 +527,48 @@ def _patch_compiler_cache(module):
     _patch(module.AscendCompiler, "load", checked_load)
 
 
+def _patch_cache_budget(module):
+    # Archive #27/#34/#127: controller receives worker specs before allocation.
+    # Patch the defining module before engine.core imports its public alias.
+    name = "get_kv_cache_configs"
+    for existing in _patches:
+        if existing.owner is module and existing.name == name:
+            if getattr(module, name) is not existing.replacement:
+                raise OscarHookConflictError("native cache budget changed after installation")
+            return
+    original = getattr(module, name)
+
+    @functools.wraps(original)
+    def wrapped(vllm_config, kv_cache_specs, available_memory):
+        from .integration.snapshot_budget import budget_configs
+        return budget_configs(original, module, vllm_config, kv_cache_specs, available_memory)
+
+    setattr(module, name, wrapped)
+    _patches.append(_Patch(module, name, original, wrapped, True))
+    # Also cover registration after engine.core imported the native alias.
+    core = sys.modules.get("vllm.v1.engine.core")
+    if core is not None and getattr(core, name, None) is original:
+        setattr(core, name, wrapped)
+        _patches.append(_Patch(core, name, original, wrapped, True))
+
+
+def _patch_cache_budget_alias(module):
+    # Track an engine alias imported AFTER the defining-module hook, so that
+    # unregister restores both late and already-loaded native modules.
+    name = "get_kv_cache_configs"
+    if any(p.owner is module and p.name == name for p in _patches):
+        return
+    for existing in tuple(_patches):
+        if (getattr(existing.owner, "__name__", None) == "vllm.v1.core.kv_cache_utils"
+                and existing.name == name
+                and getattr(module, name, None) is existing.replacement):
+            _patches.append(_Patch(module, name, existing.original, existing.replacement, True))
+            return
+
+
 _callbacks = {
+    "vllm.v1.core.kv_cache_utils": _patch_cache_budget,
+    "vllm.v1.engine.core": _patch_cache_budget_alias,
     "vllm_ascend.compilation.compiler_interface": _patch_compiler_cache,
     "vllm_ascend.platform": _patch_platform,
     "vllm_ascend.worker.model_runner_v1": _patch_runner,

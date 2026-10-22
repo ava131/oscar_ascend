@@ -8,7 +8,8 @@ and fixed workspaces. #28/#77/#78: imported only after native initialization.
 # experimental operator with separate bounded state, never the default route.
 #34/#36/#127-129/#140/#142/#145/#155: optional history-query capacity is
 # independent of current-only input capacity; ordinary CV, dummy and capture
-# retain strict capacity checks. Every buffer is reserved before KV profiling.
+# retain strict capacity checks. Workspaces are reserved before KV profiling;
+# physical snapshots are charged by the native controller before allocation.
 #13-20/#148/#164: V4 adds a separate rotated-window format and final-output
 # status buffers; old numerical contracts and native GDN storage remain intact.
 """
@@ -721,7 +722,11 @@ class AscendRuntimeProvider:
                             sidecar.layout.head_dim != spec.head_size):
                         raise OscarReadinessError("native FULL spec differs from its pre-profile sidecar geometry")
                 else:
-                    self._snapshot_layout(spec)
+                    snapshot = self._snapshot_layout(spec)
+                    from dataclasses import replace
+                    converted[name] = replace(spec, sink_tokens=snapshot.sink_tokens,
+                                              recent_tokens=snapshot.recent_tokens,
+                                              speculative_tokens=snapshot.speculative_tokens)
         if self._request_windows and full_names != set(self._request_window_layers):
             raise OscarReadinessError("native FULL specs omit or add registered request-window layers")
         return converted
@@ -730,8 +735,8 @@ class AscendRuntimeProvider:
         if spec.head_size != spec.head_size_v:
             raise OscarReadinessError("target CV FULL spec requires equal K/V head dimensions")
         return SnapshotLayout(
-            spec.layout, int(self.config["sink_tokens"]), int(self.config["recent_tokens"]),
-            int(self.config.get("speculative_config", {}).get("num_speculative_tokens", 0)))
+            spec.layout, self.config["sink_tokens"], self.config["recent_tokens"],
+            self.config.get("speculative_config", {}).get("num_speculative_tokens", 0))
 
     def allocate_kv_cache_tensors(self, runner, config, native_allocate):
         """Allocate each native shared tensor exactly once as raw bytes."""
@@ -743,6 +748,11 @@ class AscendRuntimeProvider:
         if runner.vllm_config.kv_transfer_config is not None:
             raise OscarReadinessError("target local-hybrid cache cannot be used by a KV transfer connector")
         specs = runner._get_layer_kv_cache_specs(config)
+        if not self._request_windows:
+            from .integration.snapshot_budget import snapshot_layout
+            for spec in specs.values():
+                if isinstance(spec, OscarFullAttentionSpec) and self._snapshot_layout(spec) != snapshot_layout(spec):
+                    raise OscarReadinessError("worker snapshot geometry differs from the controller budget")
         raw = {}
         for tensor in config.kv_cache_tensors:
             if not all(isinstance(specs[name], (MambaSpec, OscarFullAttentionSpec)) for name in tensor.shared_by):
@@ -852,6 +862,7 @@ class AscendRuntimeProvider:
         capture_sizes = runner.vllm_config.compilation_config.cudagraph_capture_sizes or []
         token_capacity = max(scheduler.max_num_batched_tokens, max(capture_sizes, default=0))
         heads = runner.model_config.get_num_attention_heads(runner.parallel_config)
+        snapshot_owners = {}
         for name, spec in full.items():
             allocation = raw[name]
             if not torch.is_tensor(allocation) or allocation.numel() % spec.page_size_bytes:
@@ -876,8 +887,14 @@ class AscendRuntimeProvider:
             else:
                 packed = packed_view(byte_raw, blocks, spec.layout)
                 snapshots = self._snapshot_layout(spec)
-                wk, wv, tags = snapshots.views(byte_raw, blocks)
-                tags.fill_(-1)
+                owner = (allocation.untyped_storage().data_ptr(), allocation.storage_offset(), allocation.numel())
+                if owner not in snapshot_owners:
+                    buffers = snapshots.allocate_views(byte_raw, blocks)
+                    buffers[2].fill_(-1)
+                    snapshot_owners[owner] = (snapshots, buffers)
+                previous_layout, (wk, wv, tags) = snapshot_owners[owner]
+                if previous_layout != snapshots:
+                    raise OscarReadinessError("shared FULL allocation has incompatible snapshot geometry")
                 window_map = window_status = None
             workspace = self.ensure_workspace(heads, spec.num_kv_heads, spec.head_size, runner.device)
             if workspace.geometry.tokens < token_capacity:
@@ -907,6 +924,26 @@ class AscendRuntimeProvider:
                       request_window_sidecar_bytes=snapshots.required_bytes if self._request_windows else 0,
                       scratch_bytes=workspace.geometry.total_bytes,
                       raw_storage_ptr=byte_raw.data_ptr(), gdn_reshape="native")
+        if not self._request_windows:
+            from .integration.snapshot_budget import report
+            native_owners = {(tensor.untyped_storage().data_ptr(), tensor.storage_offset(), tensor.numel()): tensor
+                             for tensor in raw.values()}
+            native_bytes = sum(tensor.numel() * tensor.element_size() for tensor in native_owners.values())
+            extra_bytes = sum(layout.extra_bytes_per_page * buffers[2].shape[0]
+                              for layout, buffers in snapshot_owners.values())
+            report("snapshot_allocation", physical_blocks=config.num_blocks,
+                   native_bytes=native_bytes, separate_snapshot_bytes=extra_bytes,
+                   total_allocated_bytes=native_bytes + extra_bytes,
+                   allocation_completed=True, device_validation=False,
+                   owners=[dict(storage_mode=layout.storage_mode,
+                                sink_tokens=layout.sink_tokens, recent_tokens=layout.recent_tokens,
+                                sink_max=layout.page.block_size,
+                                recent_max=layout.page.block_size-layout.speculative_tokens,
+                                speculative_tokens=layout.speculative_tokens,
+                                snapshot_bytes_per_page=layout.required_bytes,
+                                snapshot_stride_bytes=layout.page_stride_bytes,
+                                physical_blocks=buffers[2].shape[0])
+                           for layout, buffers in snapshot_owners.values()])
         return views
 
     def layer_state(self, name):

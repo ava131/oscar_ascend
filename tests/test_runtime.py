@@ -328,7 +328,7 @@ def test_online_forward_contains_no_host_request_loop_or_tensor_readback():
     (4, True, False, False), (16, True, True, False),
     (16, True, True, True)])
 @pytest.mark.parametrize("later_draft", [False, True])
-def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capacity, cube_cores, expected_splits, n, cluster_size, later_draft, fast_unpack, mixed_cv, striped_cache, _rotation_variant=None, _member_pipeline=False, _mdl_variant=None, _mdl_target=False, _c16_l1=False, _bf16_expected=None, _bf16_rv="valid", _aligned=False, _c16_tuned=None, _official=False):
+def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capacity, cube_cores, expected_splits, n, cluster_size, later_draft, fast_unpack, mixed_cv, striped_cache, _rotation_variant=None, _member_pipeline=False, _mdl_variant=None, _mdl_target=False, _c16_l1=False, _bf16_expected=None, _bf16_rv="valid", _aligned=False, _c16_tuned=None, _official=False, _snapshot_window=None):
     """Host ABI exercise only: fake ops establish ordering, never accuracy."""
     if n == 8192 and (cluster_size != 16 or later_draft):
         pytest.skip("large FULL host route is needed once for C16")
@@ -416,6 +416,10 @@ def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capaci
             assert args[3].is_contiguous()
             assert args[11].shape == (n, h, 3 * expected_splits, d)
             assert args[22] == expected_splits
+            if _snapshot_window is not None:
+                assert args[7] is state.window_key and args[8] is state.window_value
+                assert args[9] is state.window_tags
+                assert args[19:22] == (*_snapshot_window, 3)
             args[11].fill_(7)
             args[12].zero_()
             args[13].zero_()
@@ -578,6 +582,9 @@ def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capaci
             assert args[1].data_ptr()==w.value_rot_bf16.data_ptr()
             assert (args[0].data_ptr()==args[2].data_ptr()) is _official
             assert (args[1].data_ptr()==args[3].data_ptr()) is _official
+            if _snapshot_window is not None:
+                assert args[7] is state.window_key and args[8] is state.window_value
+                assert args[9] is state.window_tags
             calls.append("aligned_store");args[10].zero_()
 
         def merge_lse_out(self, partial, lse, output, output_lse, status):
@@ -615,6 +622,15 @@ def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capaci
         cache_format="striped_v1" if striped_cache else "canonical_v1",
         spec=SimpleNamespace(block_size=2304, conv_bytes=15360, ssm_bytes=393216),
         snapshots=SimpleNamespace(sink_tokens=64, recent_tokens=256, ring_tokens=259, speculative_tokens=3))
+    if _snapshot_window is not None:
+        from oscar_ascend.layout import HybridPageLayout, SlotLayout
+        from oscar_ascend.lifecycle import SnapshotLayout
+        page=HybridPageLayout(SlotLayout(d,metadata_bytes=4),15360,393216,768,
+                              native_page_size_bytes=801792)
+        state.snapshots=SnapshotLayout(page,*_snapshot_window,3)
+        state.raw=torch.empty(page.page_size_bytes,dtype=torch.uint8)
+        state.window_key,state.window_value,state.window_tags=state.snapshots.allocate_views(state.raw,1)
+        assert state.window_key.untyped_storage().data_ptr()!=state.raw.data_ptr()
     impl = object.__new__(module.OscarAttentionImpl)
     impl.num_heads, impl.num_kv_heads, impl.head_size, impl.scale = h, hk, d, d**-0.5
     impl.provider = SimpleNamespace(layer_state=lambda _name: state, ops=Ops(),

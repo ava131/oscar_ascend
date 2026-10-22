@@ -173,3 +173,6 @@ q4诊断接入同一`--probe-only`：原生paged BF16 FIA与OSCAR CV+merge的未
 #157（2026-10-12 真机回传；2026-10-13复审修正）：已确认冻结 status_guard Trap 与 MTP attention 族归因；没有确切错误码回传。旧记录中依靠低 generation 判纯 prefill、prefix hit=0 排除 align/自身窗口、将错误5写作已收口根因的判断均撤回，原始记录保留于档案。E06/NPU/图/质量/整轮性能仍未验收。
 
 2026-10-13 c5b2ad40 修复：撤掉每层 slot/table 全扫描及“解析失败即discard”；外部 proposer 作用域绑定当前原生 `discard_request_mask.gpu`，metadata builder 在模型调用前只给明确 discard 行写插件自有 padding 副本。活行非法slot与非负padding尾部原样保留给设备guard；首draft、主模型不变，不改GDN/冻结算子。固定地址副本随当前批次更新，scope异常退出恢复。07a分族同步保留，a0c内容回读撤回。主机100项关键调用/错误域检查通过，真NPU/图/服务反馈待认证；没有从删除重复工作声明性能倍率。见 `docs/kimi_commit_review_20261013.md`。
+
+2026-10-22 physical-page 窗口扩展（档案 #27/#34/#36/#37–49/#127–129；非新增真机故障）：
+`codex/oscar-bf16-sink1024-recent2048` 支持 1024/2048/MTP3，超出 native padding 时使用独立、32B页对齐的精确快照；原生分组/跨rank协调前计入实际分配，别名只计一次。源码及CPU回归432 passed、2 subtests passed，q1/q4/C4/C16指针接线及冻结数值合同通过。本地CANN9.3设备核编译链接通过；Torch2.14要求C++20，与目标工程C++17不同，完整扩展构建未通过，未改目标构建规则。设备分配/图捕获/图回放/模型质量/速度防退化均未验收；没有NPU连接或性能实验。42个稳定checkpoint编号与既有真机状态不变。见`docs/sink1024_recent2048.md`和`reports/snapshot_windows_20261022.json`。

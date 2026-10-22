@@ -1,0 +1,74 @@
+........................................................................ [ 16%]
+...................................................................... [ 33%]
+........................................................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 83%]
+.................................................F.....................  [100%]
+=================================== FAILURES ===================================
+___________ test_healthy_run_records_streaming_synthetic_mixed_probe ___________
+tests/test_service_workflow.py:266: in test_healthy_run_records_streaming_synthetic_mixed_probe
+    assert performance["status"] == "measured"
+           ^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: string indices must be integers, not 'str'
+----------------------------- Captured stdout call -----------------------------
+[oscar] worker checkpoints debug_sync=False trace=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/trace-0119c770570d4ba28a89f3cf6dff1996
+START owned_service cwd=/home/luxinliang/hw_projects/new_oscar_ascend command=["/home/luxinliang/miniconda3/envs/llm_deploy/bin/python", "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/fake_server.py", "35889", "good", "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/fake_telemetry.json"]
+[oscar] REQUEST_START serial-128 prompt=128 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/serial-128-f0831d6b06d94b9b8896af0ffd23a275/status.json
+127.0.0.1 - - [22/Oct/2026 22:31:36] "GET /health HTTP/1.1" 200 -
+127.0.0.1 - - [22/Oct/2026 22:31:36] "GET /metrics HTTP/1.1" 200 -
+127.0.0.1 - - [22/Oct/2026 22:31:37] "POST /v1/completions HTTP/1.1" 200 -
+[oscar] service request complete prompt=128 generated=16
+[oscar] REQUEST_START serial-16384 prompt=16384 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/serial-16384-1a64b9b45554427cb7348b40e5cc6787/status.json
+127.0.0.1 - - [22/Oct/2026 22:31:37] "POST /v1/completions HTTP/1.1" 200 -
+[oscar] service request complete prompt=16384 generated=16
+[oscar] REQUEST_START serial-32768 prompt=32768 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/serial-32768-b016c4e5011f4b218a50d286bd990ea6/status.json
+127.0.0.1 - - [22/Oct/2026 22:31:37] "POST /v1/completions HTTP/1.1" 200 -
+[oscar] service request complete prompt=32768 generated=16
+[oscar] REQUEST_START serial-50000 prompt=50000 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/serial-50000-8f2efdcef8b24decb2c67aeb08bdaa0c/status.json
+127.0.0.1 - - [22/Oct/2026 22:31:37] "POST /v1/completions HTTP/1.1" 200 -
+[oscar] service request complete prompt=50000 generated=16
+[oscar] REQUEST_START mixed-0-128 prompt=128 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/mixed-0-128-5d9cbd46fda541d79633803fc6a16457/status.json
+[oscar] REQUEST_START mixed-1-16384 prompt=16384 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/mixed-1-16384-4bef3e0d6e5a47fa9b9b2b07b0f69c02/status.json
+[oscar] REQUEST_START mixed-2-32768 prompt=32768 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/mixed-2-32768-9ab53cb8161c4233a022d502fd288e57/status.json
+[oscar] REQUEST_START mixed-3-50000 prompt=50000 timeout=2.0s status=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/requests/mixed-3-50000-557fca3487e542ca8a9c96f337db718a/status.json
+127.0.0.1 - - [22/Oct/2026 22:31:37] "POST /v1/completions HTTP/1.1" 200 -
+[oscar] CLEANUP_START owned_server pid=4025844 log=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/server.log
+SERVICE_ERROR TimeoutError: 3 (of 4) futures unfinished
+127.0.0.1 - - [22/Oct/2026 22:31:39] "POST /v1/completions HTTP/1.1" 200 -
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 35990)
+Traceback (most recent call last):
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/http/server.py", line 500, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/http/server.py", line 488, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/fake_server.py", line 68, in do_POST
+    self.wfile.write(body)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "/home/luxinliang/miniconda3/envs/llm_deploy/lib/python3.14/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+SERVICE_RESULT {"status": "failed", "command": ["/home/luxinliang/miniconda3/envs/llm_deploy/bin/python", "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/fake_server.py", "35889", "good", "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/fake_telemetry.json"], "variant": "oscar", "target_argv": ["serve", "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/model", "--max-num-batched-tokens", "16384", "--served-model-name", "qwen3.8", "--host", "127.0.0.1", "--port", "35889", "--data-parallel-size", "1", "--tensor-parallel-size", "4", "--max-model-len", "262144", "--max-num-seqs", "128", "--gpu-memory-utilization", "0.9", "--dtype", "bfloat16", "--compilation-config", "{\"cudagraph_capture_sizes\":[1,4,8,12,16,24,32,48,56,64,72,84,96,108,112,128,160,172,196,200,212,232,272,288,312,328,344,360,384,400,416,432,448,480,512],\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}", "--speculative_config", "{\"method\":\"qwen3_5_mtp\",\"num_speculative_tokens\":3,\"enforce_eager\":true}", "--additional-config", "{\"enable_cpu_binding\":true}", "--hf-overrides", "{}", "--trust-remote-code", "--async-scheduling", "--allowed-local-media-path", "/", "--mm-processor-cache-gb", "0", "--mamba-cache-dtype", "bfloat16", "--mamba-ssm-cache-dtype", "bfloat16", "--no-enable-prefix-caching"], "log": "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/server.log", "trace_dir": "/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/logs/trace-0119c770570d4ba28a89f3cf6dff1996", "cleanup_complete": true, "debug_sync": false, "pid": 4025844, "owned_pids": [4025844], "startup_seconds": 0.074051, "error": "TimeoutError: 3 (of 4) futures unfinished", "exit_code": -15, "elapsed_seconds": 3.738288}
+[oscar] CLEANUP_END owned_server complete=True exit=-15
+[oscar] whole-service failed report=/tmp/pytest-of-luxinliang/pytest-24/test_healthy_run_records_strea0/report.json
+----------------------------- Captured stderr call -----------------------------
+[oscar] REQUEST_ERROR mixed-1-16384: TimeoutError: mixed-1-16384: wall deadline 2.0s exceeded; workers=r3:graph_replay_launch_return -
+[oscar] REQUEST_ERROR mixed-2-32768: TimeoutError: mixed-2-32768: wall deadline 2.0s exceeded; workers=r3:graph_replay_launch_return -
+[oscar] REQUEST_ERROR mixed-3-50000: TimeoutError: mixed-3-50000: wall deadline 2.0s exceeded; workers=r3:graph_replay_launch_return -
+[oscar] service detail: TimeoutError: 3 (of 4) futures unfinished
+=========================== short test summary info ============================
+FAILED tests/test_service_workflow.py::test_healthy_run_records_streaming_synthetic_mixed_probe
+1 failed, 428 passed, 2 subtests passed in 35.76s

@@ -1,0 +1,5 @@
+{
+  "build": "failed",
+  "device_completion": "not_run",
+  "error": "build failed: compile-2, rc=130, log=/home/luxinliang/hw_projects/new_oscar_ascend/logs/snapshot_local_build_headers/compile-2.log"
+}

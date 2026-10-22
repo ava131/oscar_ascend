@@ -8,6 +8,7 @@ Archive #127: preserve GDN's none/align mode when deriving FULL page capacity.
 Archive #128: native metadata copies use virtual128, not a new allocation.
 Archive #37-49/#127-129/#155: explicit request-window storage reuses two
 native-owned SoA segments, never an overlapping page snapshot or fake view.
+Physical-snapshot window fields travel with worker specs to controller budgeting.
 """
 
 from dataclasses import dataclass, replace
@@ -33,6 +34,9 @@ class OscarFullAttentionSpec(FullAttentionSpec):
     metadata_block_view: bool = False
     request_window_storage: bool = False
     metadata_bytes: int = 2
+    sink_tokens: int = 64
+    recent_tokens: int = 256
+    speculative_tokens: int = 3
 
     def __post_init__(self):
         super().__post_init__()

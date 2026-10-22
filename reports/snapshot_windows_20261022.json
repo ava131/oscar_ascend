@@ -1,0 +1,69 @@
+{
+  "date": "2026-10-22",
+  "branch": "codex/oscar-bf16-sink1024-recent2048",
+  "repository": "git@gitcode.com:xl_lu/new_oscar_ascend.git",
+  "base_commit": "4f053db77599ac0d95e2fbaef1b995ec11798ede",
+  "archive_references": [
+    "#27",
+    "#34",
+    "#36",
+    "#37-49",
+    "#127-129"
+  ],
+  "selected_window": {
+    "sink_tokens": 1024,
+    "recent_tokens": 2048,
+    "speculative_tokens": 3,
+    "payload_bytes_per_page": 3173400,
+    "separate_allocation_stride_bytes": 3173408
+  },
+  "cpu_tests": {
+    "status": "passed",
+    "passed": 432,
+    "subtests_passed": 2,
+    "command_file": "reports/snapshot_windows_20261022/test-command.json",
+    "log": "reports/snapshot_windows_20261022/cpu-tests.log",
+    "environment": {
+      "python": "3.14.7",
+      "torch": "2.14.0",
+      "torch_npu": "2.14.0",
+      "autoload": "disabled"
+    },
+    "earlier_attempt": "One local fake-service 2-second timeout during parallel compiler work; isolated rerun and final serial suite passed. No timeout or timer code changed."
+  },
+  "native_reference_files": "reports/snapshot_windows_20261022/reference-files.json",
+  "native_reference_scope": "vLLM 0fc695fc; Ascend v0.23.0 5cb98caa, with approved PR12607 16e0ef69 applied to gdn.py; other restored files are unaffected by that patch. 36 pinned files verified.",
+  "candidate_launch_plan": "passed; fixed install_serve --variant candidate --plan; defaults 1024/2048; argv unchanged",
+  "cann": {
+    "kernel_compile_and_link": "passed",
+    "full_extension": "failed_local_toolchain_mismatch",
+    "local_version": "9.3.0",
+    "soc": "ascend910b4",
+    "target_version": "9.1.0",
+    "failure": "Torch 2.14 requires C++20; target build remains C++17. Host standard-library/toolchain mismatch also reported. Deterministic clean retry stopped after first failure.",
+    "local_environment_only": {
+      "CPLUS_INCLUDE_PATH": "/usr/include/c++/12:/usr/include/x86_64-linux-gnu/c++/12:/usr/include/c++/12/backward",
+      "TORCH_DEVICE_BACKEND_AUTOLOAD": "0"
+    },
+    "excerpt": "reports/snapshot_windows_20261022/cann-build-excerpt.txt",
+    "source_log": "logs/snapshot_local_build_headers/compile-1.log",
+    "source_log_sha256": "9c47cc0e52fe6127033613b2a92d4efc88cafe4243e4ec9a1e3ee9919cb9ea64"
+  },
+  "unchanged": [
+    "C++/AscendC kernels",
+    "frozen status_guard",
+    "BF16 v4 tolerance files",
+    "timers",
+    "native source files",
+    "GDN specs",
+    "launch argv",
+    "shared candidate configuration"
+  ],
+  "device_allocation": "not_run",
+  "graph_capture_replay": "not_run",
+  "model_accuracy": "not_validated",
+  "speed_non_regression": "not_measured",
+  "npu_connection": "none",
+  "performance_experiments": "not_run",
+  "risk": "Larger exact windows consume more BF16 memory traffic and reduce cache capacity; no end-to-end speed or accuracy non-regression claim."
+}

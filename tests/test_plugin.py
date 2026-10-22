@@ -327,3 +327,27 @@ unregister()
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_budget_hook_tracks_early_and_late_engine_aliases(monkeypatch):
+    from oscar_ascend.integration import snapshot_budget
+    for early in (False,True):
+        module=types.ModuleType("vllm.v1.core.kv_cache_utils")
+        core=types.ModuleType("vllm.v1.engine.core")
+        original=lambda *args:args
+        module.get_kv_cache_configs=original
+        if early:
+            core.get_kv_cache_configs=original
+            monkeypatch.setitem(sys.modules,core.__name__,core)
+        else:
+            monkeypatch.delitem(sys.modules,core.__name__,raising=False)
+        monkeypatch.setattr(snapshot_budget,"budget_configs",lambda native,mod,*args:("budgeted",native(*args)))
+        try:
+            plugin._patch_cache_budget(module)
+            if not early:
+                core.get_kv_cache_configs=module.get_kv_cache_configs
+                plugin._patch_cache_budget_alias(core)
+            plugin._patch_cache_budget(module)
+            assert core.get_kv_cache_configs(1,2,3)==("budgeted",(1,2,3))
+        finally:plugin.unregister()
+        assert core.get_kv_cache_configs is module.get_kv_cache_configs is original

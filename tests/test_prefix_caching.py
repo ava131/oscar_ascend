@@ -161,7 +161,8 @@ def test_partial_prefix_and_evicted_page_cannot_reappear(native_groups, monkeypa
     instance.block_pool.free_blocks(recycled)
 
 
-def test_shared_prefix_exact_snapshot_survives_both_forks(native_groups, monkeypatch):
+@pytest.mark.parametrize("window", [(64,256),(1024,2048),(0,2049),(63,257),(2304,2301)])
+def test_shared_prefix_exact_snapshot_survives_both_forks(native_groups, monkeypatch, window):
     instance = _coordinator_with_hashing(native_groups, monkeypatch)
     req, total = _cache_seed(instance)
     full = instance.single_type_managers[0]
@@ -174,16 +175,16 @@ def test_shared_prefix_exact_snapshot_survives_both_forks(native_groups, monkeyp
     physical = [block.block_id for block in computed[0]]
     tails = [full.req_to_blocks[name][-1].block_id for name in ("left", "right")]
     count = max(physical + tails) + 1
-    snap = SnapshotLayout(full.kv_cache_spec.layout, 64, 256, 3)
+    snap = SnapshotLayout(full.kv_cache_spec.layout, *window, 3)
     raw = torch.full((count * snap.page.page_size_bytes,), 0x55, dtype=torch.uint8)
-    keys, values, tags = snap.views(raw, count)
+    keys, values, tags = snap.allocate_views(raw, count)
     for logical_page, page in enumerate(physical):
         for pos in range(logical_page * 2304, (logical_page + 1) * 2304):
             row = snap.row_for_position(pos)
             keys[page, row].fill_(pos % 127)
             values[page, row].fill_(-(pos % 127))
             tags[page, row] = pos % 2304
-    immutable = [(page, raw[slice(*snap.interval(count, page))].clone()) for page in physical]
+    immutable = [(page, tuple(t[page].clone() for t in (keys,values,tags))) for page in physical]
     for fork_index, page in enumerate(tails):
         for pos in range(hit, hit + 4):
             row = snap.row_for_position(pos)
@@ -191,8 +192,10 @@ def test_shared_prefix_exact_snapshot_survives_both_forks(native_groups, monkeyp
             values[page, row].fill_(-20 - fork_index)
             tags[page, row] = pos % 2304
     for page, expected in immutable:
-        assert torch.equal(raw[slice(*snap.interval(count, page))], expected)
-    for pos in list(range(64)) + list(range(hit - 256, hit)):
+        assert all(torch.equal(t[page], saved) for t,saved in zip((keys,values,tags),expected))
+    if snap.storage_mode=="separate":
+        assert torch.all(raw==0x55)
+    for pos in list(range(window[0])) + list(range(max(window[0],hit - window[1]), hit)):
         page = physical[pos // 2304]
         row = snap.row_for_position(pos)
         assert tags[page, row] == pos % 2304
