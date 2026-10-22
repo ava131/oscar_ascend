@@ -1,8 +1,8 @@
-"""Run one ten-evaluation AISBench round per sink/recent configuration.
+"""Run one five-evaluation AISBench round per sink/recent configuration.
 
 Archive #94/#95/#125: live logs, actual exit status and durable evidence.
 #51/#52/#127/#128: bounded owned service cleanup and unchanged page checks.
-#148: shared candidate preset. User metric: mean of highest 3 of exactly 10.
+#148: shared candidate preset. User metric: mean of highest 3 of exactly 5.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from .target_cli import target_env
 
 BENCH_COMMAND = ["ais_bench", "--models", "vllm_api_stream_chat",
                  "--datasets", "longbenchv2_gen", "--debug"]
-RUNS = 10
+RUNS = 5
 TOP = 3
 
 
@@ -47,9 +47,9 @@ def score_from_workdir(work):
 
 def aggregate(runs):
     if len(runs) != RUNS or any(r.get("status") != "passed" for r in runs):
-        raise ValueError("a round needs exactly 10 successful evaluations")
+        raise ValueError("a round needs exactly 5 successful evaluations")
     if {r["index"] for r in runs} != set(range(1, RUNS + 1)):
-        raise ValueError("round run indices must be unique 1..10")
+        raise ValueError("round run indices must be unique 1..5")
     for run in runs:
         score = run["score"]
         if type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 100:
@@ -58,8 +58,8 @@ def aggregate(runs):
     return {"top3_run_indices": [r["index"] for r in top],
             "top3_scores": [r["score"] for r in top],
             "final_score": math.fsum(r["score"] for r in top) / TOP,
-            "all10_mean": math.fsum(r["score"] for r in runs) / RUNS,
-            "metric": "LongBenchv2 accuracy: mean of highest 3 of 10 (percent)"}
+            "all5_mean": math.fsum(r["score"] for r in runs) / RUNS,
+            "metric": "LongBenchv2 accuracy: mean of highest 3 of 5 (percent)"}
 
 
 def evaluate_round(server, directory, bench_cwd, timeout, record):
@@ -132,15 +132,15 @@ def write_summary(output, records, total):
     summary = {"planned_configs": total, "completed_configs": len(ranked),
                "status": "complete" if len(ranked) == total else "partial",
                "ranking": ranked, "rounds": records, "best": ranked[0] if ranked else None,
-               "selection_rule": "highest-three mean of exactly ten runs per configuration",
+               "selection_rule": "mean of highest 3 of 5 successful runs per configuration",
                "performance": "not_measured"}
     atomic_json(output / "summary.json", summary)
     with (output / "summary.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["sink", "recent", "status", "top3_mean", "all10_mean", "top3_scores", "round_directory"])
+        writer.writerow(["sink", "recent", "status", "top3_mean", "all5_mean", "top3_scores", "round_directory"])
         for row in records:
             writer.writerow([row["sink"], row["recent"], row["status"], row.get("final_score", "") if row["status"] == "passed" else "",
-                             row.get("all10_mean", ""), json.dumps(row.get("top3_scores", [])), row["directory"]])
+                             row.get("all5_mean", ""), json.dumps(row.get("top3_scores", [])), row["directory"]])
     return summary
 
 
@@ -218,7 +218,7 @@ def main(argv=None):
                 "eval_timeout": args.eval_timeout, "source_sha256": source_identity()}
     if args.plan:
         print(json.dumps(manifest, indent=2))
-        print(f"[sweep] {len(pairs)} configurations x 10 evaluations = {len(pairs)*RUNS}; no processes started")
+        print(f"[sweep] {len(pairs)} configurations x 5 evaluations = {len(pairs)*RUNS}; no processes started")
         return 0
     manifest["aisbench"] = benchmark_identity()
     output = (args.output or ROOT / "logs" / ("sink-recent-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ"))).resolve()

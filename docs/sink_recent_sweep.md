@@ -22,7 +22,7 @@ bash scripts/run_sink_recent_sweep.sh --output logs/sink-recent-rounds
 
 The runner installs/builds the candidate and prepares rotations once. It then
 starts one service per configuration, waits for health, runs this command
-**10 times sequentially**, stops that service and verifies resource release:
+**5 times sequentially**, stops that service and verifies resource release:
 
 ```bash
 ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug --work-dir <unique-run-directory>
@@ -35,13 +35,13 @@ settings are preserved. Use the same Python environment as your working
 Stop any manually started service on port 8989 before starting the sweep.
 
 **One configuration = one round. Final score = arithmetic mean of the highest
-3 overall `accuracy` scores among exactly 10 successful runs.** Scores are read
+3 overall `accuracy` scores among exactly 5 successful runs.** Scores are read
 at full precision from `results/vllm-api-stream-chat/LongBenchv2.json`, not rounded
-terminal tables or category metrics. Ties select earlier run indices. All ten
-scores, chosen top three, their mean and the ordinary ten-run mean are retained.
+terminal tables or category metrics. Ties select earlier run indices. All five
+scores, chosen top three, their mean and the ordinary five-run mean are retained.
 The requested top-three mean is the ranking metric; it is not the all-run mean.
 
-The default grid has **17 configurations / 170 AISBench invocations** when all
+The default grid has **17 configurations / 85 AISBench invocations** when all
 rounds succeed. 64/256 runs first and the 0/0 ablation last. For five paper pairs,
 add `--preset paper` (50 invocations). For a custom grid, use e.g.
 `--sink 32,64,128 --recent 128,256,512`. For one round, use
@@ -57,10 +57,10 @@ Outputs under `--output`:
   not part of the resume identity.
 - `sink-N_recent-M/result.json`: latest round status and all run scores.
 - `sink-N_recent-M/round-*/`: effective target, live service log, cleanup evidence,
-  and `eval-01` through `eval-10`, each with command, exit code, log and AISBench artifacts.
+  and `eval-01` through `eval-05`, each with command, exit code, log and AISBench artifacts.
 
 A failed invocation or missing/ambiguous score makes that round incomplete;
-there is no top-three score from fewer than ten successes and no automatic
+there is no top-three score from fewer than five successes and no automatic
 replacement sampling. After safe cleanup the runner continues to the next
 configuration, excluding failed rounds. It stops if interrupted or cleanup is
 unconfirmed. Add `--stop-on-error` to stop on any failed configuration.
@@ -73,7 +73,7 @@ bash scripts/run_sink_recent_sweep.sh --output logs/sink-recent-rounds --resume
 ```
 
 Completed configurations are skipped. An incomplete configuration starts a fresh
-10-run round in a new directory; its earlier partial round remains on disk.
+5-run round in a new directory; its earlier partial round remains on disk.
 Resume rejects changed source, target, grid, AISBench config or working-directory
 identity. Keep the dataset files unchanged too: their potentially large contents
 are not hashed. `--skip-build` is available only when this branch's artifacts and
@@ -124,7 +124,7 @@ between runs to hide it. Zero recent retains the configured MTP reserve.
 Archive #94/#95/#125 informs reuse of live-logged deployment and real exit
 codes; #127/#128 informs preserving runtime physical-page validation.
 Local checks cover range parsing, generated configs, shell syntax, candidate
-launch plans, exact score selection, top-three averaging, ten isolated evaluator
+launch plans, exact score selection, top-three averaging, five isolated evaluator
 invocations, incomplete-round rejection and service cleanup under failure. No NPU connection, model accuracy or performance test was run.
 
 AISBench output layout and `--work-dir` contract:

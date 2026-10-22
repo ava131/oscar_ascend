@@ -1,6 +1,6 @@
 # Manual sink/recent sweep
 
-For the combined automatic ten-run/top-three workflow, use
+For the combined automatic five-run/top-three workflow, use
 `bash scripts/run_sink_recent_sweep.sh`. See `docs/sink_recent_sweep.md`.
 
 Run one .sh at a time from any working directory. Wait for service readiness, then run your usual evaluation in another terminal. Save its result in results.csv. Stop the service with Ctrl-C and wait for worker cleanup before starting the next script.

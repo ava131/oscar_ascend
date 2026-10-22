@@ -1,5 +1,5 @@
 """Archive #94/#95/#125: failures/stale results cannot become valid scores.
-User rule: exactly ten successful runs, mean of the highest three.
+User rule: exactly five successful runs, mean of the highest three.
 """
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
@@ -28,22 +28,22 @@ def runs(scores):
 
 class RoundTests(unittest.TestCase):
     def test_top_three_not_last_three_or_category_score(self):
-        report = aggregate(runs([10, 90, 20, 30, 80, 40, 70, 50, 60, 0]))
-        self.assertEqual(report["top3_run_indices"], [2, 5, 7])
-        self.assertEqual(report["final_score"], 80)
-        self.assertEqual(report["all10_mean"], 45)
-        self.assertEqual(aggregate(runs([50] * 10))["top3_run_indices"], [1, 2, 3])
+        report = aggregate(runs([10, 90, 20, 30, 80]))
+        self.assertEqual(report["top3_run_indices"], [2, 5, 4])
+        self.assertAlmostEqual(report["final_score"], 200 / 3)
+        self.assertEqual(report["all5_mean"], 46)
+        self.assertEqual(aggregate(runs([50] * 5))["top3_run_indices"], [1, 2, 3])
 
     def test_incomplete_invalid_duplicate_or_failed_round_rejected(self):
-        for bad in (runs([50] * 9), runs([50] * 11), runs([float("nan")] * 10),
-                    runs([True] * 10), runs([101] * 10)):
+        for bad in (runs([50] * 4), runs([50] * 6), runs([float("nan")] * 5),
+                    runs([True] * 5), runs([101] * 5)):
             with self.assertRaises(ValueError):
                 aggregate(bad)
-        bad = runs([50] * 10)
+        bad = runs([50] * 5)
         bad[0]["index"] = 2
         with self.assertRaises(ValueError):
             aggregate(bad)
-        bad = runs([50] * 10)
+        bad = runs([50] * 5)
         bad[0]["status"] = "failed"
         with self.assertRaises(ValueError):
             aggregate(bad)
@@ -65,7 +65,7 @@ class RoundTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 score_from_workdir(work)
 
-    def test_ten_isolated_invocations_and_abort_on_failure(self):
+    def test_five_isolated_invocations_and_abort_on_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             commands = []
@@ -76,9 +76,9 @@ class RoundTests(unittest.TestCase):
                 return PhaseResult(name, command, 0, 0, False, False, "log", True)
             with patch("tools.run_sink_recent_sweep.run_phase", side_effect=phase):
                 result = evaluate_round(server, directory, directory, 60, {"runs": []})
-            self.assertEqual(len(commands), 10)
+            self.assertEqual(len(commands), 5)
             self.assertEqual(result["final_score"], 49)
-            self.assertEqual(len({c[-1] for c in commands}), 10)
+            self.assertEqual(len({c[-1] for c in commands}), 5)
             self.assertTrue(all(c[:-2] == BENCH_COMMAND for c in commands))
         with tempfile.TemporaryDirectory() as temporary:
             record = {"runs": []}
@@ -122,7 +122,7 @@ class RoundTests(unittest.TestCase):
                    "directory": str(directory), "runs": [], "status": "failed",
                    "service": {"cleanup_complete": True}, "release": {"status": "passed"}}
             if selected["sink_tokens"] == 64 or len(calls) > 2:
-                row.update(status="passed", runs=runs([50] * 10))
+                row.update(status="passed", runs=runs([50] * 5))
                 row.update(aggregate(row["runs"]))
             return row, False
         with tempfile.TemporaryDirectory() as temporary:
