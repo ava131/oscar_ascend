@@ -25,13 +25,36 @@ starts one service per configuration, waits for health, runs this command
 **5 times sequentially**, stops that service and verifies resource release:
 
 ```bash
-ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug --work-dir <unique-run-directory>
+ais_bench <round-directory>/aisbench-owned.py --debug --work-dir <unique-run-directory>
 ```
 
-The added `--work-dir` only isolates output files. Your existing AISBench model,
-dataset, endpoint (confirmed localhost:8989 / qwen3.8), generation and sampling
-settings are preserved. Use the same Python environment as your working
-`ais_bench` command. No seed, output length or concurrency override is added.
+`aisbench-owned.py` imports the installed `vllm_api_stream_chat` model settings,
+`longbenchv2_gen` dataset and `example` summarizer using AISBench's documented
+[custom configuration mechanism](https://ais-bench-benchmark.readthedocs.io/en/latest/advanced_tutorials/run_custom_config.html).
+It overrides only `host_ip`, `host_port`, and `model` to match the service owned
+by this round, and clears an explicit `url` override if present. A wildcard
+server bind address maps to loopback for the local client. The runner adds the
+owned host to both `NO_PROXY` and `no_proxy`, prints the endpoint, and records
+it in `round.json`. Installed AISBench configuration files are never edited.
+
+The old runner used the installed endpoint unchanged, so a saved remote address
+could send requests to another service while the swept local server stayed idle.
+Its documentation's earlier claim that localhost:8989 was confirmed was unsupported.
+`--work-dir` isolates output files. Model backend, dataset, prompt template,
+sampling, seed, output length, request rate, concurrency and `--debug` are retained.
+Use the same Python environment and `--bench-cwd` as your working direct command.
+
+The sweep now disables the supervisor's automatic worker trace injection:
+`OSCAR_TRACE_DIR` installed probe-only graph wrappers and worker evidence writes
+that the normal `install_serve.sh` entry does not enable. Health checks, live
+stdout/stderr, owned-process cleanup and service argv remain unchanged. This
+removes a source-confirmed launch difference; it is not proof of the cause of
+the reported POST rate or a measured speed recovery.
+
+Use a fresh output directory after changing the runner: resume identity includes
+the source hash. The individual `scripts/sink_recent_sweep/sink-*_recent-*.sh`
+files only launch the service and do not invoke AISBench themselves.
+
 Stop any manually started service on port 8989 before starting the sweep.
 
 **One configuration = one round. Final score = arithmetic mean of the highest
@@ -43,7 +66,7 @@ The requested top-three mean is the ranking metric; it is not the all-run mean.
 
 The default grid has **17 configurations / 85 AISBench invocations** when all
 rounds succeed. 64/256 runs first and the 0/0 ablation last. For five paper pairs,
-add `--preset paper` (50 invocations). For a custom grid, use e.g.
+add `--preset paper` (25 invocations). For a custom grid, use e.g.
 `--sink 32,64,128 --recent 128,256,512`. For one round, use
 `--sink 64 --recent 256`. `--plan` prints the configuration and command without
 building, importing AISBench or accessing an NPU.
@@ -57,7 +80,7 @@ Outputs under `--output`:
   not part of the resume identity.
 - `sink-N_recent-M/result.json`: latest round status and all run scores.
 - `sink-N_recent-M/round-*/`: effective target, live service log, cleanup evidence,
-  and `eval-01` through `eval-05`, each with command, exit code, log and AISBench artifacts.
+  `aisbench-owned.py`, and `eval-01` through `eval-05`, each with command, exit code, log and AISBench artifacts.
 
 A failed invocation or missing/ambiguous score makes that round incomplete;
 there is no top-three score from fewer than five successes and no automatic
@@ -131,3 +154,45 @@ AISBench output layout and `--work-dir` contract:
 [official accuracy guide](https://ais-bench-benchmark.readthedocs.io/en/latest/base_tutorials/scenes_intro/accuracy_benchmark.html).
 The existing real-output example in `reports/target_longbench_regression.txt`
 confirms the `LongBenchv2` / `vllm-api-stream-chat` / `accuracy` names used here.
+
+## 2026-10-22 reported slowdown: evidence boundary
+
+The supplied 64/256 run used AISBench concurrency 32 and traffic rate 10 RPS.
+At interruption it reported POST=73, RECV=41, FAIL=0: 32 requests remained
+outstanding. Its single warmup took 236.12 seconds. These observations are
+consistent with response latency filling the concurrency limit; they do not
+identify a client send-rate override or establish which server operation was slow.
+The supplied server log reports AOT cache-load failure/recompilation before
+startup completed, all 34 decode graph captures completed at 01:55:25, and
+`debug_sync=false`. AISBench warmup began at 01:56:48. The startup warnings
+alone therefore do not explain the later request latency or prove eager decode.
+The interruption also interrupted service cleanup (`cleanup_complete=false`);
+this is not successful cleanup evidence and occurs after the observed slowdown.
+
+Local plan comparison and a regression check confirm that the current default
+`install_serve.sh` and sweep 64/256 select identical vLLM argv and candidate
+feature flags. The removed automatic probe tracing remains a launch discrepancy
+correction, not a verified explanation of the reported speed difference.
+The subsequently supplied fast run had a 19.74-second warmup and 70 successful
+completions before interruption; its final 102 includes 32 user cancellations.
+Both compile identities have identical source/build/version fields; the differing
+config field is `devices` (fast 0–3, slow 4–7). The user confirms identical
+machine/NPU specifications. Placement alone is not an established cause.
+
+A further source review found that AISBench was not bound to the owned server:
+the model config controlled its destination independently of the sweep. The slow
+server excerpt has no throughput lines during the evaluation, whereas the fast
+server excerpt does. This is consistent with a wrong destination but is not
+conclusive without the old client endpoint. The user confirms that server and
+benchmark ran in the same Docker container; that is deployment evidence, not
+a record of the destination configured inside AISBench. The endpoint binding fix eliminates
+that correctness gap for future rounds; performance recovery remains unmeasured.
+Local tests cover stale remote URL replacement, preservation of workload settings,
+proxy exclusion, exact launch plans, real subprocess hook/trace suppression,
+stdout/stderr forwarding, exit status and owned cleanup. No cache deletion,
+timer change, device connection or benchmark rerun was performed.
+
+Validation for this patch: 17 local unittest cases passed, including real
+MMEngine 0.10.7 parsing against fixture AISBench configs and real local child
+processes (no NPU/model/HTTP benchmark). MMEngine was installed only into a
+separate temporary test directory; the repository adds no dependency.

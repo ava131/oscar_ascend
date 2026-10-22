@@ -245,7 +245,7 @@ class Server:
 
 @contextmanager
 def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None, native=False,
-                   quiet=False):
+                   quiet=False, worker_trace=True):
     """Launch one owned process group; cleanup also runs before failed startup.
 
     ``command`` is dependency injection for subprocess fault tests; the CLI
@@ -253,6 +253,8 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     ``quiet`` is opt-in for the bounded timer diagnostic: preserve every child
     byte in server.log, show bounded progress and fail on explicit worker errors.
     Existing deployment callers retain their live terminal stream.
+    ``worker_trace=False`` lets accuracy sweeps use normal serving without
+    installing probe-only graph hooks; lifecycle and live logs stay enabled.
     """
     log_dir = Path(log_dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -260,7 +262,10 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     trace_dir = log_dir / f"trace-{uuid.uuid4().hex}"
     trace_dir.mkdir()
     environment = target_env(config)
-    environment["OSCAR_TRACE_DIR"] = str(trace_dir)
+    if worker_trace:
+        environment["OSCAR_TRACE_DIR"] = str(trace_dir)
+    else:
+        environment.pop("OSCAR_TRACE_DIR", None)
     environment["OSCAR_TARGET_CONFIG"] = str(Path(config_path).resolve())
     if not native and config.get("diagnostic_device_timing") is True:
         environment["OSCAR_DEVICE_TIMING_CONTROL"] = str(trace_dir / "device-timing-control.json")
@@ -283,9 +288,12 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     ownership = None
     lifecycle.update(status="starting", command=command, variant="native" if native else "oscar",
                      target_argv=serve_argv(config),
-                     log=str(log), trace_dir=str(trace_dir), cleanup_complete=False,
+                     log=str(log), trace_dir=str(trace_dir), worker_trace=worker_trace, cleanup_complete=False,
                      debug_sync=environment.get("OSCAR_DEBUG_SYNC", "0").lower() in {"1", "true"})
-    print(f"[oscar] worker checkpoints debug_sync={lifecycle['debug_sync']} trace={trace_dir}", flush=True)
+    if worker_trace:
+        print(f"[oscar] worker checkpoints debug_sync={lifecycle['debug_sync']} trace={trace_dir}", flush=True)
+    else:
+        print("[oscar] worker checkpoints disabled (normal serving)", flush=True)
     atomic_json(log_dir / "server_lifecycle.json", lifecycle)
     with (log.open("w", buffering=1, encoding="utf-8") if quiet else live_log(log)) as stream:
         stream.write(f"START owned_service cwd={ROOT} command={json.dumps(command)}\n")

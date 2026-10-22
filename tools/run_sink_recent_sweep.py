@@ -20,6 +20,7 @@ from pathlib import Path
 import shutil
 import signal
 import sys
+from urllib.parse import urlsplit
 
 from .model_config import add_model_arguments, apply_model_options
 from .phase import atomic_json, run_phase
@@ -27,6 +28,7 @@ from .serving_variants import variant_config
 from .sweep_sink_recent import PAPER_PAIRS, ROOT, values
 from .target_cli import target_env
 
+# Match the user's working direct AISBench invocation, including --debug.
 BENCH_COMMAND = ["ais_bench", "--models", "vllm_api_stream_chat",
                  "--datasets", "longbenchv2_gen", "--debug"]
 RUNS = 5
@@ -62,16 +64,65 @@ def aggregate(runs):
             "metric": "LongBenchv2 accuracy: mean of highest 3 of 5 (percent)"}
 
 
-def evaluate_round(server, directory, bench_cwd, timeout, record):
+def write_benchmark_config(directory, base_url, model_name):
+    """Bind the evaluator to the service owned by this round, not a saved remote URL.
+
+    Archive #51/#52/#94/#95/#125: results must belong to the owned service;
+    use AISBench's documented read_base config composition, never edit its install.
+    """
+    endpoint = urlsplit(base_url)
+    if (endpoint.scheme != "http" or not endpoint.hostname or endpoint.port is None
+            or endpoint.username or endpoint.password or endpoint.path not in ("", "/")
+            or endpoint.query or endpoint.fragment):
+        raise ValueError("owned service requires a plain HTTP host/port URL")
+    if not isinstance(model_name, str) or not model_name.strip():
+        raise ValueError("owned service requires a served model name")
+    path = Path(directory) / "aisbench-owned.py"
+    path.write_text(
+        "# Archive #51/#52/#125: evaluate this round's owned service only.\n"
+        "from mmengine.config import read_base\n"
+        "with read_base():\n"
+        "    from ais_bench.benchmark.configs.models.vllm_api.vllm_api_stream_chat import models\n"
+        "    from ais_bench.benchmark.configs.datasets.longbenchv2.longbenchv2_gen import LongBenchv2_datasets as datasets\n"
+        "    from ais_bench.benchmark.configs.summarizers.example import summarizer\n"
+        "if len(models) != 1 or models[0].get('abbr') != 'vllm-api-stream-chat':\n"
+        "    raise ValueError('sweep requires one vllm-api-stream-chat model')\n"
+        f"models[0]['host_ip'] = {endpoint.hostname!r}\n"
+        f"models[0]['host_port'] = {endpoint.port!r}\n"
+        f"models[0]['model'] = {model_name!r}\n"
+        "# A full URL, when supported/configured, overrides host_ip/host_port.\n"
+        "if 'url' in models[0]:\n"
+        "    models[0]['url'] = ''\n"
+    )
+    return path
+
+
+def benchmark_env(base_url):
+    # Keep explicit proxy settings for other services, but never send this
+    # local owned-service connection through a remote HTTP proxy.
+    env = dict(os.environ)
+    host = urlsplit(base_url).hostname
+    excluded = [item.strip() for name in ("NO_PROXY", "no_proxy")
+                for item in env.get(name, "").split(",") if item.strip()]
+    excluded.append(host)
+    env["NO_PROXY"] = env["no_proxy"] = ",".join(dict.fromkeys(excluded))
+    return env
+
+
+def evaluate_round(server, directory, bench_cwd, timeout, record, *, model_name):
+    benchmark_config = write_benchmark_config(directory, server.base_url, model_name)
+    record["benchmark_endpoint"] = {"base_url": server.base_url, "model": model_name,
+                                    "config": str(benchmark_config)}
+    print(f"[sweep] AISBench endpoint={server.base_url} model={model_name} config={benchmark_config}", flush=True)
     for index in range(1, RUNS + 1):
         run_dir = directory / f"eval-{index:02d}"
         run_dir.mkdir()  # Fresh directories are mandatory; no reuse of predictions.
         work = run_dir / "aisbench"
-        command = [*BENCH_COMMAND, "--work-dir", str(work)]
+        command = ["ais_bench", str(benchmark_config), "--debug", "--work-dir", str(work)]
         server.check_alive()
         print(f"[sweep] {directory.parent.name} evaluation {index}/{RUNS}", flush=True)
         phase = run_phase("aisbench", command, cwd=bench_cwd, log_dir=run_dir,
-                          timeout=timeout, env=dict(os.environ), grace=30)
+                          timeout=timeout, env=benchmark_env(server.base_url), grace=30)
         row = {"index": index, "status": "failed", "phase": asdict(phase)}
         record["runs"].append(row)
         atomic_json(directory / "round.json", record)
@@ -99,8 +150,9 @@ def run_config(config, directory, bench_cwd, timeout):
     try:
         before = read_npu_resources(config, log_dir=directory / "resources-before")
         with managed_server(config, effective, log_dir=directory / "service",
-                            lifecycle=lifecycle) as server:
-            record.update(evaluate_round(server, directory, bench_cwd, timeout, record))
+                            lifecycle=lifecycle, worker_trace=False) as server:
+            record.update(evaluate_round(server, directory, bench_cwd, timeout, record,
+                                         model_name=config["served_model_name"]))
         if not lifecycle.get("cleanup_complete"):
             raise RuntimeError("service cleanup incomplete")
         record["status"] = "passed"
@@ -191,7 +243,7 @@ def main(argv=None):
     parser.add_argument("--bench-cwd", type=Path, default=Path.cwd(), help="working directory used for your normal AISBench command")
     parser.add_argument("--eval-timeout", type=float, default=86400, help="seconds per AISBench invocation")
     parser.add_argument("--plan", action="store_true")
-    parser.add_argument("--resume", action="store_true", help="skip complete configurations; restart an incomplete round with 10 fresh runs")
+    parser.add_argument("--resume", action="store_true", help="skip complete configurations; restart an incomplete round with 5 fresh runs")
     parser.add_argument("--stop-on-error", action="store_true", help="stop after a failed configuration even when cleanup succeeded")
     parser.add_argument("--skip-build", action="store_true", help="use already installed current artifacts/rotations")
     add_model_arguments(parser)
@@ -213,7 +265,10 @@ def main(argv=None):
     bench_cwd = args.bench_cwd.resolve()
     if not bench_cwd.is_dir():
         parser.error("--bench-cwd must be an existing directory")
-    manifest = {"config": config, "pairs": pairs, "command": BENCH_COMMAND,
+    manifest = {"config": config, "pairs": pairs, "source_command": BENCH_COMMAND,
+                "command": ["ais_bench", "<round>/aisbench-owned.py", "--debug",
+                            "--work-dir", "<eval>/aisbench"],
+                "endpoint_policy": "owned_service",
                 "runs_per_round": RUNS, "top_k": TOP, "bench_cwd": str(bench_cwd),
                 "eval_timeout": args.eval_timeout, "source_sha256": source_identity()}
     if args.plan:
@@ -233,7 +288,7 @@ def main(argv=None):
         elif any(p.name != ".lock" for p in output.iterdir()):
             raise ValueError("output is not empty")
         atomic_json(manifest_path, manifest)
-        print(f"[sweep] output={output}; existing AISBench endpoint/generation settings preserved", flush=True)
+        print(f"[sweep] output={output}; AISBench targets each owned service; generation settings preserved", flush=True)
         if not args.skip_build:
             from .deploy import plan
             from .install_serve import BUILD_PHASES
