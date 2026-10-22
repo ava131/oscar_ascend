@@ -70,8 +70,8 @@
     "enable_cpu_binding": true
   },
   "hf_overrides": {},
-  "sink_tokens": 64,
-  "recent_tokens": 256,
+  "sink_tokens": 1024,
+  "recent_tokens": 2048,
   "rotation_method": "qqt_sst",
   "rotation_calibration_tokens": 30000,
   "k_clip_ratio": 0.96,
