@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from oscar_ascend.rotations import (build_hadamard_artifact, validate_artifact,
-    prepare_device_rotations, calibration_cache_identity)
+    prepare_device_rotations, calibration_cache_identity, rotation_matrix_digest)
 
 NAME = 'model.layers.3.self_attn.attn'
 OPTIONS = dict(layer_names=[NAME], head_dim=64, model_fingerprint='model', device='cpu', testing=True)
@@ -52,3 +52,20 @@ def test_center_has_new_cache_recipe_without_relabelling_old_v1():
     assert config==before and old['recipe_version']==2 and 'rotation_variant' not in old
     assert new['recipe_version']==3 and new['rotation_variant']=='perhead_center'
     assert {k:v for k,v in new.items() if k not in ('recipe_version','rotation_variant')} == {k:v for k,v in old.items() if k!='recipe_version'}
+
+
+def test_matrix_digest_binds_matrices_not_machine_local_metadata():
+    valid = validate_artifact(artifact(), **OPTIONS)
+    twin = copy.deepcopy(valid)
+    twin['capture_manifest'] = {'rank_paths': ['/machine/local/rank0.pt'], 'pid': 48247}
+    twin['layers'][NAME]['layer_id'] = 999
+    assert rotation_matrix_digest(valid) == rotation_matrix_digest(twin)
+    for key in ('Rk', 'Rv', 'k_mean'):
+        changed = copy.deepcopy(valid)
+        tensor = changed['layers'][NAME][key].flatten()
+        tensor[tensor.numel() // 2] += 0.5
+        assert rotation_matrix_digest(valid) != rotation_matrix_digest(changed), key
+    reordered = {'layers': {name: valid['layers'][name] for name in reversed(list(valid['layers']))}}
+    assert rotation_matrix_digest(valid) == rotation_matrix_digest(reordered)
+    with pytest.raises(ValueError):
+        rotation_matrix_digest({'artifact': 'no layers mapping'})

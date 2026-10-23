@@ -222,6 +222,35 @@ def validate_artifact(artifact: Mapping[str, Any], *, layer_names: Sequence[str]
     return result
 
 
+def rotation_matrix_digest(artifact: Mapping[str, Any]) -> str:
+    """Canonical sha256 over the calibrated rotation constants themselves.
+
+    File-level artifact hashes also cover capture manifests that legitimately
+    record machine-local paths, pids and retained-sample digests, so they can
+    differ between two machines serving identical matrices. Cross-machine PT
+    parity questions must compare the matrix bytes: Rk/Rv and the per-head
+    k_mean. Iteration is name/key sorted, so dict insertion order, extra
+    non-tensor metadata and storage device cannot change the digest.
+    """
+    import torch
+    layers = artifact.get("layers")
+    if not isinstance(layers, Mapping):
+        raise ValueError("rotation artifact must contain layer matrices")
+    hasher = hashlib.sha256()
+    for name in sorted(layers):
+        entry = layers[name]
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"rotation layer entry {name} must be a mapping")
+        for key in sorted(entry):
+            matrix = entry[key]
+            if not torch.is_tensor(matrix):
+                continue
+            hasher.update(f"{name}\0{key}\0".encode())
+            hasher.update(matrix.detach().to(torch.float32).cpu().contiguous()
+                          .numpy().astype("<f4", copy=False).tobytes())
+    return hasher.hexdigest()
+
+
 def build_hadamard_artifact(*, layer_names: Sequence[str], head_dim: int,
                             model_fingerprint: str, pr_fingerprint: str = PR_FINGERPRINT,
                             device: str = "npu", testing: bool = False) -> dict[str, Any]:

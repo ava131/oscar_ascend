@@ -94,7 +94,8 @@ def _retained_capture(config, profile, fingerprint, layers, dim, *, testing):
 def prepare(config, *, config_path=None, output=None, import_pair=None, capture_runner=None,
             testing=False):
     from oscar_ascend.rotations import (rotation_artifact_path,calibration_cache_identity,
-        build_hadamard_artifact,load_artifact,save_artifact,validate_artifact,load_active_artifact)
+        build_hadamard_artifact,load_artifact,save_artifact,validate_artifact,load_active_artifact,
+        rotation_matrix_digest)
     from oscar_ascend.rotation_calibration import (OFFICIAL_COMMIT,K_FILENAME,V_FILENAME,
         fit_checkpoint_pair,checkpoint_pair_artifact,publish_checkpoint_pair,verified_pair_files)
     import torch
@@ -128,12 +129,15 @@ def prepare(config, *, config_path=None, output=None, import_pair=None, capture_
         # Never replace a malformed explicit artifact or reuse old Hadamard.
         if not (destination.parent/'.oscar.complete.json').exists():
             raise ValueError('official calibrated K/V pair manifest required; a data-free or standalone cache is not accepted')
-        load_active_artifact(config,path=destination,device=device,testing=testing,
+        loaded=load_active_artifact(config,path=destination,device=device,testing=testing,
             layer_names=layers,head_dim=dim,model_fingerprint=fingerprint)
+        digest=rotation_matrix_digest(loaded)
+        print(json.dumps({'rotation_matrix_digest':digest,'artifact':str(destination)}),flush=True)
         return {"artifact":str(destination),"source":"official_qqt_sst_cache","calibrated":True,
             "model_fingerprint":fingerprint,"quality_acceptance":"not_run","reused":True,
             "rotation_variant":profile.get("rotation_variant","shared_v1"),
-            "recipe_version":profile["recipe_version"],"model_forward_executed":False}
+            "recipe_version":profile["recipe_version"],"model_forward_executed":False,
+            "matrix_sha256":digest}
     destination.parent.mkdir(parents=True,exist_ok=True)
     if import_pair is not None:
         kpath,vpath=map(lambda p:Path(p).expanduser().resolve(),import_pair)
@@ -191,6 +195,8 @@ def prepare(config, *, config_path=None, output=None, import_pair=None, capture_
     publish_checkpoint_pair(kstate,vstate,destination.parent,artifact=artifact,artifact_name=destination.name)
     # Read under the same pair lock and validate the published generation.
     _,_,published=verified_pair_files(destination.parent,artifact_name=destination.name);validate(published)
+    digest=rotation_matrix_digest(published)
+    print(json.dumps({'rotation_matrix_digest':digest,'artifact':str(destination)}),flush=True)
     return {"artifact":str(destination),"k_rotation":str(destination.parent/K_FILENAME),
         "v_rotation":str(destination.parent/V_FILENAME),"source":source,"calibrated":True,
         "model_fingerprint":fingerprint,"full_layers":layers,"accumulator_dtype":"float64",
@@ -198,7 +204,8 @@ def prepare(config, *, config_path=None, output=None, import_pair=None, capture_
         "quality_acceptance":"not_run","draft_layer":"explicit_identity_not_sampled","reused":False,
         "rotation_variant":config.get("rotation_variant","shared_v1"),
         "capture_reused":source=="official_qqt_sst_refit_retained_samples",
-        "model_forward_executed":source=="official_qqt_sst_native_post_rope_calibration"}
+        "model_forward_executed":source=="official_qqt_sst_native_post_rope_calibration",
+        "matrix_sha256":digest}
 
 
 def main(argv=None) -> int:

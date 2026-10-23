@@ -6,6 +6,7 @@ quality claim. Old cache bytes and original capture profiles remain intact.
 import copy
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,9 @@ def test_recipe2_retained_samples_refit_to_distinct_center_cache_and_then_reuse(
     assert second['reused'] is True and second['recipe_version'] == 3
     loaded = rotations.load_active_artifact(new, device='cpu', testing=True)
     assert loaded['calibration_profile'] == expected_profile
+    assert first['matrix_sha256'] == second['matrix_sha256']
+    assert first['matrix_sha256'] == rotations.rotation_matrix_digest(artifact)
+    assert first['matrix_sha256'] == rotations.rotation_matrix_digest(loaded)
 
 
 @pytest.mark.parametrize('missing', ['artifact', 'manifest', 'rank_file', 'rank_hash'])
@@ -201,3 +205,37 @@ def test_new_matching_path_corruption_is_not_hidden_by_old_sample_refit(environm
         stream.write(b'changed')
     with pytest.raises((ValueError, RuntimeError)):
         prepare(new, capture_runner=forbid_capture, testing=True)
+
+
+def test_imported_pair_reproduces_the_source_machine_matrices(environment, tmp_path):
+    """Cross-machine PT parity route: pair import must be byte-preserving.
+
+    Two hosts with the same model/recipe identity can still hold differently
+    calibrated matrices (each auto-calibration samples the NPU once). The
+    sanctioned fix is importing the reference pair. The source machine's
+    matrix digest must survive export -> import -> reuse unchanged.
+    """
+    old, new, fingerprint = environment
+    calls = []
+    def capture(_config_path, directory):
+        calls.append(directory)
+        return capture_rows(new, fingerprint, directory)
+    source = prepare(new, capture_runner=capture, testing=True)
+    assert len(calls) == 1 and source['matrix_sha256']
+    source_path = Path(source['artifact'])
+    incoming = tmp_path / 'incoming'
+    incoming.mkdir()
+    pair = []
+    for name in ('k_rotation_qqt_r_h_pbr.pt', 'v_rotation_sst_r_h_pbr.pt'):
+        copy = incoming / name
+        copy.write_bytes((source_path.parent / name).read_bytes())
+        pair.append(copy)
+    # Machine B has no matching cache yet; remove the divergent local cache.
+    shutil.rmtree(source_path.parent)
+    imported = prepare(new, import_pair=tuple(pair), testing=True)
+    assert imported['source'] == 'official_qqt_sst_import'
+    assert imported['matrix_sha256'] == source['matrix_sha256']
+    assert rotations.rotation_matrix_digest(
+        rotations.load_active_artifact(new, device='cpu', testing=True)) == source['matrix_sha256']
+    reused = prepare(new, capture_runner=forbid_capture, testing=True)
+    assert reused['reused'] is True and reused['matrix_sha256'] == source['matrix_sha256']
