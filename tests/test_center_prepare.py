@@ -239,3 +239,32 @@ def test_imported_pair_reproduces_the_source_machine_matrices(environment, tmp_p
         rotations.load_active_artifact(new, device='cpu', testing=True)) == source['matrix_sha256']
     reused = prepare(new, capture_runner=forbid_capture, testing=True)
     assert reused['reused'] is True and reused['matrix_sha256'] == source['matrix_sha256']
+
+
+def test_frozen_reference_mismatch_warns_without_blocking(environment, monkeypatch, capsys):
+    """User policy: canonical PT digest is a loud warning, never a gate."""
+    old, new, fingerprint = environment
+    def capture(_config_path, directory):
+        return capture_rows(new, fingerprint, directory)
+    report = prepare(new, capture_runner=capture, testing=True)
+    digest = report['matrix_sha256']
+    profile = rotations.calibration_cache_identity(new, fingerprint)
+    reference = {'schema': 1, 'model_fingerprint': fingerprint,
+                 'calibration_profile': profile, 'matrix_sha256': 'f' * 64}
+    monkeypatch.setattr(rotations, 'load_rotation_reference', lambda: reference)
+    again = prepare(new, capture_runner=forbid_capture, testing=True)
+    assert again['reused'] is True and again['matrix_sha256'] == digest
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()
+             if 'rotation_matrix_reference' in line]
+    assert lines[-1]['rotation_matrix_reference'] == 'mismatch'
+    assert lines[-1]['matrix_sha256'] == digest
+    assert lines[-1]['expected_matrix_sha256'] == 'f' * 64
+    assert 'import' in lines[-1]['fix']
+    reference['matrix_sha256'] = digest
+    prepare(new, capture_runner=forbid_capture, testing=True)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()
+             if 'rotation_matrix_reference' in line]
+    assert lines[-1]['rotation_matrix_reference'] == 'matches'
+    reference['model_fingerprint'] = 'foreign-model'
+    prepare(new, capture_runner=forbid_capture, testing=True)
+    assert 'rotation_matrix_reference' not in capsys.readouterr().out

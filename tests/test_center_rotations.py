@@ -1,11 +1,14 @@
 """Per-head constants must preserve global-head/TP identity and mean binding."""
 import copy
+import hashlib
+import json
 
 import pytest
 import torch
 
 from oscar_ascend.rotations import (build_hadamard_artifact, validate_artifact,
-    prepare_device_rotations, calibration_cache_identity, rotation_matrix_digest)
+    prepare_device_rotations, calibration_cache_identity, rotation_matrix_digest,
+    load_rotation_reference, rotation_reference_status)
 
 NAME = 'model.layers.3.self_attn.attn'
 OPTIONS = dict(layer_names=[NAME], head_dim=64, model_fingerprint='model', device='cpu', testing=True)
@@ -69,3 +72,56 @@ def test_matrix_digest_binds_matrices_not_machine_local_metadata():
     assert rotation_matrix_digest(valid) == rotation_matrix_digest(reordered)
     with pytest.raises(ValueError):
         rotation_matrix_digest({'artifact': 'no layers mapping'})
+
+
+def test_rotation_reference_loader_and_status(tmp_path):
+    digest = 'a' * 64
+    profile = {'recipe_version': 3, 'model_fingerprint': 'model'}
+    reference = {'schema': 1, 'model_fingerprint': 'model',
+                 'calibration_profile': profile, 'matrix_sha256': digest}
+    path = tmp_path / 'rotation_reference.json'
+    path.write_text(json.dumps(reference))
+    assert load_rotation_reference(path) == reference
+    assert load_rotation_reference(tmp_path / 'missing.json') is None
+    assert rotation_reference_status(reference, 'model', profile, digest) == 'matches'
+    assert rotation_reference_status(reference, 'model', profile, 'b' * 64) == 'mismatch'
+    assert rotation_reference_status(reference, 'other-model', profile, digest) is None
+    assert rotation_reference_status(reference, 'model', None, digest) is None
+    assert rotation_reference_status(reference, 'model', {'recipe_version': 2}, digest) is None
+    assert rotation_reference_status(None, 'model', profile, digest) is None
+    for bad in ('not json', json.dumps({'schema': 2}),
+                json.dumps({'schema': 1, 'model_fingerprint': 'model',
+                            'calibration_profile': {}, 'matrix_sha256': 'xyz'})):
+        (tmp_path / 'bad.json').write_text(bad)
+        with pytest.raises(ValueError):
+            load_rotation_reference(tmp_path / 'bad.json')
+
+
+def test_committed_rotation_reference_binds_the_real_model_identity():
+    """The frozen reference is evidence; accidental edits must fail a test."""
+    reference = load_rotation_reference()
+    assert reference is not None
+    assert reference['model_fingerprint'] == 'a7b5defbf8558637d2de5bb4a03c7c28d4ff73d1556cd4378f2fbfebebe5bfeb'
+    assert reference['matrix_sha256'] == 'fcacf588248fed067dc42d3c2f4d4e9ef0cd17eb725b3add2f2c40ff070d09b2'
+    identity = hashlib.sha256(json.dumps(reference['calibration_profile'],
+        sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    # Both real machines resolved this exact identity dir for their PT cache.
+    assert identity[:20] == '626c88fcd0ea10c9564c'
+
+
+def test_rotation_digest_cli_reports_frozen_reference_status(tmp_path, monkeypatch, capsys):
+    from tools import rotation_digest
+    value = artifact()
+    value['model_fingerprint'] = OPTIONS['model_fingerprint']
+    value['calibration_profile'] = {'recipe_version': 3}
+    path = tmp_path / 'calibrated.pt'
+    torch.save(value, path)
+    reference = {'schema': 1, 'model_fingerprint': OPTIONS['model_fingerprint'],
+                 'calibration_profile': {'recipe_version': 3},
+                 'matrix_sha256': 'f' * 64}
+    monkeypatch.setattr('oscar_ascend.rotations.load_rotation_reference', lambda: reference)
+    assert rotation_digest.main([str(path)]) == 0
+    record = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert record['rotation_matrix_reference'] == 'mismatch'
+    assert record['expected_matrix_sha256'] == 'f' * 64
+    assert record['matrix_sha256'] == rotation_matrix_digest(value)

@@ -91,6 +91,29 @@ def _retained_capture(config, profile, fingerprint, layers, dim, *, testing):
     return capture, provenance
 
 
+def _report_rotation_reference(profile, fingerprint, digest, destination):
+    """Frozen-reference PT parity is a loud warning, never a serving gate.
+
+    User policy 2026-10-23: machines generate and reuse their own PT; the
+    committed canonical matrix digest only makes divergence visible. The
+    printed record carries both digests and the sanctioned import fix.
+    """
+    from oscar_ascend.rotations import load_rotation_reference, rotation_reference_status
+    reference = load_rotation_reference()
+    status = rotation_reference_status(reference, fingerprint, profile, digest)
+    if status is None:
+        return
+    record = {'rotation_matrix_reference': status, 'matrix_sha256': digest,
+              'artifact': str(destination)}
+    if status == 'mismatch':
+        record['expected_matrix_sha256'] = reference['matrix_sha256']
+        record['fix'] = ('local matrices differ from the frozen canonical reference in '
+                         'configs/rotation_reference.json; import the reference k/v pair via '
+                         'tools.prepare_rotations --import-k/--import-v to restore parity; '
+                         'serving continues with the local matrices')
+    print(json.dumps(record), flush=True)
+
+
 def prepare(config, *, config_path=None, output=None, import_pair=None, capture_runner=None,
             testing=False):
     from oscar_ascend.rotations import (rotation_artifact_path,calibration_cache_identity,
@@ -133,6 +156,7 @@ def prepare(config, *, config_path=None, output=None, import_pair=None, capture_
             layer_names=layers,head_dim=dim,model_fingerprint=fingerprint)
         digest=rotation_matrix_digest(loaded)
         print(json.dumps({'rotation_matrix_digest':digest,'artifact':str(destination)}),flush=True)
+        _report_rotation_reference(profile, fingerprint, digest, destination)
         return {"artifact":str(destination),"source":"official_qqt_sst_cache","calibrated":True,
             "model_fingerprint":fingerprint,"quality_acceptance":"not_run","reused":True,
             "rotation_variant":profile.get("rotation_variant","shared_v1"),
@@ -197,6 +221,7 @@ def prepare(config, *, config_path=None, output=None, import_pair=None, capture_
     _,_,published=verified_pair_files(destination.parent,artifact_name=destination.name);validate(published)
     digest=rotation_matrix_digest(published)
     print(json.dumps({'rotation_matrix_digest':digest,'artifact':str(destination)}),flush=True)
+    _report_rotation_reference(profile, fingerprint, digest, destination)
     return {"artifact":str(destination),"k_rotation":str(destination.parent/K_FILENAME),
         "v_rotation":str(destination.parent/V_FILENAME),"source":source,"calibrated":True,
         "model_fingerprint":fingerprint,"full_layers":layers,"accumulator_dtype":"float64",

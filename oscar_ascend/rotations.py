@@ -251,6 +251,50 @@ def rotation_matrix_digest(artifact: Mapping[str, Any]) -> str:
     return hasher.hexdigest()
 
 
+def load_rotation_reference(path=None):
+    """Load the repo-frozen canonical rotation reference (schema 1), or None.
+
+    The reference is evidence, not policy: machines keep auto-calibrating and
+    reusing local caches, but one canonical matrix_sha256 per exact
+    model+recipe identity makes silent cross-machine PT divergence visible.
+    A missing file is normal (no frozen reference for this deployment); a
+    present but malformed file is a repo integrity error, never ignored.
+    """
+    target = (Path(path) if path is not None
+              else Path(__file__).resolve().parents[1] / "configs" / "rotation_reference.json")
+    if not target.is_file():
+        return None
+    try:
+        value = json.loads(target.read_text())
+    except ValueError as error:
+        raise ValueError(f"rotation reference {target} is not valid JSON: {error}") from error
+    if (not isinstance(value, Mapping) or value.get("schema") != 1
+            or not isinstance(value.get("model_fingerprint"), str)
+            or not isinstance(value.get("calibration_profile"), Mapping)
+            or not isinstance(value.get("matrix_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", value["matrix_sha256"])):
+        raise ValueError(f"rotation reference {target} is malformed")
+    return value
+
+
+def rotation_reference_status(reference, model_fingerprint, calibration_profile,
+                              matrix_sha256):
+    """'matches' / 'mismatch', or None when the reference does not apply.
+
+    None means the frozen reference belongs to another model or recipe
+    identity (or no reference exists); those runs are never compared.
+    """
+    if reference is None or not isinstance(model_fingerprint, str):
+        return None
+    if reference["model_fingerprint"] != model_fingerprint:
+        return None
+    if not isinstance(calibration_profile, Mapping):
+        return None
+    if dict(reference["calibration_profile"]) != dict(calibration_profile):
+        return None
+    return "matches" if reference["matrix_sha256"] == matrix_sha256 else "mismatch"
+
+
 def build_hadamard_artifact(*, layer_names: Sequence[str], head_dim: int,
                             model_fingerprint: str, pr_fingerprint: str = PR_FINGERPRINT,
                             device: str = "npu", testing: bool = False) -> dict[str, Any]:

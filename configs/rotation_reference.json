@@ -1,0 +1,35 @@
+{
+  "calibration_profile": {
+    "GPQA_option_seed": 0,
+    "accumulator_dtype": "float64",
+    "max_tokens": 30000,
+    "model_execution": {
+      "dtype": "bfloat16",
+      "hf_overrides": {},
+      "mamba_cache_dtype": "bfloat16",
+      "mamba_ssm_cache_dtype": "bfloat16",
+      "quantization": null,
+      "revision": null
+    },
+    "model_fingerprint": "a7b5defbf8558637d2de5bb4a03c7c28d4ff73d1556cd4378f2fbfebebe5bfeb",
+    "objective": "qqt_sst_r_h_pbr",
+    "official_commit": "339368e8fb440c53d5e157a5974036f25f3841a0",
+    "prompt_source": {
+      "sha256": "41d1213cd7a4998605a26c2798500652572007161b3a92817ba46b35befcd305",
+      "source": "openai-simple-evals/gpqa_diamond-seed0-v1"
+    },
+    "recipe_version": 3,
+    "rotation_variant": "perhead_center"
+  },
+  "matrix_sha256": "fcacf588248fed067dc42d3c2f4d4e9ef0cd17eb725b3add2f2c40ff070d09b2",
+  "model_fingerprint": "a7b5defbf8558637d2de5bb4a03c7c28d4ff73d1556cd4378f2fbfebebe5bfeb",
+  "provenance": {
+    "captured_run": "2026-10-22",
+    "note": "Canonical per-head-center PT matrices for the BF16 sink64/recent256 LongBench parity investigation; the window-independent calibration identity is bound by calibration_profile. Diverged local caches are reported by prepare-rotations and fixed by importing the reference k/v pair.",
+    "source_branch": "codex/oscar-bf16-attention",
+    "source_commit": "e2a1a97a42e6dd8985c90af0335064dc46306f4a",
+    "source_host": "node205",
+    "source_repo": "jpl123/gpt_new_oscar_kimi"
+  },
+  "schema": 1
+}
