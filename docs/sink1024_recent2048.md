@@ -288,12 +288,20 @@ tail/error 零值，FP32 scratch 仅对随即执行有限性检查的 live rows 
 
 用户在两台同配置真机（sink64/recent256、BF16、candidate）复测发现精度差；
 逐项证据显示 effective-target、KV 容量（795 blocks / 1,894,586 tokens）、
-padding 存储、模型指纹与代码数值路径全部一致，唯一分歧是各自自动校准的
+padding 存储与记录的模型指纹一致；已确认的一项数值分歧是
 PT 矩阵：node93 `9aaebb27…`，参考机 `fcacf588…`（Rk/Rv/k_mean 字节级
 sha256，见 `oscar_ascend/rotations.py:rotation_matrix_digest`）。文件级
-sha 因含机器本地 capture manifest 不用于比较。成因是既定升级策略允许
-"复用旧样本重拟合"与"缺样本新采样"两条路径，加上 NPU 前向不承诺逐位
-可复现，同身份键不等于同矩阵。
+sha 因含机器本地 capture manifest 不用于比较。摘要不同不能单独证明精度差
+由 PT 导致，也不能判断差异来自采样、重拟合、CPU 求解器还是运行库版本。
+尚未取得两台机器的 capture/refit provenance，不能断言它们走了不同路径。
+重拟合只接受同一模型指纹，不能从旧的其他指纹目录推断当前 PT 来源。
+
+2026-10-24 本地 llm_deploy CPU 检查：相同 D256/512 行 BF16 合成样本，
+单线程重复拟合逐位一致；只改为四线程时 Rk 有 2 个 FP32 元素变化，
+max_abs=2.2737367544323206e-13，Rv/k_mean 不变，所有 BF16 常量仍一致。
+此为本地反例，说明完整 FP32 digest 不同不一定改变 BF16 输入；不是两台
+真机的根因结论。`tools.rotation_digest --provenance` 分别输出 Rk/Rv/k_mean
+的 FP32 与 BF16 摘要、实际 prompt token hash 和已记录的采样/重拟合信息。
 
 按用户决策（2026-10-23）：仓库不携带 PT 数据，只冻结参考摘要
 [configs/rotation_reference.json](../configs/rotation_reference.json)
@@ -304,3 +312,13 @@ sha 因含机器本地 capture manifest 不用于比较。成因是既定升级�
 服务，告警附 expected/actual 摘要与 `--import-k/--import-v` 修复指引。
 `tools/rotation_digest.py` 对现有产物输出同一状态。每台机器仍自动生成并
 复用本地 PT；本机制只保证分歧可见，不改变任何数值路径或服务门。
+
+跨机收集入口：`python3 tools/collect_accuracy_evidence.py --output /tmp/oscar-accuracy`。
+该脚本没有项目模块依赖，可单独复制到旧 checkout，从被检查仓库根目录运行；
+默认检查本次 a7b5/626c PT，也可用 `--artifact` 指定。`--run-dir` 可选，必须
+指定真实历史 run 目录，不自动猜测 latest。输出 summary.txt、evidence.json、
+diagnostic.log；终端限制 48 行/16 KiB，详细逐层/逐头摘要只落盘。
+检查当前磁盘产物的有限性、K/V pair 一致性与 publication manifest 哈希，
+记录 FP32/BF16 分量摘要、采样 provenance 与环境；不连接 NPU、不重校准、
+不启动服务或 benchmark，不读取大型 retained samples（只记录是否存在）。
+PASS 仅表示产物检查通过，不证明历史进程加载的字节或模型质量通过。

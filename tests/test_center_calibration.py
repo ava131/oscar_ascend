@@ -136,3 +136,18 @@ def test_center_requires_disjoint_kv_head_shards():
         fit_checkpoint_pair([{'rank':i} for i in range(4)],layer_names=[NAME],head_dim=8,
             model_path='/model',model_fingerprint='model',global_q_heads=8,global_kv_heads=2,
             tp_size=4,prompt_sha256='prompt',max_tokens=128,calibration_profile=profile(),testing=True)
+
+
+def test_same_samples_refit_identically_despite_rng_and_rank_order():
+    """Generation IDs differ; the numerical constants must not depend on RNG."""
+    data = ranks()
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(11)
+        first = fit(data)
+        torch.manual_seed(987)
+        second = fit(list(reversed(data)))
+    for left, right in zip(first, second):
+        for layer in left['layers']:
+            for key in ('rotation', 'eigenvalues', 'k_mean'):
+                if key in left['layers'][layer]:
+                    assert torch.equal(left['layers'][layer][key], right['layers'][layer][key]), key

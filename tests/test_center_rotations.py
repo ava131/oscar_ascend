@@ -125,3 +125,28 @@ def test_rotation_digest_cli_reports_frozen_reference_status(tmp_path, monkeypat
     assert record['rotation_matrix_reference'] == 'mismatch'
     assert record['expected_matrix_sha256'] == 'f' * 64
     assert record['matrix_sha256'] == rotation_matrix_digest(value)
+
+
+def test_provenance_separates_means_from_rotation_changes():
+    from tools.rotation_digest import provenance_summary
+    value = artifact()
+    value['calibration'] = {'prompt_sha256': 'rendered-token-ids', 'tokens': 37}
+    value['capture_manifest'] = {'token_count': 37, 'rank_sha256': {'/absent/rank0.pt': 'hash'}}
+    value['refit_provenance'] = {'operation': 'refit_authenticated_retained_native_samples'}
+    original = provenance_summary(value)
+    assert original['refit_present'] is True
+    assert original['fit_metadata']['prompt_sha256'] == 'rendered-token-ids'
+    assert original['capture_rank_files'] == [{'name': 'rank0.pt', 'file_sha256': 'hash'}]
+    changed = copy.deepcopy(value)
+    changed['layers'][NAME]['k_mean'][0, 0] += 1
+    other = provenance_summary(changed)
+    assert original['component_sha256']['Rk'] == other['component_sha256']['Rk']
+    assert original['component_sha256']['Rv'] == other['component_sha256']['Rv']
+    assert original['component_sha256']['k_mean'] != other['component_sha256']['k_mean']
+    assert original['bf16_component_sha256']['k_mean'] != other['bf16_component_sha256']['k_mean']
+    subtle = copy.deepcopy(value)
+    tensor = subtle['layers'][NAME]['Rk']
+    tensor.flatten()[0] = torch.nextafter(tensor.flatten()[0], torch.tensor(float('inf')))
+    summary = provenance_summary(subtle)
+    assert summary['component_sha256']['Rk'] != original['component_sha256']['Rk']
+    assert summary['bf16_component_sha256']['Rk'] == original['bf16_component_sha256']['Rk']
