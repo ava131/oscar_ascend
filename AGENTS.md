@@ -1,6 +1,13 @@
 # 当前工程约束
 
 > 2026-10-25 cannbot工具路由：本工程AscendC直调算子仍以`oscar_ascend_agent_start.md`/`docs/design.md`/`docs/checklist.md`及冻结精度合同（`configs/acceptance*.json`）为准；`cannbot-dsl-*` skills仅适用于CANNBotDSL算子，不改变本工程direct-launch路线。`ops-direct-invoke-flash`为原型快速路径，任何进入服务路径的内核必须通过冻结数值门与D.4对照纪律；`ops-perf-optimize`/`ops-profiling`设备采集阶段由用户真机执行，agent不连接真机。工具备注：install-helper 1.2.4的doctor/status/info目录不含ops-perf-optimize（skills经软链接实际加载，功能不受影响，勿据doctor"0警告"或缺失行误判）；model-infer-optimize的AGENTS.md入口未接线，其子代理经`.opencode/agents/`可用。安装器会覆写根AGENTS.md（备份为AGENTS.md.cannbot-backup.*）；`scripts/setup_cannbot_tools.sh`已内置快照恢复与残留清理，绕过该脚本手工运行install-helper后仍须`git checkout -- AGENTS.md`恢复本文件。
+> 2026-10-23 PC续修：PC开启的OSCAR align路径保留每活跃请求最后可读prompt联合GDN checkpoint引用，最多3页/请求，native free后释放；原生hash/lookup/状态推进不改，无额外状态copy。修复20请求decode周转后联合命中0的主机反例；保持PT/数值/argv/timer/CANN，不能宣称现场命中或模型质量验收。见docs/prefix_checkpoint_retention_20261023.md。
+
+> 2026-10-23精度续修：candidate默认fp32_metadata读端策略，现有mode0用于prefill/decode/MTP/capture；已存FP32量化等级不再附加BF16 metadata/减法舍入。独立overlay继承v4门，旧合同/核不改；recipe3/PT/clip/旋转/窗口/argv保持，recipe4实验仍关闭。此为精度优先政策，区别官方CUDA的decode速度取舍；不能宣称模型已达1点以内。见docs/fp32_dequant_precision_20261023.md。
+
+> 2026-10-23紧急回归：用户反馈recipe4默认后差距扩大到约10点。已用实际selector+D256反例证明四项score代理改善仍可令attention输出从1变0.7616。candidate撤下recipe4默认，恢复用户实测约3点的perhead_center recipe3、K=.96/V=.92，清除残留clip开关并绑定recipe3 PT；研究能力保留但不自动启用。继续检查跨KV256历史累积，未完成前不得声称内核或模型质量已验收。不要求用户诊断实验。
+
+> 2026-10-23：用户实测center后差距从5–6点降到约3点，目标仍需1点以内。candidate进一步补齐逐头K clip，recipe4绑定本地预先固定的四项score代理非劣选择，不能冒称官方未公开clip表/选择器或LongBench达标。自动认证复用recipe3/2原始校准样本生成新PT，缺失才自动校准；只交付固定candidate命令，不要求用户诊断实验。CANN/timer/argv/窗口/MTP保持，详见docs/head_clip_alignment_20261023.md。
 
 > 2026-10-21追加：用户拒绝诊断实验，只运行固定candidate一键命令。candidate升级官方perhead_center配方，recipe3/schema2；优先验证并复用旧校准原始样本重拟合，缺样本自动校准，新PT匹配后复用。Qwen27B TP4按全局KV头切矩阵与均值，全部K来源一致BF16中心化，MTP为identity+零均值。仅必要本地功能验证，不连接真机、不测速；CANN/timer/argv不改，不宣称质量已恢复。见docs/official_center_recipe_20261021.md。
 

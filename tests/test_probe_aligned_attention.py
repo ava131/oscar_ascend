@@ -188,6 +188,8 @@ def test_lifecycle_state_allocates_new_rotations_and_codec_without_real_device(m
     from tools.probe_history_reuse import Shape
     from tools.serving_variants import variant_config
     config=variant_config(json.loads((probe.ROOT/'configs/target.json').read_text()),'candidate')
+    # This fixture exercises the preserved v3 reader, not today's v4 candidate.
+    config.update(experimental_official_math=False, oscar_dequant_policy='native_phase')
     fixture=make_fixture(torch,Shape('aligned_lifecycle_state',(1,),(65,),256,1,1,False,recent_tokens=1))
     impl,state=shared._runtime(torch,fixture,fixture['cpu'],torch.device('cpu'),1,config,False)
     assert state.cache_format=='striped_fp32_v2'
@@ -201,6 +203,7 @@ def test_aligned_prefix_layout_and_reader_use_new_metadata_width():
     from tools import probe_prefix_cache as prefix
     from tools.serving_variants import variant_config
     cfg=variant_config(json.loads((probe.ROOT/'configs/target.json').read_text()),'candidate')
+    cfg.update(experimental_official_math=False, oscar_dequant_policy='native_phase')
     cfg['enable_prefix_caching']=True
     layout=prefix.fixture_layout(aligned=True)
     assert layout.page.slot_layout.metadata_bytes==4 and layout.page.slot_layout.slot_bytes==144
@@ -250,7 +253,8 @@ def test_aligned_default_probe_only_uses_new_gate_and_no_legacy_writer_or_timing
     monkeypatch.setattr(observe,'managed_server',lambda *a,**k:pytest.fail('probe-only cannot serve'))
     log=tmp_path/'run'
     assert observe.run(probe.ROOT/'configs/target.json',log,'candidate',probe_only=True)==0
-    assert '_aligned_attention_gate' in seen
+    assert '_official_attention_gate' in seen
+    assert '_aligned_attention_gate' not in seen
     assert '_bf16_attention_gate' not in seen and '_striped_cache_gate' not in seen
     assert not (log/'passive-control.json').exists()
     report=json.loads((log/'status.json').read_text())

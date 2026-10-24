@@ -674,6 +674,8 @@ def test_forward_dispatches_native_draft_strides_and_int32_slots_in_order(capaci
         selected = variant_config({"devices": [0,1,2,3], "port":8989}, "candidate")
         selected["experimental_aligned_math"] = _aligned
         selected["experimental_official_math"] = _official
+        if not _official:
+            selected["oscar_dequant_policy"] = "native_phase"
         selected["experimental_c16_tuned"] = _aligned if _c16_tuned is None else _c16_tuned
         assert selected["experimental_bf16_attention"] is True
         provider = AscendRuntimeProvider(selected)
