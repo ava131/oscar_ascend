@@ -1,0 +1,210 @@
+{
+  "backend": "official_AscendC_CPU_debug",
+  "npu": "not_run",
+  "performance": "not_run",
+  "source_sha256": {
+    "csrc/kernels/attention_cv_official_cluster16.cpp": "029536e8f4e412e3db5b2b4df856348898a3ae8fa6847edd86a0b74b5b6b80d7",
+    "csrc/kernels/attention_cv_official_cluster4.cpp": "d6a92cbb0262519045ab39adcb07a0cd1c25fbc877cdbd83980db175134b9ffb",
+    "csrc/kernels/attention_cv_official_decode.cpp": "e7e28b89a23083a193a2ef62f499639d6fac0906cc9894ccef36e8de1830891c",
+    "csrc/kernels/attention_official_tasks.cpp": "9b3dc71ce5c2332805b5dace065e88c670745d5599c98ac9b10747cf54cc7bef"
+  },
+  "phases": [
+    {
+      "name": "q4_mode0-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode0-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode0-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode0-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode0-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode0-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode0-execute",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode0-execute.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode1-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode1-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode1-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode1-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode1-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode1-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q4_mode1-execute",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q4_mode1-execute.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q1_mode1-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q1_mode1-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q1_mode1-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q1_mode1-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q1_mode1-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q1_mode1-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "q1_mode1-execute",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/q1_mode1-execute.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode0-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode0-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode0-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode0-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode0-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode0-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode0-execute",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode0-execute.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode1-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode1-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode1-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode1-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode1-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode1-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c4_mode1-execute",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c4_mode1-execute.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c16_mode0-fixture",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c16_mode0-fixture.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c16_mode0-prepare",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c16_mode0-prepare.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c16_mode0-golden",
+      "returncode": 0,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c16_mode0-golden.log",
+      "timed_out": false,
+      "cleanup_complete": true
+    },
+    {
+      "name": "c16_mode0-execute",
+      "returncode": 124,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/window_regression_20261023/cpu_v2/logs/c16_mode0-execute.log",
+      "timed_out": true,
+      "cleanup_complete": true
+    }
+  ],
+  "cases": [
+    {
+      "case": "q4_mode0",
+      "status": "passed",
+      "scope": "writer/query-copy/prepare/CV/FP32-merge"
+    },
+    {
+      "case": "q4_mode1",
+      "status": "passed",
+      "scope": "writer/query-copy/prepare/CV/FP32-merge"
+    },
+    {
+      "case": "q1_mode1",
+      "status": "passed",
+      "scope": "writer/query-copy/prepare/CV/FP32-merge"
+    },
+    {
+      "case": "c4_mode0",
+      "status": "passed",
+      "scope": "prepare/mature-cluster/tail-C1/CV/FP32-merge"
+    },
+    {
+      "case": "c4_mode1",
+      "status": "passed",
+      "scope": "prepare/mature-cluster/tail-C1/CV/FP32-merge"
+    }
+  ],
+  "status": "failed",
+  "failed_phase": "c16_mode0-execute"
+}

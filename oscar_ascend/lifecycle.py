@@ -4,6 +4,8 @@ Native block_pool.py/cache_full_blocks and FullAttentionManager cache only
 complete immutable prefix pages. Native page IDs, rather than transient batch
 rows, therefore own both INT2 data and the exact page-boundary snapshot.
 No request lifecycle is inferred from a guessed materialized-length counter.
+Archive #34/#36/#127-129: separate storage uses contiguous component slabs;
+initializing tags must not traverse a sparse view over the entire KV arena.
 """
 from dataclasses import dataclass
 
@@ -53,7 +55,8 @@ class SnapshotLayout:
         """Select storage before allocation; errors never change the selection.
 
         The returned views retain their storage for the entire cache lifetime.
-        Native physical IDs and all writer/reader strides remain unchanged.
+        Native physical IDs remain unchanged; readers/writers receive each
+        component stride through their existing ABI.
         """
         import torch
         self.base(num_blocks)  # validate integer/overflow bounds before allocation
@@ -102,8 +105,26 @@ class SnapshotLayout:
 
     def interval(self, num_blocks, physical_page):
         self.page._check_page(num_blocks, physical_page)
+        if self.storage_mode != "padding":
+            raise ValueError("separate snapshots have three component intervals; use intervals()")
         start = self.base(num_blocks) + physical_page * self.page_stride_bytes
         return start, start + self.required_bytes
+
+    def intervals(self, num_blocks, physical_page):
+        """Exact K/V/tag byte ranges, excluding storage alignment padding."""
+        self.page._check_page(num_blocks, physical_page)
+        self.base(num_blocks)
+        if self.storage_mode == "padding":
+            first, _ = self.interval(num_blocks, physical_page)
+            key = first
+            value = key + self.key_bytes
+            tag = value + self.value_bytes
+        else:
+            key = physical_page * self.key_bytes
+            value = num_blocks * self.key_bytes + physical_page * self.value_bytes
+            tag = num_blocks * (self.key_bytes + self.value_bytes) + physical_page * self.rows * 8
+        return ((key, key + self.key_bytes), (value, value + self.value_bytes),
+                (tag, tag + self.rows * 8))
 
     def row_for_position(self, position):
         """Debug/address algebra; production mapping is performed on device."""
@@ -122,6 +143,23 @@ class SnapshotLayout:
         if raw.numel() != num_blocks * size:
             raise ValueError("snapshot allocation does not match the native pool")
         slot = self.page.slot_layout
+        if self.storage_mode == "separate":
+            # One allocation, three contiguous slabs. The old per-page AoS
+            # left tags separated by megabytes of K/V. NPU fill/copy on that
+            # sparse view can require strided machinery over a large arena.
+            # K/V page starts are aligned by the validated component sizes;
+            # retain the budgeted end padding without exposing it as rows.
+            k_end = num_blocks * self.key_bytes
+            v_end = k_end + num_blocks * self.value_bytes
+            t_end = v_end + num_blocks * self.rows * 8
+            keys = raw[:k_end].view(torch.bfloat16).view(
+                num_blocks, self.rows, slot.num_kv_heads, slot.head_size
+            )
+            values = raw[k_end:v_end].view(torch.bfloat16).view(
+                num_blocks, self.rows, slot.num_kv_heads, slot.head_size_v
+            )
+            tags = raw[v_end:t_end].view(torch.int64).view(num_blocks, self.rows)
+            return keys, values, tags
         padding = self.page_stride_bytes
         base = raw.storage_offset() + self.base(num_blocks)
         half = raw.view(torch.bfloat16)

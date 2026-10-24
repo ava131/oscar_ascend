@@ -144,13 +144,32 @@ def test_flexible_snapshot_storage_isolation_and_stable_addresses(sink, recent):
     for value in (1,2,3):
         k.fill_(value);v.fill_(value+1);t.fill_(value)
         assert [x.data_ptr() for x in (k,v,t)] == addresses
-    assert t.stride(0)*8 == layout.page_stride_bytes
+    assert t.stride(0)*8 == (layout.rows*8 if layout.storage_mode == "separate" else layout.page_stride_bytes)
     assert all(tensor[page].data_ptr()%32==0 for tensor in (k,v) for page in range(2))
     if layout.storage_mode == "separate":
         assert torch.equal(raw,before)
         assert k.untyped_storage().data_ptr() != raw.data_ptr()
     else:
         assert torch.equal(raw[:2*(15360+393216)],before[:2*(15360+393216)])
+
+
+@pytest.mark.parametrize("sink,recent", [(1,16), (64,256), (512,512)])
+def test_snapshot_components_keep_legacy_row_major_multihead_abi(sink,recent):
+    page = HybridPageLayout(SlotLayout(256, num_kv_heads=2, metadata_bytes=4),
+                            15360, 393216, 768, native_page_size_bytes=801792)
+    layout = SnapshotLayout(page, sink, recent, 3)
+    raw = torch.empty(page.page_size_bytes * 2, dtype=torch.uint8)
+    keys, values, _ = layout.allocate_views(raw, 2)
+    for tensor in (keys, values):
+        assert tensor.shape == (2, layout.rows, 2, 256)
+        assert tensor.stride(1) == 2 * 256
+        assert tensor.stride(2) == 256
+        expected_page_stride = (2 * layout.rows * 256 if layout.storage_mode == "separate"
+                                else layout.page_stride_bytes // 2)
+        assert tensor.stride(0) == expected_page_stride
+        tensor[1,0,1,0] = 7
+        offset = tensor.storage_offset() + expected_page_stride + 256
+        assert tensor.as_strided((1,), (1,), offset).item() == 7
 
 
 @pytest.mark.parametrize("sink,recent,spec", [(True,1,3),(1,False,3),(1,0,3),
@@ -238,3 +257,35 @@ def test_startup_snapshot_evidence_is_durable_without_device_claim(tmp_path,monk
     assert record['allocation_completed'] and not record['device_validation']
     assert record['physical_blocks']==7 and record['total_allocated_bytes']==123
     assert 'snapshot_allocation' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("sink,recent", [(1024,2048),(0,2049),(2304,2301)])
+def test_separate_component_slabs_initialize_only_tags_and_isolate_pages(sink, recent):
+    page = HybridPageLayout(SlotLayout(256, metadata_bytes=4), 30720, 393216, 768,
+                            native_page_size_bytes=817152)
+    layout = SnapshotLayout(page, sink, recent, 3)
+    blocks = 3
+    raw = torch.full((blocks*layout.page_stride_bytes,), 91, dtype=torch.uint8)
+    k,v,t = layout.views(raw,blocks)
+    assert all(x.is_contiguous() for x in (k,v,t))
+    before = raw.clone()
+    t.fill_(-1)
+    tag_begin = blocks*(layout.key_bytes+layout.value_bytes)
+    tag_end = tag_begin+blocks*layout.rows*8
+    assert torch.equal(raw[:tag_begin], before[:tag_begin])
+    assert torch.equal(raw[tag_end:], before[tag_end:])
+    assert torch.all(raw[tag_begin:tag_end]==255)
+    intervals = []
+    for physical in range(blocks):
+        for tensor, (begin,end) in zip((k,v,t),layout.intervals(blocks,physical)):
+            assert tensor[physical].data_ptr()==raw.data_ptr()+begin
+            assert end-begin==tensor[physical].numel()*tensor.element_size()
+            intervals.append((begin,end))
+        k[physical].fill_(physical+1)
+        v[physical].fill_(physical+7)
+    ordered=sorted(intervals)
+    assert all(left[1]<=right[0] for left,right in zip(ordered,ordered[1:]))
+    for physical in range(blocks):
+        assert torch.all(k[physical]==physical+1)
+        assert torch.all(v[physical]==physical+7)
+    assert raw.numel()==blocks*layout.extra_bytes_per_page

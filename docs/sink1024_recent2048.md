@@ -4,8 +4,9 @@ Branch: `codex/oscar-bf16-sink1024-recent2048`; repository:
 `git@gitcode.com:xl_lu/new_oscar_ascend.git`. Defaults remain
 `sink_tokens=1024`, `recent_tokens=2048`, MTP3. Archive #27/#34/#36,
 #37–49 and #127–129 govern allocation, graph lifetime and physical ownership.
-No native source, GDN spec, scheduling, launch argv, timer, C++ kernel or
-frozen BF16 tolerance changes are involved.
+Native source, GDN specs, scheduling, launch argv, timers and frozen BF16
+tolerances remain unchanged. The October 23 follow-up changes only the generated
+v4 readers described below; frozen mother kernels remain unchanged.
 
 The fixed command remains:
 
@@ -100,13 +101,21 @@ APC on： 本示例 alignment_tokens=768，B=2304
 原生 allocation： [所有 conv][所有 SSM / FULL 压缩 KV][所有原生 padding]
                    大小、偏移和物理页所有权保持不变
 
-独立快照 buffer： [snapshot[0]][snapshot[1]] … [snapshot[N−1]]
-物理页 p 的快照：  separate_base + p×Q
-snapshot[p]：     [K：1,574,400 B][V：1,574,400 B][tags：24,600 B][补齐：8 B]
-Q = align_up(3,173,400, 32) = 3,173,408 字节/页
+独立快照 buffer（2026-10-23 修订为连续分区）：
+[K[0] … K[N−1]][V[0] … V[N−1]][tags[0] … tags[N−1]][尾部预留 8×N B]
+K[p]：    separate_base + p×1,574,400
+V[p]：    separate_base + N×1,574,400 + p×1,574,400
+tags[p]： separate_base + N×3,148,800 + p×24,600
+总分配 = N×Q，Q = align_up(3,173,400, 32) = 3,173,408 字节/页预算
 ```
 
-32 字节对齐只补齐存储 stride，不修改 sink/recent 行数，奇数窗口仍可用。
+初版 `c34c006` 将每页的 K/V/tags 交错放置，各组件都采用 Q 作为字节 stride。
+这样初始化 int64 tags 时，相邻页的 tags 相距约 3.17 MB；2026-10-23 修订将
+K、V、tags 各自排成连续分区，消除独立快照的非连续 tag fill。K/V 每页起点
+仍满足 32 字节对齐，tag 保持 int64。Q 现在是每页的**预算成本**，实际
+K/V/tag stride 分别由启动记录中的三个字段给出。总分配和 block 容量未变，
+尾部预留不暴露为窗口行，奇数窗口仍可用。
+
 每个实际 FULL 存储 owner 都按其全部物理页数分配快照；不能把 sink 当作
 全模型只分配一次，也不能仅按当时活跃请求数估算这笔内存。
 
@@ -164,6 +173,10 @@ same directory, `snapshot-storage-<pid>.jsonl` records:
    planned allocation bytes. `allocation_completed=false`.
 2. `snapshot_allocation`: actual storage-owner sizes, bounds, snapshot bytes
    and strides per page, final block count and total cache allocation bytes.
+   `snapshot_storage_layout` distinguishes `component_slabs` from native padding;
+   `key_page_stride_bytes`, `value_page_stride_bytes`, `tag_page_stride_bytes`
+   describe actual addresses. `snapshot_stride_bytes` retains the per-page
+   budget cost for compatibility; it is not the component stride in slab mode.
    `allocation_completed=true`, `device_validation=false`.
 
 These records also print immediately to the terminal. Total bytes refer to
@@ -208,11 +221,86 @@ No quality or throughput improvement is assumed.
 
 ## Speed and accuracy non-regression status
 
-The new code runs during spec construction, budgeting and cache allocation.
-It adds no per-token Python work, synchronization, kernel launches or alternate
-numerical path. Kernel sources, frozen guard hashes, timers, v4 tolerances and
-launch argv are unchanged. CPU reference, dispatch and storage checks are
+The storage changes run during spec construction, budgeting and cache allocation.
+They add no per-token Python work or kernel launches. The October 23 reader
+change retains exact BF16 tiles instead of converting them back from FP32;
+finite checks, frozen guard hashes, timers, v4 tolerances and launch argv remain
+unchanged. CPU reference, dispatch and storage checks are
 local safeguards, not end-to-end speed or model-accuracy measurements.
 Larger exact windows read more BF16 data and reduce the physical-block budget;
 therefore speed and model accuracy must remain **unverified**, not "no
 regression", until the user's device acceptance evidence establishes them.
+
+
+## 2026-10-23 回归反馈与修复边界
+
+用户报告本分支最新版本一轮 benchmark 从窗口变更前约 13 分钟增至约 25 分钟，
+且 vLLM 初始化变慢；现场日志暂不可得。用户明确要求继续默认 1024/2048。
+这两轮同时改变了保护窗口工作量和存储容量，不能把总耗时差直接归因于 dtype。
+
+同一示例 owner 的每物理 block 预算从 817,152 增至 3,990,560 字节；在相同
+缓存预算和相同 owner 拓扑下，可容纳 block 数约为之前的 20.5%（不计取整）。
+保护窗口的 nominal token 数由 320 增至 3072。它们能解释回归风险，但没有
+现场 block、preemption、实际 batch 或设备时间证据，不能声称已解释全部 12 分钟。
+
+本轮将独立快照改为连续 K/V/tag 分区，tags 初始化不再跨越每页约 3.17 MB
+的稀疏跨度。总分配字节和最终 block 预算不变；这消除了非连续视图初始化，
+尚不能据此声称已测得初始化提速。
+
+同时修改生成的 v4 q1/q4/C4/C16 reader：精确窗口和 current 已是 BF16，
+保留原始 BF16 tile，仍转 FP32 做原有有限性检查，但不再逐 tile 将其转换回
+BF16 后发布。INT2 history 的重建和舍入不变；所有 tag/错误顺序、tail 置零、
+跨 DMA 所有权 fence、FP32 softmax/LSE/merge 和最终一次逆旋转保持。
+冻结母源与 status guard 不改，1024/2048、MTP3、timer、argv 和数值容差不改。
+
+10月23日遗留工作区还包含未完成的 head-major 布局迁移。10月24日接续审查
+发现它把 head stride 当作 page stride、未同步冻结的 aligned reader/writer，
+且 window DMA 仍带旧行间距。该部分已撤回，原始补丁保存在本地
+`/tmp/oscar_window_inherited.patch`；K/V 继续使用 `[page,row,head,D]`，
+`window_stride` 仍是实际 page stride，padding 与 separate 都保持旧 ABI。
+独立的 K/V/tag 连续分区与 BF16 保留优化继续保留。
+
+对目标 Qwen TP4 的本地单 KV head，原布局的相邻精确行本来就连续。
+v4 q1/q4/C4/C16 将每个 tag 验证通过的连续 run 合为一次 DMA burst；
+多 head 仍使用原来的交错 DMA，不读取无效 tag 行。BF16 tile 负责所有
+tail/error 零值，FP32 scratch 仅对随即执行有限性检查的 live rows 写入，
+因此去掉每 tile 冗余的 FP32 全零初始化。原有限性归约和错误覆盖顺序不变。
+目标是减少精确窗口搬运/转换开销，不代表已测得端到端加速。
+
+自定义 writer/reader 通过 `PrivateUse1`
+注册后直接调用 AscendC launch；dtype 不符由 binding 报错，不存在这些内核
+静默改跑 AI CPU 的分支。BF16 Q/K/V 和旋转矩阵、FP32 partial/LSE、int64 tags
+各有用途，不能把所有张量改为 BF16，也不能随意缩窄 tags。CPU 离线 FP64
+校准是已声明流程，和设备 AI CPU fallback 不同。
+
+当前仍未证明初始化时间恢复，亦未证明 benchmark 已回到 13 分钟或模型质量
+无回退；设备任务的 AI CPU 归属需要已有日志或设备 trace，不能由 dtype 名字推定。
+
+10月23日本地 CANN 9.3 CPU helper 穷举 65,280 个有限 BF16 位型（含正负零和 subnormal），
+原 BF16→FP32→BF16 链与直接保留的位型全部一致。该轮遗留 CPU 数值矩阵
+的 C16 mode0 在180秒期限超时，不能称完整矩阵通过；原失败保留在
+`reports/window_regression_20261023/cpu_v2/summary.json`。
+10月24日接续验证与实际源码绑定见
+[接续报告](../reports/window_optimization_20261024/README.md)。
+这些检查不代替目标 CANN 9.1 真机分配、图捕获/回放、速度或模型准确率验收。
+
+## 2026-10-23 追加：跨机 PT 矩阵摘要与冻结参考
+
+用户在两台同配置真机（sink64/recent256、BF16、candidate）复测发现精度差；
+逐项证据显示 effective-target、KV 容量（795 blocks / 1,894,586 tokens）、
+padding 存储、模型指纹与代码数值路径全部一致，唯一分歧是各自自动校准的
+PT 矩阵：node93 `9aaebb27…`，参考机 `fcacf588…`（Rk/Rv/k_mean 字节级
+sha256，见 `oscar_ascend/rotations.py:rotation_matrix_digest`）。文件级
+sha 因含机器本地 capture manifest 不用于比较。成因是既定升级策略允许
+"复用旧样本重拟合"与"缺样本新采样"两条路径，加上 NPU 前向不承诺逐位
+可复现，同身份键不等于同矩阵。
+
+按用户决策（2026-10-23）：仓库不携带 PT 数据，只冻结参考摘要
+[configs/rotation_reference.json](../configs/rotation_reference.json)
+（schema 1，绑定模型指纹、recipe3 校准身份和 canonical `matrix_sha256`，
+其身份摘要可复现两台机器共同的缓存目录 `626c88fcd0ea10c9564c`）。
+`prepare-rotations` 在复用与生成/导入两条路径上比对并打印
+`rotation_matrix_reference`（`matches`/`mismatch`）；mismatch 仅告警不阻断
+服务，告警附 expected/actual 摘要与 `--import-k/--import-v` 修复指引。
+`tools/rotation_digest.py` 对现有产物输出同一状态。每台机器仍自动生成并
+复用本地 PT；本机制只保证分歧可见，不改变任何数值路径或服务门。

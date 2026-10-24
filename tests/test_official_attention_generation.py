@@ -115,3 +115,40 @@ def test_official_prepare_has_exact_original_schema_and_optional_mtp_contract():
     assert schema(official, "prepare_official_attention_tasks_out").replace(
         "prepare_official_attention_tasks_out", "prepare_attention_tasks_out") == schema(original, "prepare_attention_tasks_out")
     assert "prepare_official_attention_tasks_out" in SOURCE_CAPABILITIES
+
+
+@pytest.mark.parametrize("family", ["decode", "cluster4", "cluster16"])
+def test_precise_bf16_retention_keeps_checks_tails_and_dma_ownership(family):
+    source = (ROOT / f"csrc/kernels/attention_cv_official_{family}.cpp").read_text()
+    load = function(source, "LoadPrecise")
+    runs = function(source, "LoadWindowRuns")
+    publish = function(source, "PublishKv")
+    assert load.index("Duplicate(exact.ReinterpretCast<uint16_t>()") < load.index("if(rows==0)return")
+    assert "batch[(j+begin)*D]" in runs and "Cast(dst[j*D],batch[j*D]" in runs
+    assert "if(tags.GetValue(row)!=inpage+row) {error=4;continue;}" in runs
+    assert "if(!Finite(check.GetValue(0)))error=2;" in runs
+    assert "if(kind==0)oscar_bf16::CastRne(rounded,src,kElements);" in publish
+    assert "Fence<HardEvent::V_MTE3>();" in publish
+    assert "Fence<HardEvent::MTE3_V>();" in publish
+    # Only validated contiguous Hkv=1 window rows may share a single DMA burst.
+    assert "static_cast<uint16_t>(g.hk==1?1:end-begin)" in runs
+    assert "g.hk==1?(end-begin)*D*2:D*2" in runs
+    assert "static_cast<uint32_t>((g.hk-1)*D*2)" in runs
+    assert "Duplicate(dst,0.0F,kElements)" not in load
+    original = (ROOT / f"csrc/kernels/attention_cv_aligned_{family}.cpp").read_text()
+    # Existing FP32 finite reductions and scalar error overwrite order stay exact.
+    for name in ("LoadPrecise", "LoadWindowRuns"):
+        before = function(original,name)
+        after = function(source,name)
+        checks = lambda text: [line.strip() for line in text.splitlines()
+                               if "ReduceSum(" in line or "error=" in line]
+        assert checks(after)==checks(before)
+
+
+def test_all_finite_bf16_patterns_roundtrip_without_an_additional_rounding():
+    import torch
+    bits=torch.arange(65536,dtype=torch.int32).to(torch.uint16)
+    x=bits.view(torch.bfloat16)
+    finite=torch.isfinite(x)
+    rounded=x.float().bfloat16()
+    assert torch.equal(rounded.view(torch.int16)[finite],x.view(torch.int16)[finite])

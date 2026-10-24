@@ -1,0 +1,164 @@
+{
+  "status": "local_candidate_qualified_with_legacy_test_failures",
+  "branch": "codex/oscar-bf16-sink1024-recent2048",
+  "head": "89301f55b5aa92bfb9305d488bca941822280c6b",
+  "uncommitted": true,
+  "target": "Ascend910B/A2 ascend910b4",
+  "local_sdk": "CANN9.3",
+  "compile": {
+    "jobs": 96,
+    "narrow_device_library": "passed",
+    "cpu_harness": "passed",
+    "full_torch_extension": "not_run"
+  },
+  "host": {
+    "focused_tests": 309,
+    "status": "passed",
+    "parallel_module_workers": 13,
+    "parallel_passed_tests": 374,
+    "parallel_failed_tests": 3,
+    "failure_scope": "unchanged legacy v3 default expectations under v4 candidate"
+  },
+  "cpu_numerics": [
+    {
+      "case": "q4_h1_mode0_fixed",
+      "backend": "CANN9.3_Ascend910B4_CPU_debug",
+      "kv_heads": 1,
+      "mode": 0,
+      "npu": "not_run",
+      "performance": "not_run",
+      "phases": [
+        {
+          "phase": "prepare",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        },
+        {
+          "phase": "execute",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        }
+      ],
+      "status": "passed",
+      "receipt": {
+        "backend": "ascendc_cpu_debug",
+        "status": "passed",
+        "mode": "q4",
+        "oracle": true,
+        "includes_bf16_rv": false,
+        "partial_max_abs": 4.76837e-07,
+        "lse_max_abs": 4.76837e-07,
+        "output_max_abs": 1.3411e-07,
+        "writer_bytes_exact": true,
+        "query_copy_exact": true,
+        "dequant_mode": 0,
+        "gm_guards": true,
+        "inputs_immutable": true,
+        "task_count": 45
+      }
+    },
+    {
+      "case": "q4_h2_mode1",
+      "backend": "CANN9.3_Ascend910B4_CPU_debug",
+      "kv_heads": 2,
+      "mode": 1,
+      "npu": "not_run",
+      "performance": "not_run",
+      "phases": [
+        {
+          "phase": "prepare",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        },
+        {
+          "phase": "execute",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        }
+      ],
+      "status": "passed",
+      "receipt": {
+        "backend": "ascendc_cpu_debug",
+        "status": "passed",
+        "mode": "q4",
+        "oracle": true,
+        "includes_bf16_rv": false,
+        "partial_max_abs": 4.98891e-05,
+        "lse_max_abs": 4.76837e-07,
+        "output_max_abs": 1.38246e-05,
+        "writer_bytes_exact": true,
+        "query_copy_exact": true,
+        "dequant_mode": 1,
+        "gm_guards": true,
+        "inputs_immutable": true,
+        "task_count": 90
+      }
+    },
+    {
+      "case": "q1_h1_fault_fixed",
+      "backend": "CANN9.3_Ascend910B4_CPU_debug",
+      "kv_heads": 1,
+      "mode": 1,
+      "npu": "not_run",
+      "performance": "not_run",
+      "phases": [
+        {
+          "phase": "prepare",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        },
+        {
+          "phase": "execute",
+          "rc": 0,
+          "cleanup_complete": true,
+          "timed_out": false
+        }
+      ],
+      "status": "passed",
+      "receipt": {
+        "backend": "ascendc_cpu_debug",
+        "status": "passed",
+        "mode": "q1",
+        "oracle": false,
+        "includes_bf16_rv": false,
+        "partial_max_abs": 0,
+        "lse_max_abs": 0,
+        "output_max_abs": 0,
+        "writer_bytes_exact": true,
+        "query_copy_exact": true,
+        "dequant_mode": 1,
+        "gm_guards": true,
+        "inputs_immutable": true,
+        "task_count": 18
+      }
+    }
+  ],
+  "fe0_frozen_hashes_match": {
+    "attention_cv.cpp": true,
+    "attention_tasks.cpp": true,
+    "store_int2.cpp": true,
+    "rotate_clip_store.cpp": true,
+    "merge_lse.cpp": true,
+    "status_guard.cpp": true,
+    "oscar_common.h": true
+  },
+  "source_sha256": {
+    "csrc/kernels/attention_cv_official_decode.cpp": "b4255d082410dff51e7cca9f58fa861e348a3805a977307630ce01be75e32ccf",
+    "csrc/kernels/attention_cv_official_cluster4.cpp": "6cbdedb798e0a77ab7e492b08dd5134c99a69e9e932b45fa97cea845d13546a3",
+    "csrc/kernels/attention_cv_official_cluster16.cpp": "396aeb4db21be58433313b749138461f5a639c46b18a9d7ef7e1165e126db1cb",
+    "tools/generate_official_attention.py": "2cfab681653db7c7566c86811fb21f34f1696891a591df8b1af0daf3f5853e9c",
+    "oscar_ascend/lifecycle.py": "82fa8f7200d3b349bb8744b87168e9e04c42944625a9b67a8168123beadbdbdb",
+    "oscar_ascend/runtime.py": "a2f2ef77fbd063ba61107ad96cec6f9e5073b9cf69abcc8456dd06c499e3c1cb",
+    "csrc/experiments/official_math_20261021/fixture.py": "691630f05c56af378d842a48b3e849cdbb681dc2684a05f4eabea468f66024a1"
+  },
+  "npu_completion": "not_run",
+  "graph_capture_replay": "not_run",
+  "model_quality": "not_run",
+  "performance": "not_run_user_requested",
+  "remote_updated": false
+}

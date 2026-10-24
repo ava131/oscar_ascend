@@ -942,6 +942,10 @@ class AscendRuntimeProvider:
                                 speculative_tokens=layout.speculative_tokens,
                                 snapshot_bytes_per_page=layout.required_bytes,
                                 snapshot_stride_bytes=layout.page_stride_bytes,
+                                snapshot_storage_layout="component_slabs" if layout.storage_mode == "separate" else "native_padding",
+                                key_page_stride_bytes=buffers[0].stride(0)*buffers[0].element_size(),
+                                value_page_stride_bytes=buffers[1].stride(0)*buffers[1].element_size(),
+                                tag_page_stride_bytes=buffers[2].stride(0)*buffers[2].element_size(),
                                 physical_blocks=buffers[2].shape[0])
                            for layout, buffers in snapshot_owners.values()])
         return views

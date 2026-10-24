@@ -8,6 +8,8 @@
 // FP32 rotated partials directly; final inverse happens AFTER the LSE merge.
 // Cube/Vector final inverse handshakes are replaced by completion-only tokens.
 // D.4(4): workspace capacity unchanged; no timing or model-quality claim.
+// D.4 exact-window follow-up: retain BF16 tile bytes through FP32 validation,
+// avoiding redundant reverse casts; zero every tail, preserve all fences.
 // ABI keeps rotation_v reserved for compatibility; no inverse GEMM reads it.
 // Native-compatible window policy: one fixed cut per forward, not the
 // upstream 8-token allocator flush lifecycle. Current chunk remains causal.

@@ -1,0 +1,72 @@
+{
+  "workers": 13,
+  "cpu_count": 96,
+  "status": "failed",
+  "files": [
+    {
+      "file": "tests/test_serving_variants.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_serving_variants.log"
+    },
+    {
+      "file": "tests/test_stable_launch_frozen.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_stable_launch_frozen.log"
+    },
+    {
+      "file": "tests/test_center_runtime.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_center_runtime.log"
+    },
+    {
+      "file": "tests/test_aligned_reference.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_aligned_reference.log"
+    },
+    {
+      "file": "tests/test_official_attention_generation.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_official_attention_generation.log"
+    },
+    {
+      "file": "tests/test_stable_optimized_dispatch.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_stable_optimized_dispatch.log"
+    },
+    {
+      "file": "tests/test_bf16_runtime_oracle.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_bf16_runtime_oracle.log"
+    },
+    {
+      "file": "tests/test_runtime.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_runtime.log"
+    },
+    {
+      "file": "tests/test_official_runtime.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_official_runtime.log"
+    },
+    {
+      "file": "tests/test_probe_aligned_attention.py",
+      "rc": 1,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_probe_aligned_attention.log"
+    },
+    {
+      "file": "tests/test_official_lifecycle_probes.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_official_lifecycle_probes.log"
+    },
+    {
+      "file": "tests/test_runtime_native.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_runtime_native.log"
+    },
+    {
+      "file": "tests/test_lifecycle.py",
+      "rc": 0,
+      "log": "reports/window_optimization_20261024/parallel-tests/test_lifecycle.log"
+    }
+  ]
+}

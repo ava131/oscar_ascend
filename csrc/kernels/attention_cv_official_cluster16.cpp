@@ -8,6 +8,8 @@
 // FP32 rotated partials directly; final inverse happens AFTER the LSE merge.
 // Cube/Vector final inverse handshakes are replaced by completion-only tokens.
 // D.4(4): workspace capacity unchanged; no timing or model-quality claim.
+// D.4 exact-window follow-up: retain BF16 tile bytes through FP32 validation,
+// avoiding redundant reverse casts; zero every tail, preserve all fences.
 // ABI keeps rotation_v reserved for compatibility; no inverse GEMM reads it.
 // Native-compatible window policy: one fixed cut per forward, not the
 // upstream 8-token allocator flush lifecycle. Current chunk remains causal.
@@ -691,22 +693,25 @@ template<int32_t D> class AttentionCv {
       Fence<HardEvent::MTE2_S>();
       // Invalid tags never cause a K/V read. All invalid and unused output
       // rows retain the exact initial +0, including poisoned ring slots.
-      Duplicate(batch.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),rows*D);
+      // Full tile zeroed by LoadPrecise; retain preceding runs at their offsets.
       Fence<HardEvent::V_MTE2>();
       for(int32_t begin=0;begin<rows;) {
         if(tags.GetValue(begin)!=inpage+begin) {++begin;continue;}
         int32_t end=begin+1;
         while(end<rows && tags.GetValue(end)==inpage+end)++end;
         const int64_t off=block*g.windowStride+((windowRow+begin)*g.hk+kvhead)*D;
-        DataCopyExtParams copy{static_cast<uint16_t>(end-begin),D*2,
+        // TP4 target Hkv=1: one contiguous burst per validated run.
+        // Other head counts retain the original interleaved row stride.
+        DataCopyExtParams copy{static_cast<uint16_t>(g.hk==1?1:end-begin),
+            static_cast<uint32_t>(g.hk==1?(end-begin)*D*2:D*2),
             static_cast<uint32_t>((g.hk-1)*D*2),0,0};
         DataCopyPadExtParams<bfloat16_t> pad{false,0,0,0};
-        if(value)DataCopyPad(batch[begin*D],wv[off],copy,pad);
-        else DataCopyPad(batch[begin*D],wk[off],copy,pad);
+        if(value)DataCopyPad(batch[(j+begin)*D],wv[off],copy,pad);
+        else DataCopyPad(batch[(j+begin)*D],wk[off],copy,pad);
         begin=end;
       }
       Fence<HardEvent::MTE2_V>();
-      Cast(dst[j*D],batch,RoundMode::CAST_NONE,rows*D);PipeBarrier<PIPE_V>();
+      Cast(dst[j*D],batch[j*D],RoundMode::CAST_NONE,rows*D);PipeBarrier<PIPE_V>();
       // Do NOT publish errors during the tag/DMA prepass. Original order is
       // physical->tag->finite for each row, K side first then V side. A later
       // bad tag must overwrite an earlier finite error, and vice versa.
@@ -723,7 +728,11 @@ template<int32_t D> class AttentionCv {
   }
   __aicore__ void LoadPrecise(int64_t start,bool value) {
     auto dst=dequantBuf.Get<float>();auto src=qBf16Buf.Get<bfloat16_t>();
-    Duplicate(dst,0.0F,kElements);PipeBarrier<PIPE_V>();
+    // Exact publication owns zero tails; FP32 scratch is consumed only for live rows.
+    // Retain the complete exact BF16 tile, including zero tails/errors.
+    auto exact=naturalBuf.Get<bfloat16_t>();
+    Duplicate(exact.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),kElements);
+    Fence<HardEvent::V_MTE2>();
     if(kind==2) {
       const int32_t rows=static_cast<int32_t>(Max64(0,Min64(kHalfKv,kvend-start-lane*kHalfKv)));
       if(rows==0)return;
@@ -732,7 +741,7 @@ template<int32_t D> class AttentionCv {
       // The natural unpack buffer is not used by the precise source. Reuse
       // it for contiguous BF16 rows; no extra UB or full-history buffer.
       auto batch=naturalBuf.Get<bfloat16_t>();
-      Duplicate(batch.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),kElements);
+      // The full exact tile was initialized before every early return.
       Fence<HardEvent::V_MTE2>();
       DataCopyExtParams copy{static_cast<uint16_t>(rows),D*2,
           static_cast<uint32_t>((g.hk-1)*D*2),0,0};
@@ -791,7 +800,8 @@ template<int32_t D> class AttentionCv {
     // Both K and V are natural [KV,D] FP32. QK requests B transpose=true;
     // PV requests false, as permitted by the same static B matmul type.
     auto rounded=naturalBuf.Get<bfloat16_t>();
-    oscar_bf16::CastRne(rounded,src,kElements);
+    // Exact sources retain their validated BF16 tile; only INT2 needs rounding.
+    if(kind==0)oscar_bf16::CastRne(rounded,src,kElements);
     Fence<HardEvent::V_MTE3>();
     DataCopy(operands[2*(value?vOffset:kOffset)+slot*D],rounded,kElements);
     Fence<HardEvent::MTE3_V>();

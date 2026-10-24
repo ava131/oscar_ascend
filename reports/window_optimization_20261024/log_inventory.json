@@ -1,0 +1,111 @@
+[
+  {
+    "file": "logs/bf16_acc.log",
+    "bytes": 57377,
+    "api_task_seconds": [
+      865.09,
+      838.13,
+      834.62,
+      833.26,
+      835.0,
+      833.83,
+      833.86,
+      842.31,
+      836.44,
+      835.94
+    ],
+    "median_seconds": 835.47,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  },
+  {
+    "file": "logs/bf16_acc_baseline.log",
+    "bytes": 268,
+    "api_task_seconds": [],
+    "median_seconds": null,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  },
+  {
+    "file": "logs/sink64_recent256_gpt_new_oscar_kimi_e2a1a97a42e6dd8985c90af0335064dc46306f4a.log",
+    "bytes": 60264,
+    "api_task_seconds": [
+      898.8,
+      891.57,
+      894.74,
+      899.47,
+      897.13,
+      894.94,
+      895.06,
+      903.11,
+      900.22,
+      898.25
+    ],
+    "median_seconds": 897.69,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  },
+  {
+    "file": "logs/sink64_recent256_mine_ede274d7b4c40b82cdbffb02b8404bb15d27153d.log",
+    "bytes": 51594,
+    "api_task_seconds": [
+      884.77,
+      894.45,
+      890.2,
+      890.45,
+      887.7,
+      889.5,
+      887.93,
+      896.62,
+      898.58
+    ],
+    "median_seconds": 890.2,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  },
+  {
+    "file": "logs/w8a8_acc.log",
+    "bytes": 57435,
+    "api_task_seconds": [
+      801.2,
+      775.68,
+      780.82,
+      772.93,
+      771.29,
+      771.38,
+      781.94,
+      772.82,
+      773.64,
+      774.88
+    ],
+    "median_seconds": 774.26,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  },
+  {
+    "file": "logs/w8a8_acc_baseline.log",
+    "bytes": 57354,
+    "api_task_seconds": [
+      542.73,
+      572.39,
+      573.69,
+      571.53,
+      565.73,
+      569.38,
+      587.38,
+      568.59,
+      589.18,
+      573.29,
+      574.85
+    ],
+    "median_seconds": 572.39,
+    "preemption_mentions": 0,
+    "service_device_timer_available": false,
+    "labeled_large_window": false
+  }
+]

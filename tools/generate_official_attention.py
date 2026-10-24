@@ -28,6 +28,8 @@ HEADER = """// SPDX-License-Identifier: Apache-2.0
 // FP32 rotated partials directly; final inverse happens AFTER the LSE merge.
 // Cube/Vector final inverse handshakes are replaced by completion-only tokens.
 // D.4(4): workspace capacity unchanged; no timing or model-quality claim.
+// D.4 exact-window follow-up: retain BF16 tile bytes through FP32 validation,
+// avoiding redundant reverse casts; zero every tail, preserve all fences.
 // ABI keeps rotation_v reserved for compatibility; no inverse GEMM reads it.
 // Native-compatible window policy: one fixed cut per forward, not the
 // upstream 8-token allocator flush lifecycle. Current chunk remains causal.
@@ -64,6 +66,46 @@ def fixed_cut(text):
     return replace(text, "Max64(g.sink,position+1-g.recent)", cut)
 
 
+
+def retain_precise_bf16(text):
+    """Archive #126/#145/#164: keep original BF16 bytes through validation.
+
+    D.4: remove the redundant exact-window FP32->BF16 publication only.
+    Keep FP32 finite reductions, their error order, and all ownership fences.
+    No history reconstruction, new workspace, or performance claim.
+    """
+    def load(f):
+        f = replace(f, "    Duplicate(dst,0.0F,kElements);PipeBarrier<PIPE_V>();",
+            """    // Exact publication owns zero tails; FP32 scratch is consumed only for live rows.
+    // Retain the complete exact BF16 tile, including zero tails/errors.
+    auto exact=naturalBuf.Get<bfloat16_t>();
+    Duplicate(exact.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),kElements);
+    Fence<HardEvent::V_MTE2>();""")
+        return replace(f, "      Duplicate(batch.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),kElements);", "      // The full exact tile was initialized before every early return.")
+    text = edit_function(text, "LoadPrecise", load)
+    def runs(f):
+        f = replace(f, "      Duplicate(batch.ReinterpretCast<uint16_t>(),static_cast<uint16_t>(0),rows*D);", "      // Full tile zeroed by LoadPrecise; retain preceding runs at their offsets.")
+        f = replace(f, "batch[begin*D]", "batch[(j+begin)*D]", 2)
+        return replace(f, "Cast(dst[j*D],batch,RoundMode::CAST_NONE,rows*D)",
+                       "Cast(dst[j*D],batch[j*D],RoundMode::CAST_NONE,rows*D)")
+    text = edit_function(text, "LoadWindowRuns", runs)
+    def dma_runs(f):
+        return replace(f,
+            """DataCopyExtParams copy{static_cast<uint16_t>(end-begin),D*2,
+            static_cast<uint32_t>((g.hk-1)*D*2),0,0};""",
+            """// TP4 target Hkv=1: one contiguous burst per validated run.
+        // Other head counts retain the original interleaved row stride.
+        DataCopyExtParams copy{static_cast<uint16_t>(g.hk==1?1:end-begin),
+            static_cast<uint32_t>(g.hk==1?(end-begin)*D*2:D*2),
+            static_cast<uint32_t>((g.hk-1)*D*2),0,0};""")
+    text = edit_function(text, "LoadWindowRuns", dma_runs)
+    text = edit_function(text, "PublishKv", lambda f: replace(f,
+        "oscar_bf16::CastRne(rounded,src,kElements);",
+        """// Exact sources retain their validated BF16 tile; only INT2 needs rounding.
+    if(kind==0)oscar_bf16::CastRne(rounded,src,kElements);"""))
+    return text
+
+
 def mother(family):
     name = f"attention_cv_aligned_{family}.cpp"
     data = (ROOT / "csrc/kernels" / name).read_bytes()
@@ -76,7 +118,7 @@ def mother(family):
     text = text.replace("attention_cv_aligned_", "attention_cv_official_")
     text = text.replace("oscar_aligned_decode_launch.h", "oscar_official_decode_launch.h")
     text = text.replace("oscar_aligned_cluster_launch.h", "oscar_official_cluster_launch.h")
-    return fixed_cut(HEADER + text)
+    return retain_precise_bf16(fixed_cut(HEADER + text))
 
 
 def remove_c1_inverse(text, publish):

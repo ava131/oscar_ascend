@@ -1,5 +1,7 @@
 # OSCAR 优化与失败证据索引
 
+2026-10-24 接续大窗口优化（Ascend910B/A2）：保留遗留 BF16 exact tile 与 separate K/V/tag 连续分区，撤回未完成且违反旧 page-stride/冻结 writer-reader 合同的 head-major 迁移。v4 q1/q4/C4/C16 在本地单 KV head 路径把 tag 验证后的连续 run 合为一次 DMA，保留多 head 交错读取；精确 tile 不再做冗余 FP32 清零与 FP32→BF16 发布。旧母源、fe0/status guard、timer、argv、窗口1024/2048与数值容差保持。96并发构建本地 CANN9.3 ascend910b4 窄设备库和 SDK CPU harness 通过，主机309项通过，另13模块并行扩展检查的3项旧v3默认值断言失败单列。源码绑定、CPU数值结果、日志口径与边界见[接续报告](../reports/window_optimization_20261024/README.md)。没有连接真机/测速，不认领25→13分钟、质量恢复或完整C16 CPU矩阵通过。
+
 2026-10-21 用户要求直接修复center配方：candidate升级recipe3/schema2逐KV头K/V旋转与key mean，默认TP4按rank选择；全部K来源统一BF16中心化，MTP独立零均值。旧PT自动失效，验证后复用已有原始校准样本重拟合，缺失时自动采样。只交付一键启动，不要求诊断实验；数学/迁移/运行时功能验证与LongBench未验收分列，见[实现与边界](official_center_recipe_20261021.md)。
 
 2026-10-21 v4质量反馈续查：用户报告精度仍低，实际v4启用标识待核。定向复核未发现重复RoPE/gate/GQA或Q scratch覆盖K/V的新错误；确认官方结果表center配方与本地共享层V1 PT仍不同。新增只读运行配置/PT识别和已保存校准样本的perhead/center量化误差诊断，不改生产、不重新加载模型、不连接NPU，不将score代理冒充LongBench。见[证据与下一步](precision_followup_20261021.md)。

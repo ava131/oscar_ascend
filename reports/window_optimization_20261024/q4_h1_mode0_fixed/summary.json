@@ -1,0 +1,23 @@
+{
+  "case": "q4_h1_mode0_fixed",
+  "backend": "CANN9.3_Ascend910B4_CPU_debug",
+  "kv_heads": 1,
+  "mode": 0,
+  "npu": "not_run",
+  "performance": "not_run",
+  "phases": [
+    {
+      "phase": "prepare",
+      "rc": 0,
+      "cleanup_complete": true,
+      "timed_out": false
+    },
+    {
+      "phase": "execute",
+      "rc": 0,
+      "cleanup_complete": true,
+      "timed_out": false
+    }
+  ],
+  "status": "passed"
+}

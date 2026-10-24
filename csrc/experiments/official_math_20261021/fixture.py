@@ -23,11 +23,11 @@ def hadamard(dim):
     return (h / dim**.5).bfloat16()
 
 
-def make_decode(folder, family, fault=False):
+def make_decode(folder, family, fault=False, kv_heads=2):
     folder.mkdir(parents=True, exist_ok=False)
     torch.manual_seed(20261021)
-    d, active, hk, context = 256, 4 if family == "q4" else 1, 2, 330
-    n, hq, sink, recent, spec, block, prefix, splits = active + 1, 12, 64, 8, 3, 128, 32, 3
+    d, active, hk, context = 256, 4 if family == "q4" else 1, kv_heads, 330
+    n, hq, sink, recent, spec, block, prefix, splits = active + 1, 6 * hk, 64, 8, 3, 128, 32, 3
     total = context + active + 1
     blocks = (total + block - 1) // block
     stride, ring = block * hk * 144, recent + spec
@@ -134,11 +134,13 @@ if __name__ == "__main__":
     parser.add_argument("--empty-history", action="store_true")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--mode", type=int, default=0)
+    parser.add_argument("--kv-heads", type=int, choices=(1, 2), default=2,
+                        help="decode: target TP4 contiguous DMA or interleaved compatibility")
     args = parser.parse_args(); torch.set_num_threads(1)
     if args.action == "make":
         if args.family in ("q4", "q1"):
             if args.empty_history: raise ValueError("empty-history boundary uses a mature cluster")
-            make_decode(args.folder, args.family, args.fault)
+            make_decode(args.folder, args.family, args.fault, args.kv_heads)
         else:
             make_cluster(args.folder, args.family, args.fault, args.empty_history)
     else:

@@ -1,0 +1,211 @@
+{
+  "scope": "local CANN9.3 ascend910b AI Core manifest, not runtime dispatch proof or target9.1 evidence",
+  "root": "/home/luxinliang/Ascend/cann-9.3.0/opp/built-in/op_impl/ai_core/tbe/kernel/config/ascend910b",
+  "entries": {
+    "ops_legacy/fill.json": {
+      "sha256": "3ec47c6c8bf36dd0dcc5768a6a62693aed08225d4f408c11386709f0ee4774f3",
+      "dtype": "int64",
+      "matching_ai_core_entries": 2,
+      "example": {
+        "int64Mode": false,
+        "simplifiedKeyMode": 0,
+        "simplifiedKey": [
+          "Fill/d=0,p=0/3,2/9,2/9,2",
+          "Fill/d=1,p=0/3,2/9,2/9,2"
+        ],
+        "staticKey": "de777ecb99f874eee19791b01fcc822fccfc415b3bc26504ea3302e08449635f",
+        "inputs": [
+          {
+            "name": "dims",
+            "index": 0,
+            "dtype": "int32",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ],
+            "format_match_mode": "FormatAgnostic"
+          },
+          {
+            "name": "value",
+            "index": 1,
+            "dtype": "int64",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ],
+            "format_match_mode": "FormatAgnostic"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "y",
+            "index": 0,
+            "dtype": "int64",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ],
+            "format_match_mode": "FormatAgnostic"
+          }
+        ],
+        "opMode": "dynamic",
+        "deterministic": "ignore",
+        "binInfo": {
+          "jsonFilePath": "ascend910b/fill/Fill_660800706ed01ec40495d09e11fd39cc_high_performance.json"
+        }
+      }
+    },
+    "ops_legacy/fills.json": {
+      "sha256": "e2ebf35351a0a0b3c73c4ccdbe854a722930e443c013beee8e0db61bfec350fc",
+      "dtype": "int64",
+      "matching_ai_core_entries": 1,
+      "example": {
+        "int64Mode": false,
+        "simplifiedKeyMode": 0,
+        "simplifiedKey": [
+          "Fills/d=0,p=0/9,2/9,2",
+          "Fills/d=1,p=0/9,2/9,2"
+        ],
+        "staticKey": "e6310d3c4a87c2f10266fd37e389bca6efabaea3f3d37fb77a8ec516783e126b",
+        "inputs": [
+          {
+            "name": "x",
+            "index": 0,
+            "dtype": "int64",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "y",
+            "index": 0,
+            "dtype": "int64",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ]
+          }
+        ],
+        "attrs": [
+          {
+            "name": "value",
+            "dtype": "float",
+            "value": null
+          }
+        ],
+        "opMode": "dynamic",
+        "deterministic": "ignore",
+        "binInfo": {
+          "jsonFilePath": "ascend910b/fills/Fills_631c0403c241bb7382995a98be94ec2d_high_performance.json"
+        }
+      }
+    },
+    "ops_nn/mat_mul_v3.json": {
+      "sha256": "72ecfc688bfea396cccded2569f9387af91c36786e11249f72177b3a66e0ee99",
+      "dtype": "bfloat16",
+      "matching_ai_core_entries": 6,
+      "example": {
+        "implMode": "high_performance",
+        "int64Mode": false,
+        "simplifiedKeyMode": 2,
+        "simplifiedKey": [
+          "MatMulV3/d=0,p=1/diy,2/2/2/2/27/27/27/27",
+          "MatMulV3/d=0,p=0/diy,2/2/2/2/27/27/27/27",
+          "MatMulV3/d=1,p=1/diy,2/2/2/2/27/27/27/27",
+          "MatMulV3/d=1,p=0/diy,2/2/2/2/27/27/27/27"
+        ],
+        "optionalInputMode": "gen_placeholder",
+        "staticKey": "b9936937ecb01a9a26b81c5b0738cbc49429b571985c6b2b4e0c2cc07a91b2f7,dd03f04979bece9afe5dbbafa2203408a73dd91e5774dc0735e9853b56bd56ce",
+        "inputs": [
+          {
+            "name": "x1",
+            "index": 0,
+            "dtype": "bfloat16",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ]
+          },
+          {
+            "name": "x2",
+            "index": 1,
+            "dtype": "bfloat16",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ]
+          },
+          {
+            "name": "bias",
+            "index": 2,
+            "dtype": "bfloat16",
+            "format": "ND",
+            "paramType": "optional",
+            "shape": [
+              -2
+            ]
+          },
+          {
+            "name": "offset_w",
+            "index": 3,
+            "dtype": "int8",
+            "format": "ND",
+            "paramType": "optional",
+            "shape": [
+              -2
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "y",
+            "index": 0,
+            "dtype": "bfloat16",
+            "format": "ND",
+            "paramType": "required",
+            "shape": [
+              -2
+            ]
+          }
+        ],
+        "attrs": [
+          {
+            "name": "transpose_x1",
+            "dtype": "bool",
+            "value": false
+          },
+          {
+            "name": "transpose_x2",
+            "dtype": "bool",
+            "value": false
+          },
+          {
+            "name": "offset_x",
+            "dtype": "int",
+            "value": 0
+          },
+          {
+            "name": "opImplMode",
+            "dtype": "int",
+            "value": 1
+          }
+        ],
+        "opMode": "dynamic",
+        "deterministic": "ignore",
+        "binInfo": {
+          "jsonFilePath": "ascend910b/mat_mul_v3/MatMulV3_ND_ND_ND_ND_BF16_BF16_BF16_BF16_high_performance.json"
+        }
+      }
+    }
+  }
+}
