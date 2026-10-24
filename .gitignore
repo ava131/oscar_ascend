@@ -16,3 +16,11 @@ references/
 reports/reference_fingerprints.json
 reports/vm-shortq/
 reports/vm-kv128/
+# cannbot installer-managed local tooling (recreate via scripts/setup_cannbot_tools.sh)
+.agents/
+.opencode/
+.codex/
+.cannbot/
+cann-recipes-infer
+AGENTS.md.cannbot-backup.*
+AGENTS.md.cannbot-migration.*

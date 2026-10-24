@@ -1,5 +1,7 @@
 # OSCAR 优化与失败证据索引
 
+2026-10-25 文档与工具治理（无工程行为变更）：8份零入链历史文档移入[docs/archive/](archive/README.md)（竞赛稿、旧120请求candidate、被替代decode解包审计、Vᵀ-NZ退出布局、dtype阶段图rev2、BF16 UB修复记录、旧集成评审、aisbench-stable分支策略），内容逐字未改，仅位置变更；全仓grep核实入链为零（同名reports目录与test文件不构成对doc的引用）。cannbot工具侧：ops-perf-optimize对opencode/codex重注册（幂等，26 skills软链接与快照一致），install-helper 1.2.4的doctor/status/info目录不含该插件为上游目录缺口（skills实际加载不受影响）；`.agents/.opencode/.codex/.cannbot/`与`AGENTS.md.cannbot-*`备份纳入.gitignore（本地工具，经`scripts/setup_cannbot_tools.sh`重建）；根AGENTS.md新增2026-10-25 cannbot工具路由注记；`scripts/setup_cannbot_tools.sh`加固——安装前快照根AGENTS.md、装后原样恢复（保留未提交编辑，先移除安装器可能留下的符号链接再写回，防止穿透写入污染插件源文件）、启动时拒绝符号链接态AGENTS.md并清理安装器残留（含中断路径），插件清单与doctor目录缺口备注不变。本轮未改任何算子/内核/服务配置或验收门。
+
 2026-10-24 接续大窗口优化（Ascend910B/A2）：保留遗留 BF16 exact tile 与 separate K/V/tag 连续分区，撤回未完成且违反旧 page-stride/冻结 writer-reader 合同的 head-major 迁移。v4 q1/q4/C4/C16 在本地单 KV head 路径把 tag 验证后的连续 run 合为一次 DMA，保留多 head 交错读取；精确 tile 不再做冗余 FP32 清零与 FP32→BF16 发布。旧母源、fe0/status guard、timer、argv、窗口1024/2048与数值容差保持。96并发构建本地 CANN9.3 ascend910b4 窄设备库和 SDK CPU harness 通过，主机309项通过，另13模块并行扩展检查的3项旧v3默认值断言失败单列。源码绑定、CPU数值结果、日志口径与边界见[接续报告](../reports/window_optimization_20261024/README.md)。没有连接真机/测速，不认领25→13分钟、质量恢复或完整C16 CPU矩阵通过。
 
 2026-10-21 用户要求直接修复center配方：candidate升级recipe3/schema2逐KV头K/V旋转与key mean，默认TP4按rank选择；全部K来源统一BF16中心化，MTP独立零均值。旧PT自动失效，验证后复用已有原始校准样本重拟合，缺失时自动采样。只交付一键启动，不要求诊断实验；数学/迁移/运行时功能验证与LongBench未验收分列，见[实现与边界](official_center_recipe_20261021.md)。

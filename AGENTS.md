@@ -1,5 +1,7 @@
 # 当前工程约束
 
+> 2026-10-25 cannbot工具路由：本工程AscendC直调算子仍以`oscar_ascend_agent_start.md`/`docs/design.md`/`docs/checklist.md`及冻结精度合同（`configs/acceptance*.json`）为准；`cannbot-dsl-*` skills仅适用于CANNBotDSL算子，不改变本工程direct-launch路线。`ops-direct-invoke-flash`为原型快速路径，任何进入服务路径的内核必须通过冻结数值门与D.4对照纪律；`ops-perf-optimize`/`ops-profiling`设备采集阶段由用户真机执行，agent不连接真机。工具备注：install-helper 1.2.4的doctor/status/info目录不含ops-perf-optimize（skills经软链接实际加载，功能不受影响，勿据doctor"0警告"或缺失行误判）；model-infer-optimize的AGENTS.md入口未接线，其子代理经`.opencode/agents/`可用。安装器会覆写根AGENTS.md（备份为AGENTS.md.cannbot-backup.*）；`scripts/setup_cannbot_tools.sh`已内置快照恢复与残留清理，绕过该脚本手工运行install-helper后仍须`git checkout -- AGENTS.md`恢复本文件。
+
 > 2026-10-21追加：用户拒绝诊断实验，只运行固定candidate一键命令。candidate升级官方perhead_center配方，recipe3/schema2；优先验证并复用旧校准原始样本重拟合，缺样本自动校准，新PT匹配后复用。Qwen27B TP4按全局KV头切矩阵与均值，全部K来源一致BF16中心化，MTP为identity+零均值。仅必要本地功能验证，不连接真机、不测速；CANN/timer/argv不改，不宣称质量已恢复。见docs/official_center_recipe_20261021.md。
 
 > 2026-10-21最新：用户要求修复与官方OSCAR数值链不对齐并推送。candidate采用独立v4合同：历史/精确窗口/current统一BF16旋转域，CV partial保持FP32至LSE合并后再一次BF16逆旋转；current-only同样旋转，混合current不提前舍入。窗口在单次forward固定cut，保留native物理快照/MTP3/APC；不声称复刻SGLang不支持MTP的8-token分配器或未知V2 PT。旧合同/母源/冻结guard和timer保持不变；只做本地源码/CANN/CPU功能验证，不连接真机、不测速，只推BF16分支。详见docs/official_math_v4_20261021.md，模型质量未验收不得称5点已恢复。
