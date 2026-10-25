@@ -1,3 +1,4 @@
+# 档案 trace: offline prefill_window_range evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Matched complete current-striped and window/range CPU arms, 120s each.
 
 Reference outputs are persisted before the candidate starts. The same complete

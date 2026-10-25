@@ -1,3 +1,4 @@
+# 档案 trace: retired whole-prefill scheduler guards (077548f/c77867f); see docs/optimization_ledger.md.
 """Whole-prompt policy is explicit and cannot leak into a native comparison."""
 from copy import deepcopy
 import pytest
@@ -13,11 +14,12 @@ def configuration():
     return result
 
 
-def test_generated_policy_is_idempotent_and_restores_native_budget():
+def test_retired_policy_is_idempotent_and_preserves_explicit_budget():
     original=configuration();snapshot=deepcopy(original)
     candidate=variant_config(original,'candidate')
-    assert candidate['max_num_batched_tokens']==32768
-    assert candidate['scheduler_cls']==WHOLE_PREFILL_SCHEDULER
+    assert candidate['max_num_batched_tokens']==16384
+    assert 'scheduler_cls' not in candidate
+    assert candidate['experimental_whole_prefill'] is False
     assert variant_config(candidate,'candidate')==candidate
     for mode in ('native','baseline'):
         restored=variant_config(candidate,mode)
@@ -28,10 +30,12 @@ def test_generated_policy_is_idempotent_and_restores_native_budget():
 
 
 @pytest.mark.parametrize('missing',['experimental_current_only','experimental_first_mtp_current_fia'])
-def test_no_quadratic_first_mtp_regression_from_budget_only(missing):
+def test_retired_policy_cannot_be_reenabled_with_partial_feature_flags(missing):
     config=configuration();config[missing]=False
-    with pytest.raises(ValueError,match='requires'):
-        variant_config(config,None)
+    selected=variant_config(config,None)
+    assert selected['experimental_whole_prefill'] is False
+    assert 'scheduler_cls' not in selected
+    assert selected['max_num_batched_tokens']==16384
 
 
 def test_explicit_other_scheduler_not_overwritten():

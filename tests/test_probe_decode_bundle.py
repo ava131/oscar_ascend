@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """Evidence validation only; all fabricated rows below are explicit mocks."""
 from copy import deepcopy
 import json

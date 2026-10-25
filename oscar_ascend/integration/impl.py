@@ -256,16 +256,16 @@ class OscarAttentionImpl(AttentionImpl):
                               hybrid_l1_decode=self.provider.config.get("experimental_hybrid_l1_decode", False),
                               bf16_attention=self.provider.config.get("experimental_bf16_attention", False))
         if official_math:
-            from ..ops.cv_dispatch import OFFICIAL_CV_MAP
+            from oscar_ascend.ops.cv_dispatch import OFFICIAL_CV_MAP
             cv_name = OFFICIAL_CV_MAP[cv_name]
         elif aligned_math:
-            from ..ops.cv_dispatch import ALIGNED_CV_MAP
+            from oscar_ascend.ops.cv_dispatch import ALIGNED_CV_MAP
             cv_name = ALIGNED_CV_MAP[cv_name]
             if (cv_name == "attention_cv_aligned_cluster16_out"
                     and not self.provider.config.get("experimental_c16_tuned", False)):
                 cv_name = "attention_cv_aligned_cluster16_control_out"
         cv_name = storage_reader(state, cv_name)
-        from ..ops.cv_dispatch import HYBRID_L1_DECODE_CV_OP, BF16_CV_OPS, ALIGNED_CV_OPS, OFFICIAL_CV_OPS
+        from oscar_ascend.ops.cv_dispatch import HYBRID_L1_DECODE_CV_OP, BF16_CV_OPS, ALIGNED_CV_OPS, OFFICIAL_CV_OPS
         rotation_v = state.rotation_v
         if cv_name in BF16_CV_OPS | ALIGNED_CV_OPS | OFFICIAL_CV_OPS:
             rotation_v = getattr(state, "rotation_v_bf16", None)

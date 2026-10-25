@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """#168: complete saved-export recovery with official string timestamp schema.
 
 Synthetic host fixtures only. No model, SDK parser, HTTP request or NPU work.

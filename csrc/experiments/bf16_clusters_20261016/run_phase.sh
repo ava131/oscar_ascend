@@ -1,3 +1,4 @@
+# 档案 trace: offline bf16_clusters_20261016 evidence experiment; not a production route; see docs/optimization_ledger.md.
 set -euo pipefail
 source /usr/local/Ascend/cann-9.1.0/set_env.sh
 cd /tmp/oscar-bf16-clusters-20261016

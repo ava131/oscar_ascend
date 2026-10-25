@@ -1,3 +1,4 @@
+# 档案 trace: bounded accuracy-evidence regression (2026-10-24); see docs/optimization_ledger.md.
 """Standalone collector works against old checkouts without project imports."""
 import json
 import os

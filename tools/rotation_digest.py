@@ -1,3 +1,4 @@
+# 档案 trace: cross-machine PT parity digest (2026-10-23); evidence contract in configs/rotation_reference.json; read-only.
 """Cross-machine PT parity: digest rotation matrices, not machine-local files.
 
 File-level sha256 of calibrated.pt also covers capture manifests that record

@@ -170,7 +170,7 @@ def test_both_candidate_entrypoints_enable_mdl_and_failed_gate_blocks_service(mo
     from tools import install_serve
     assert observe.main(['--variant','candidate','--plan','--probe-only'])==0
     plan=json.loads(capsys.readouterr().out)
-    assert 'aligned_codec_rotation_attention_precision_error_graph_gate' in plan['phases']
+    assert 'official_rotation_merge_precision_error_graph_gate' in plan['phases']
     assert plan['runtime_selection']['optimizations']['mdl_decode'] is True
     assert install_serve.main(['--variant','candidate','--plan'])==0
     direct=json.loads(capsys.readouterr().out)
@@ -183,8 +183,8 @@ def test_both_candidate_entrypoints_enable_mdl_and_failed_gate_blocks_service(mo
     def fail(path,config,*args):
         assert config['experimental_mdl_decode'] is True
         assert json.loads(Path(path).read_text())['experimental_mdl_decode'] is True
-        error=RuntimeError('aligned precision rejected');error.phase='aligned-attention-evidence';raise error
-    monkeypatch.setattr(observe,'_aligned_attention_gate',fail)
+        error=RuntimeError('official precision rejected');error.phase='official-attention-evidence';raise error
+    monkeypatch.setattr(observe,'_official_attention_gate',fail)
     monkeypatch.setattr(observe,'managed_server',lambda *a,**k:pytest.fail('failed MDL gate must block service'))
     monkeypatch.setattr(observe,'_terminal',lambda *a,**k:None)
     log=tmp_path/'run'
@@ -194,4 +194,4 @@ def test_both_candidate_entrypoints_enable_mdl_and_failed_gate_blocks_service(mo
     path=tmp_path/'config.json';path.write_text(json.dumps(config))
     assert observe.run(path,log,'candidate')==1
     result=json.loads((log/'status.json').read_text())
-    assert result['status']=='failed' and result['failed_phase']=='aligned-attention-evidence'
+    assert result['status']=='failed' and result['failed_phase']=='official-attention-evidence'

@@ -84,6 +84,9 @@ def test_unqualified_request_window_mdl_combination_is_explicit():
     config=variant_config({},'candidate')
     config['experimental_bf16_attention']=False  # Historical MDL contract.
     config['experimental_aligned_math']=False
+    config['experimental_official_math']=False
+    config['experimental_c16_tuned']=False
+    config['oscar_dequant_policy']='native_phase'
     config['experimental_request_windows']=True
     with pytest.raises(ValueError,match="request-window MDL reader is not qualified"):
         variant_config(config,None)

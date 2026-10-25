@@ -74,8 +74,8 @@ def test_resume_cannot_overwrite_the_original_report_or_reuse_for_another_mode(c
 
 
 def test_actual_cpp_task_snapshot_guard_rejects_different_or_short_saved_tasks(tmp_path):
-    compiler=shutil.which("clang++")
-    if compiler is None:pytest.skip("host compiler missing; no SDK gate was attempted")
+    from host_cpp import working_cpp
+    compiler=working_cpp(tmp_path)
     source=(ROOT/"csrc/experiments/request_windows_attention/cpu_probe.cpp").read_text()
     helper=source[source.index("std::vector<uint8_t> Read("):source.index("void Write(")]
     assert "RequireMatchingTasks" in helper

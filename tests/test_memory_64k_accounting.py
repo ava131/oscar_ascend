@@ -77,7 +77,7 @@ class MemoryLedgerTests(unittest.TestCase):
         result = analyze(self.target, reference_geometry())
         layout = result["layout"]
         self.assertEqual((layout["shared_pool_width"], layout["full_groups"], layout["gdn_groups"]), (17, 1, 3))
-        self.assertEqual(layout["snapshot_bytes_per_physical_page"], 323 * (1024 + 8))
+        self.assertEqual(layout["snapshot_bytes_per_physical_page"], 3075 * (1024 + 8))
         prompt, end, reserved = result["per_request"]
         self.assertEqual((prompt["native_pool_blocks_per_request"], prompt["oscar_pool_blocks_per_request"]), (97, 36))
         self.assertEqual((end["native_pool_blocks_per_request"], end["oscar_pool_blocks_per_request"]), (98, 36))
@@ -111,18 +111,22 @@ class MemoryLedgerTests(unittest.TestCase):
         self.assertIsNone(fixed["variants"]["candidate"]["workspace_per_rank"])
         measured_cores_only = analyze(self.target, reference_geometry(), cube_cores=20)
         candidate = measured_cores_only["fixed_external_allocations"]["variants"]["candidate"]
-        self.assertIsNone(candidate["token_capacity"])
-        self.assertIsNone(candidate["workspace_per_rank"])
-        self.assertEqual(candidate["token_capacity_source"], "native_unresolved")
+        self.assertEqual(candidate["token_capacity"], 16384)
+        self.assertEqual(candidate["workspace_per_rank"], {"cv_bytes": 99942400, "total_bytes": 679740672})
+        self.assertEqual(candidate["token_capacity_source"], "explicit")
         self.assertIsNone(fixed["whole_hbm_compression_ratio"])
         self.assertIsNone(result["capacity_from_supplied_profiled_budgets"]["native"])
         proposal = result["per_request"][1]["proposed_unimplemented"]
         self.assertEqual(proposal["tight_gdn_bytes_preserving_all_native_states"], 48 * 4 * (30720 + 393216))
         self.assertLess(proposal["native_all_kv_over_proposed_tight_gdn_ratio"], 6)
-        self.assertGreater(proposal["full_bf16_logical_over_proposed_ratio"], 7)
+        # sink1024/recent2048 snapshots (3075 rows/page) carry most of the old
+        # BF16-vs-proposed advantage away; the remaining margin is the current
+        # documented capacity tradeoff (docs/sink1024_recent2048.md).
+        self.assertGreater(proposal["full_bf16_logical_over_proposed_ratio"], 5.5)
 
-    def test_current_default_prefix_align_counts_native_previous_state_and_snapshots(self):
+    def test_explicit_prefix_align_counts_native_previous_state_and_snapshots(self):
         target = json.loads((ROOT / "configs/target.json").read_text())
+        target["enable_prefix_caching"] = True
         result = analyze(target, reference_geometry())
         layout = result["layout"]
         self.assertTrue(layout["prefix_caching"])

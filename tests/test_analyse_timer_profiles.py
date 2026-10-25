@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """#167: real process ownership plus offline export-contract host tests only."""
 import json
 import multiprocessing

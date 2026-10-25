@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_finite_20261015 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Exact decode Softmax extraction; no substitute math or full-CV claims.
 
 Reuse the qualified actual-method CPU template with decode's real capacities,

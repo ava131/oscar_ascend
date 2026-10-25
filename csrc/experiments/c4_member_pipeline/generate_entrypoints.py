@@ -1,3 +1,4 @@
+# 档案 trace: offline c4_member_pipeline evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Reuse qualified full-C4 drivers with explicit bounded source edits.
 
 No precision/oracle/guard/completion gate is removed. The source harness and

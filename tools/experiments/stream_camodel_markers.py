@@ -376,7 +376,7 @@ def main(argv=None):
             # Also reap writers left in our runtime group after its leader
             # exits. Never signal the collector/supervisor group or scan PIDs.
             try:os.killpg(process.pid,signal.SIGKILL)
-            except ProcessLookupError:pass
+            except ProcessLookupError as error:owner['runtime_group_kill_error']=type(error).__name__
             if process.poll() is None:process.wait()
             rc=process.returncode
             owner['runtime_returncode']=rc;owner['runtime_group_cleanup']='SIGKILL_or_already_absent'

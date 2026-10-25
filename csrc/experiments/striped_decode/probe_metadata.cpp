@@ -1,3 +1,4 @@
+// 档案 trace: offline striped_decode evidence experiment; not a production route; see docs/optimization_ledger.md.
 // Exhaust all 65536 FP16 metadata patterns separately as live scale and zero.
 // Official CPU-debug tests packed mask lane order and live/dead row handling;
 // it does not certify target NPU or whole-model performance. D.4/#126/#154.

@@ -1,3 +1,4 @@
+# 档案 trace: offline experiment tooling; never imported by production serving; see docs/optimization_ledger.md.
 """D.4/#126/#129/#145/#148-155: deterministic source0 oracle for local CANN only."""
 from pathlib import Path
 import argparse

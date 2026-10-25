@@ -18,9 +18,12 @@ from tools.target_cli import serve_argv
 
 def configured():
     value=json.loads((Path(__file__).resolve().parents[1]/'configs/target.json').read_text())
-    value.update({flag:True for flag in FEATURE_FLAGS.values()})
+    incompatible = {'experimental_official_math', 'experimental_c16_tuned',
+                    'experimental_aligned_math', 'experimental_bf16_attention',
+                    'experimental_c16_l1_reuse', 'experimental_hybrid_l1_decode'}
+    value.update({flag:flag not in incompatible for flag in FEATURE_FLAGS.values()})
     value.update(experimental_request_windows=True,experimental_bounded_whole_prefill=True,
-                 experimental_mdl_decode=False)
+                 experimental_mdl_decode=False, use_native_token_budget=True)
     return value
 
 
@@ -30,8 +33,10 @@ def test_unqualified_research_mdl_combination_is_rejected_by_both_entries(tmp_pa
     # The fixed candidate now promises the qualified MDL q4 implementation.
     # A research-only request-window reader has no matching MDL qualification.
     for entry in (install_serve, observe_serve):
-        with pytest.raises(ValueError,match='request-window MDL reader is not qualified'):
+        with pytest.raises(ValueError,match='BF16 attention requires physical-page storage'):
             entry.main(['--config',str(path),'--variant','candidate','--plan'])
+    with pytest.raises(ValueError,match='request-window MDL reader is not qualified'):
+        variant_config({**raw, 'experimental_mdl_decode': True}, None)
     argv=serve_argv(variant_config(raw,None))
     assert '--max-num-batched-tokens' not in argv
     assert '--scheduler-cls' not in argv
@@ -42,7 +47,7 @@ def test_research_roundtrip_clears_every_owned_change_for_native_and_baseline():
     raw=configured()
     # The current candidate promises MDL; an unfinished request-window MDL
     # reader must be explicitly rejected, never silently mapped to its old op.
-    with pytest.raises(ValueError,match='request-window MDL reader is not qualified'):
+    with pytest.raises(ValueError,match='BF16 attention requires physical-page storage'):
         variant_config(raw,'candidate')
     candidate=variant_config(raw,None)
     assert variant_config(candidate,None)==candidate
@@ -54,8 +59,11 @@ def test_research_roundtrip_clears_every_owned_change_for_native_and_baseline():
         assert not restored['experimental_bounded_whole_prefill']
 
 
-def test_explicit_config_without_variant_persists_normalized_capacity_for_every_phase(monkeypatch,tmp_path):
+def test_explicit_baseline_persists_normalized_capacity_for_every_phase(monkeypatch,tmp_path):
     raw=configured()
+    model=tmp_path/'model';model.mkdir()
+    (model/'config.json').write_text(json.dumps({'architectures':['Qwen3_5ForConditionalGeneration']}))
+    raw['model']=str(model)
     path=tmp_path/'explicit-research.json';path.write_text(json.dumps(raw));before=path.read_bytes()
     logs=tmp_path/'launch';seen=[]
     def check(selected_path):
@@ -65,6 +73,7 @@ def test_explicit_config_without_variant_persists_normalized_capacity_for_every_
         assert 'history_token_capacity' not in selected
         assert 'scheduler_cls' not in selected
         assert selected['use_native_token_budget'] is True
+        assert selected['experimental_request_windows'] is False
     def phase(name,command,*,env,**kwargs):
         seen.append(name);check(env['OSCAR_TARGET_CONFIG'])
         if '--config' in command:assert command[command.index('--config')+1]==env['OSCAR_TARGET_CONFIG']
@@ -77,7 +86,7 @@ def test_explicit_config_without_variant_persists_normalized_capacity_for_every_
     monkeypatch.setattr(install_serve,'run_phase',phase)
     monkeypatch.setattr(install_serve.os,'execvpe',launch)
     with pytest.raises(HostExecIntercept):
-        install_serve.main(['--config',str(path),'--log-dir',str(logs)])
+        install_serve.main(['--config',str(path),'--log-dir',str(logs),'--variant','baseline'])
     assert path.read_bytes()==before
 
 

@@ -35,10 +35,10 @@ class LayoutTests(unittest.TestCase):
 
     def test_target_budget_meta_views_and_tag_limits(self):
         layout = self.target()
-        self.assertEqual(layout.kv_shape, (128, 323, 1, 256))
-        self.assertEqual(layout.tag_shape, (128, 323))
+        self.assertEqual(layout.kv_shape, (128, 3075, 1, 256))
+        self.assertEqual(layout.tag_shape, (128, 3075))
         self.assertEqual(layout.map_shape, (128, 2))
-        self.assertEqual(layout.required_bytes, 128 * 323 * (1024 + 8))
+        self.assertEqual(layout.required_bytes, 128 * 3075 * (1024 + 8))
         self.assertEqual(layout.map_bytes, 2048)
         self.assertEqual(layout.position_bits, 18)
         self.assertEqual(layout.max_epoch, (1 << 45) - 1)
@@ -66,8 +66,8 @@ class LayoutTests(unittest.TestCase):
                 self.assertLess(addr.tag_offset + 7, layout.required_bytes)
         # A physical dual-segment boundary does not reset logical ring modulo.
         target = self.target()
-        self.assertEqual(target.row_for_position(2816), 64 + 2816 % 259)
-        self.assertEqual(target.row_for_position(5632), 64 + 5632 % 259)
+        self.assertEqual(target.row_for_position(2816), 1024 + 2816 % 2051)
+        self.assertEqual(target.row_for_position(5632), 1024 + 5632 % 2051)
 
     def test_mtp_reject_retention_and_no_ring_writer_collision(self):
         layout = self.target()

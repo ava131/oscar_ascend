@@ -16,12 +16,20 @@ ACTOR = "core0.cubecore0"
 NZ = ROOT / "reports/fp32_nz_ab_matmul_20261010/reports/nz-ab-camodel/pv_m126/nz/log_ca"
 DECODE = ROOT / "reports/request_window_decode_completion_20261009/q4_r32_n128_c1025_s3-candidate/instruction_samples"
 
+requires_pair = pytest.mark.skipif(
+    not all((NZ / f'{ACTOR}.{suffix}.gz').is_file() for suffix in ('instr_popped_log.dump', 'instr_log.dump')),
+    reason=f'requires saved 2026-10-10 CAModel instruction pair in {NZ}')
+requires_decode = pytest.mark.skipif(
+    not (DECODE / f'{ACTOR}.instr_log.dump.gz').is_file(),
+    reason=f'requires saved 2026-10-09 decode instruction evidence in {DECODE}')
+
 
 def real_pair():
     return [audit.read_trace(NZ / f"{ACTOR}.{suffix}.gz", ACTOR)
             for suffix in ("instr_popped_log.dump", "instr_log.dump")]
 
 
+@requires_pair
 def test_real_popped_completion_ids_keep_observed_latency_not_busy():
     paired = audit.pair_instructions(*real_pair())
     first_mmad = next(row for row in paired if row.op == "MMAD")
@@ -33,6 +41,7 @@ def test_real_popped_completion_ids_keep_observed_latency_not_busy():
         "queue_plus_dependencies_plus_service_not_busy")
 
 
+@requires_decode
 def test_real_decode_markers_close_but_do_not_mean_math_completed():
     rows = audit.read_trace(DECODE / f"{ACTOR}.instr_log.dump.gz", ACTOR)
     scopes = audit.scalar_scopes(rows)
@@ -46,6 +55,7 @@ def test_real_decode_markers_close_but_do_not_mean_math_completed():
 
 
 @pytest.mark.parametrize("damage", ["duplicate_id", "missing_completion", "wrong_pc", "flag_count"])
+@requires_pair
 def test_actual_pair_rejects_ambiguity_and_missing_witness(damage):
     popped, completed = real_pair()
     i = next(i for i, row in enumerate(completed) if row.op == "MMAD")
@@ -62,6 +72,7 @@ def test_actual_pair_rejects_ambiguity_and_missing_witness(damage):
         audit.pair_instructions(popped, completed)
 
 
+@requires_decode
 def test_truncated_real_line_and_unclosed_real_markers_fail(tmp_path):
     path = DECODE / f"{ACTOR}.instr_log.dump.gz"
     with gzip.open(path, "rt") as stream:

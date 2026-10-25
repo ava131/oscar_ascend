@@ -21,7 +21,7 @@ p.add_argument('--baseline-task-profile',type=Path,
 a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
 log_root=a.output/'log_ca';log_root.mkdir(exist_ok=True)
 os.environ['CAMODEL_LOG_PATH']=str(log_root);os.environ['STARS_LOG_PATH']=str(log_root)
-stop=threading.Event();redirected=set()
+stop=threading.Event();redirected=set();vanished=set()
 def quiet_own_dumps():
     sink=os.open('/dev/null',os.O_WRONLY)
     try:
@@ -34,7 +34,7 @@ def quiet_own_dumps():
                     target=os.readlink(f'/proc/self/fd/{fd}')
                     if target.startswith(str(log_root)+'/') and target.endswith('.dump'):
                         os.dup2(sink,fd);redirected.add(target)
-                except OSError:pass
+                except OSError:vanished.add(fd)
             time.sleep(.001)
     finally:os.close(sink)
 thread=threading.Thread(target=quiet_own_dumps,daemon=True);thread.start()
@@ -216,6 +216,7 @@ report={'status':'passed' if not failures else 'failed','backend':'local_camodel
         'separate_process_baseline_ticks':baseline_ticks,
         'baseline_task_profile':str(a.baseline_task_profile) if a.baseline_task_profile else None,
         'target_npu_verified':False,'full_service_verified':False,'promotion_allowed':False,
-        'dump_files_redirected':len(redirected)}
+         'dump_files_redirected':len(redirected),
+         'dump_fds_vanished_during_scan':len(vanished)}
 (a.output/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report),flush=True)
 if failures:raise SystemExit(2)

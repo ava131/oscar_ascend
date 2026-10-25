@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """Host source/protocol checks only; actual CPU/CAModel evidence is separate."""
 from pathlib import Path
 import pytest

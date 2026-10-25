@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """BF16 branch host routing/allocation contracts; never NPU numerical evidence."""
 import json
 from pathlib import Path

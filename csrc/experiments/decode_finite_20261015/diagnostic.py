@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_finite_20261015 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """One CPU-only original-baseline error-order diagnostic; never timed.
 
 No new math/barriers or production edits. Print scalar values at existing

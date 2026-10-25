@@ -111,7 +111,7 @@ def test_bf16_candidate_replaces_legacy_pipeline_gate_and_blocks_model_on_failur
     config_path=tmp_path/'candidate.json';config_path.write_text(json.dumps(target))
     assert observe.main(['--config',str(config_path),'--variant','candidate','--plan','--probe-only'])==0
     plan=json.loads(capsys.readouterr().out)
-    assert 'aligned_codec_rotation_attention_precision_error_graph_gate' in plan['phases']
+    assert 'official_rotation_merge_precision_error_graph_gate' in plan['phases']
     assert plan['runtime_selection']['optimizations']['c4_member_pipeline'] is True
     assert install_serve.main(['--config',str(config_path),'--variant','candidate','--plan'])==0
     direct=json.loads(capsys.readouterr().out)
@@ -126,15 +126,15 @@ def test_bf16_candidate_replaces_legacy_pipeline_gate_and_blocks_model_on_failur
         assert config['experimental_c4_member_pipeline'] is True
         assert json.loads(Path(config_path).read_text())['experimental_c4_member_pipeline'] is True
         seen.append('pipeline_gate')
-        error=RuntimeError('BF16 NPU graph rejected');error.phase='aligned-attention-evidence';raise error
-    monkeypatch.setattr(observe,'_aligned_attention_gate',fail)
+        error=RuntimeError('BF16 NPU graph rejected');error.phase='official-attention-evidence';raise error
+    monkeypatch.setattr(observe,'_official_attention_gate',fail)
     monkeypatch.setattr(observe,'managed_server',lambda *a,**k:pytest.fail('failed BF16 gate must block model startup'))
     monkeypatch.setattr(observe,'_terminal',lambda *a,**k:None)
     logs=tmp_path/'observe'
     assert observe.run(config_path,logs,'candidate')==1
     assert seen==['pipeline_gate']
     status=json.loads((logs/'status.json').read_text())
-    assert status['status']=='failed' and status['failed_phase']=='aligned-attention-evidence'
+    assert status['status']=='failed' and status['failed_phase']=='official-attention-evidence'
 
 
 @pytest.mark.parametrize('baseline,candidate,passed',[(1.148704,1.0,False),(11.5,10.0,True),(10.0,10.0,False)])

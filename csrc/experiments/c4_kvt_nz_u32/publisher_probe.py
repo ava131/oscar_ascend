@@ -1,3 +1,4 @@
+# 档案 trace: offline c4_kvt_nz_u32 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Rebind the full Kt/Vt byte gate to exact u32-index methods; old gate untouched."""
 import argparse
 import json

@@ -14,6 +14,9 @@ from tools.whole_run_model import (
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 
 
+@pytest.mark.skipif(not all((REPORTS / name).is_file() for name in (
+    'target_striped_probe_and_longbench_20260930.txt', 'target_native_longbench_20260930.txt')),
+    reason='requires original paired 2026-09-30 LongBench service logs')
 def test_real_log_mtp_accounting_and_unequal_windows():
     candidate = analyze(REPORTS / "target_striped_probe_and_longbench_20260930.txt")
     native = analyze(REPORTS / "target_native_longbench_20260930.txt")
@@ -28,6 +31,9 @@ def test_real_log_mtp_accounting_and_unequal_windows():
     assert native["groups"]["after_last_prompt_until_last_active"]["samples"] == 12
 
 
+@pytest.mark.skipif(not all((REPORTS / name).is_file() for name in (
+    'service_trace_candidate_20260930.json', 'service_trace_native_20260930.json')),
+    reason='requires original paired 2026-09-30 service traces')
 def test_two_anchors_do_not_identify_speedup_share():
     candidate = json.loads((REPORTS / "service_trace_candidate_20260930.json").read_text())
     native = json.loads((REPORTS / "service_trace_native_20260930.json").read_text())

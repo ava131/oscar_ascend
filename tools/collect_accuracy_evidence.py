@@ -1,3 +1,4 @@
+# 档案 trace: offline accuracy-evidence collector; not a production route; see docs/optimization_ledger.md.
 """Standalone CPU-only PT parity collector; usable with old checkouts.
 
 Run from the repository being diagnosed. No project imports, model forward,

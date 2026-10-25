@@ -1,3 +1,4 @@
+# 档案 trace: offline hadamard_batch8 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Use the fixed independent writer goldens; only add new source provenance."""
 import argparse,json
 from pathlib import Path

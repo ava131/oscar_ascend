@@ -1,3 +1,4 @@
+# 档案 trace: offline hadamard_batch8 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Generate bounded writer drivers from the previously qualified full harness."""
 import argparse
 from pathlib import Path

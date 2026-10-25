@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_phase_profile evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Interpret complete explicit MOV phase markers, not zero SYS_CNT values.
 
 Per-actor nesting must close exactly. Inclusive parents are never added to

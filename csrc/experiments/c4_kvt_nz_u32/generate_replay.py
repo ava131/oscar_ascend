@@ -1,3 +1,4 @@
+# 档案 trace: offline c4_kvt_nz_u32 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Reversible u32 bindings only; full numerical/actor/task gates retained."""
 import argparse
 import hashlib

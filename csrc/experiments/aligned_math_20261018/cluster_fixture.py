@@ -1,3 +1,4 @@
+# 档案 trace: offline aligned_math_20261018 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """One bounded H32 fixture: C16 mature16 members plus an independent C1 tail."""
 from pathlib import Path
 import argparse

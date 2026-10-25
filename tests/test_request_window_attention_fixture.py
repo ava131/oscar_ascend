@@ -120,8 +120,8 @@ def test_generator_preserves_actual_math_and_guards_map_and_negative_tag():
 
 @pytest.mark.parametrize("source", ["cpu_probe.cpp", "c16_cpu_probe.cpp"])
 def test_cpu_probe_host_cpp_syntax_and_declared_kernel_arity(tmp_path, source):
-    compiler = shutil.which("clang++")
-    if compiler is None: pytest.skip("host C++ compiler unavailable; no CANN claim")
+    from host_cpp import working_cpp
+    compiler = working_cpp(tmp_path)
     # This stub permits only C++ parsing/type checking of our host harness.
     # No kernel is compiled or executed, and it provides no SDK validation.
     (tmp_path/"tikicpulib.h").write_text('''#include <cstddef>

@@ -14,6 +14,8 @@ from tools.analyze_64k_evidence import parse_evidence
 @pytest.fixture(scope="module")
 def evidence():
     source = Path(__file__).resolve().parents[1] / "reports/target_64k_120_20261009.txt"
+    if not source.is_file():
+        pytest.skip(f"requires original 2026-10-09 device evidence: {source}")
     return parse_evidence(source.read_bytes(), source.as_posix())
 
 

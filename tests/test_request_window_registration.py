@@ -78,9 +78,10 @@ def test_source_packaging_identity_and_local_headers_are_complete():
     from csrc.experiments.request_windows_store import generate as store_generate
     store_generate.generate(check=True)
     actual=package.package(check=True)
-    # The earlier six-reader report remains historical evidence. Compare the
-    # current source inventory with the new independent integration receipt.
-    recorded=json.loads((ROOT/"reports/request_window_member_pipeline_packaging_20261011.json").read_text())
+    # The original 2026-10-11 receipt was a host artifact that was never
+    # committed. This dated receipt records the current source inventory;
+    # packaging identity is still proven live by package(check=True) above.
+    recorded=json.loads((ROOT/"reports/request_window_member_pipeline_packaging_20261025.json").read_text())
     assert actual==recorded
     assert len(actual["mapping"])==8
     assert actual["reader_kernel_count"]==7 and actual["store_kernel_count"]==2

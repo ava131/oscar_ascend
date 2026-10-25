@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_finite_20261015 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Bounded phase driver; no retries, budget increases or target access.
 
 CPU small pairs use the original complete checker. Long shape uses actual

@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_bundle evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Compose independently verified decode mechanisms for a full-kernel trial.
 
 History retains KV256 FP32 pipeline (including its padded last tile); precise

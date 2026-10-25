@@ -1,3 +1,4 @@
+# 档案 trace: offline prefill_window_range evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Extend the proven window-DMA algorithm and range mask to current C4/C16.
 
 The mixed/prefill kernels are separate current production sources; a q4/q1

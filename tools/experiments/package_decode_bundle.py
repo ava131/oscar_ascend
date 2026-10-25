@@ -1,3 +1,4 @@
+# 档案 trace: offline experiment tooling; never imported by production serving; see docs/optimization_ledger.md.
 """Package verified local candidates without changing their math/control body.
 
 Only project-owned include paths and public symbol names change. Old production

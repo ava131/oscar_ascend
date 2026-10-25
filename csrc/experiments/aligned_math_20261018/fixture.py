@@ -1,3 +1,4 @@
+# 档案 trace: offline aligned_math_20261018 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Independent bounded CPU fixture for aligned writer/prepare/read/merge."""
 from pathlib import Path
 from types import SimpleNamespace

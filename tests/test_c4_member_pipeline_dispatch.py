@@ -88,6 +88,9 @@ def test_missing_new_capability_fails_before_any_device_work(monkeypatch, reques
     config["experimental_request_windows"] = request_windows
     config["experimental_bf16_attention"] = False  # Qualified legacy reader contract.
     config["experimental_aligned_math"] = False
+    config["experimental_official_math"] = False
+    config["experimental_c16_tuned"] = False
+    config["oscar_dequant_policy"] = "native_phase"
     if request_windows:
         config["experimental_mdl_decode"] = False  # Isolate the qualified request-window C4 reader.
         config["experimental_hybrid_l1_decode"] = False

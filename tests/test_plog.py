@@ -146,7 +146,8 @@ def test_failed_owned_server_fixture_is_attributed_after_cleanup(tmp_path, monke
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     model = tmp_path / "model"
     model.mkdir()
-    (model / "config.json").write_text(json.dumps({"num_hidden_layers": 4, "head_dim": 64, "full_attention_interval": 4}))
+    (model / "config.json").write_text(json.dumps({"architectures": ["Qwen3_5ForCausalLM"],
+        "num_hidden_layers": 4, "head_dim": 64, "full_attention_interval": 4}))
     config = json.loads((Path(__file__).resolve().parents[1] / "configs/target.json").read_text())
     with socket.socket() as bound:
         bound.bind(("127.0.0.1", 0))

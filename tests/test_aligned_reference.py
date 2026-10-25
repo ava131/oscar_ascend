@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace

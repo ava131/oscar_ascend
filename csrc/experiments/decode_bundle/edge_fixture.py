@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_bundle evidence experiment; not a production route; see docs/optimization_ledger.md.
 """q4 owner tasks with one/two/three live queries and an internal slot gap.
 
 Frozen valid-row oracle remains the original dense causal result; only the

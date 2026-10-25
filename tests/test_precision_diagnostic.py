@@ -1,3 +1,4 @@
+# 档案 trace: read-only precision diagnostic regression (2026-10-21); see docs/optimization_ledger.md.
 """Read-only diagnostic must use the selected sample/PT identity, never an NPU."""
 import hashlib
 import json

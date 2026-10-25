@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """Per-head constants must preserve global-head/TP identity and mean binding."""
 import copy
 import hashlib

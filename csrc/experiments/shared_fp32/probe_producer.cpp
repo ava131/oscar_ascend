@@ -1,3 +1,4 @@
+// 档案 trace: offline shared_fp32 evidence experiment; not a production route; see docs/optimization_ledger.md.
 // Official CPU-debug for one bounded striped->FP32 shared-history producer.
 // Independent scalar canonical INT2 decode checks every valid FP32 K/V word.
 // This is not full-history serving restoration, consumer parity, or NPU speed.

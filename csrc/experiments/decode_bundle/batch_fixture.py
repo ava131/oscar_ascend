@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_bundle evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Synthetic concurrent 20/23/27/30K operator fixtures, not user data.
 
 Keep actual production N128/S3/Hq6/Hkv1/D256 and 20 Cube cores, all tasks

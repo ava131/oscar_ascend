@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# 档案 trace: root AGENTS.md 2026-10-25 CANNBot governance: snapshot/restore the installer-overwritten AGENTS.md.
 # Install the CANNBot helper and the project-selected workflows for Codex and OpenCode.
 # Generated .codex, .opencode, .agents, .cannbot, and cann-recipes-infer content is
 # intentionally local (gitignored); this script recreates it.

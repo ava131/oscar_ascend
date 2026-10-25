@@ -1,3 +1,4 @@
+# 档案 trace: offline experiment tooling; never imported by production serving; see docs/optimization_ledger.md.
 """Generate the isolated, same-math source0 decode pipeline from this repo.
 
 Only the current production SIMD kernel is read. No production source is

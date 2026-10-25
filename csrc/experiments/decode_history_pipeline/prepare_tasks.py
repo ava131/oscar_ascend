@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_history_pipeline evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Export real prepared tasks without claiming CPU attention completion.
 
 The original long-shape CPU timeout is preserved. These tasks feed complete

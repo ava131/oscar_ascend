@@ -1,3 +1,4 @@
+# 档案 trace: regression coverage; see the evidence index in docs/optimization_ledger.md.
 """Actual production selector, ABI/capability and bounded-arena contracts."""
 from pathlib import Path
 import pytest

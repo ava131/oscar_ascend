@@ -1,3 +1,4 @@
+# 档案 trace: offline hadamard_batch8 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Complete old/current/batch8 writers; no local or partial timing promotion."""
 import argparse,json
 from pathlib import Path

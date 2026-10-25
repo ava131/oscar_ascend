@@ -1,3 +1,4 @@
+# 档案 trace: offline decode_finite_20261015 evidence experiment; not a production route; see docs/optimization_ledger.md.
 """Strict relocation of the complete qualified MDL CPU checker.
 
 All actual prepare, full partial/LSE/status bytes, original merge, PR oracle,
