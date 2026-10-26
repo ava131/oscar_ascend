@@ -124,7 +124,7 @@ def diff_evidence(mine, theirs):
             result['environment_differences'][key] = {'mine': left[key], 'theirs': right[key]}
             result['identical'] = False
     mine_samples, their_samples = sample_hashes(mine), sample_hashes(theirs)
-    for key in sorted(set(mine_samples) & set(their_samples)):
+    for key in sorted(set(mine_samples) & set(their_samples), key=lambda k: (k[1], k[0], k[2])):
         if mine_samples[key] != their_samples[key]:
             result['sample_divergences'].append(key)
             if result['first_sample_divergence'] is None:
@@ -141,6 +141,8 @@ def diff_evidence(mine, theirs):
             result['kmean_divergences'].append(key)
             if result['first_kmean_divergence'] is None:
                 result['first_kmean_divergence'] = key
+    if result['kmean_divergences']:
+        result['identical'] = False
     for key in ('Rk', 'Rv'):
         left_eigen, right_eigen = eigenvalue_hashes(mine, key), eigenvalue_hashes(theirs, key)
         layers = sorted(layer for layer in set(left_eigen) & set(right_eigen)
@@ -197,14 +199,14 @@ def diff_lines(mine, theirs, result):
     rows = result.get('stats_rows') or []
     if rows:
         lines.append(f"stats_max_rel={rows[0][0]:.3g} ({rows[0][1]} {rows[0][2]}) "
-                     "interpretation: <1e-4 ulp-level noise, >=1e-2 data differs")
+                     "(summary statistics only; not an elementwise or ULP error bound)")
         for rel, rank, name, x, y in rows[:6]:
             lines.append(f"stats {rank} {name} mine={x:.10g} theirs={y:.10g} rel={rel:.3g}")
     elif mine.get('numeric_stats') is None or theirs.get('numeric_stats') is None:
         lines.append('stats=unavailable (rerun both collectors with --stats)')
     weights = result.get('weight_differences') or {}
     if weights.get('compared'):
-        lines.append(f"weight_shards compared={weights['compared']} differing={len(weights['differing'])}")
+        lines.append(f"weight_shards compared={weights['compared']} differing={len(weights['differing'])} (selected shards only)")
         for name in weights['differing'][:4]:
             lines.append(f'weight_shard_differs {name}')
         for name in (weights.get('only_mine') or [])[:2]:
@@ -220,13 +222,14 @@ def diff_lines(mine, theirs, result):
     divergent = result['sample_divergences']
     if divergent:
         per_component = {}
-        for _, layer, component in divergent:
-            per_component.setdefault(component, set()).add(layer)
-        for component, layers in sorted(per_component.items()):
-            layers = sorted(layers)
-            scope = ('all layers' if len(layers) == max(
-                (len({l for _, l, _ in divergent}), 1)) else f"layers={layers[:12]}")
-            lines.append(f"samples {component}: {len(divergent)} entries differ ({scope})")
+        for rank, layer, component in divergent:
+            per_component.setdefault(component, []).append((rank, layer))
+        common = set(sample_hashes(mine)) & set(sample_hashes(theirs))
+        for component, entries in sorted(per_component.items()):
+            layers = {layer for _, layer in entries}
+            compared = {layer for _, layer, key in common if key == component}
+            scope = ('all compared layers' if layers == compared else f"layers={sorted(layers)[:12]}")
+            lines.append(f"samples {component}: {len(entries)} entries differ ({scope})")
     if result.get('sample_coverage_differences'):
         lines.append('sample_coverage_differences=' +
                      json.dumps(result['sample_coverage_differences'][:8]))

@@ -262,6 +262,20 @@ def test_diff_reports_environment_and_descriptor_differences():
     assert result['sample_divergences'] == []
 
 
+def test_diff_counts_each_component_and_orders_first_by_layer():
+    mine = evidence_report(BASE_SAMPLES, {(3, 0): 'old'})
+    changed_samples = {**BASE_SAMPLES, (0, 6, 'k'): 'changed-late',
+                       (1, 3, 'v'): 'changed-early'}
+    theirs = evidence_report(changed_samples, {(3, 0): 'old'})
+    result = diff_evidence(mine, theirs)
+    assert result['first_sample_divergence'] == (1, 3, 'v')
+    text = '\n'.join(diff_lines(mine, theirs, result))
+    assert 'samples k: 1 entries differ (layers=[6])' in text
+    assert 'samples v: 1 entries differ (layers=[3])' in text
+    means_only = evidence_report(BASE_SAMPLES, {(3, 0): 'new'})
+    assert diff_evidence(mine, means_only)['identical'] is False
+
+
 STATS = {'first_layer': 3, 'ranks': {
     'r0': {'k': {'mean': 1.0, 'std': 0.5, 'min': -1.0, 'max': 1.0},
            'v': {'mean': 2.0, 'std': 1.0},

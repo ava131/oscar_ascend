@@ -65,9 +65,9 @@ def _first_layer_stats(data):
 
     Absolute per-machine statistics (mean/std/min/max, first-token exact values,
     head/tail 1000-token means, q_gram diagonal) are comparable across machines
-    without transferring raw tensors. BF16 sample values print exactly; means
-    over tens of thousands of rows resolve far below BF16 ULP, so ULP-level
-    sampling noise and different weights/data separate cleanly.
+    without transferring raw tensors. These are descriptive summaries, not
+    elementwise error bounds: matching moments can hide large pointwise
+    differences, and relative errors of near-zero means can be misleading.
     """
     import torch
     k, v = data['k'].float(), data['v'].float()
