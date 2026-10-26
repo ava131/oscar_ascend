@@ -351,3 +351,11 @@ compare 工具输出 `stats_max_rel` 与 `weight_shard_differs`。统计摘要�
 张量接近，因此删除了先前无依据的 1e-4/1e-2 分类阈值。只比较前两片权重
 不能证明全模型权重一致；分片摘要描述当前文件，不证明历史加载内容。
 仍只读、不重跑模型、不改产物。
+
+后续内容身份检查：`--stats --shards all --native-code` 会完整哈希当前模型
+index 引用的权重分片，并定位已安装 vllm/vllm_ascend/torch_npu 包目录，
+比较其中 Python 和共享库文件内容（含 editable install，跳过 bytecode）。
+不导入这些原生包，不连接 NPU；缺失的索引分片必须报错，不静默漏检。
+全分片哈希会顺序读取整个 checkpoint，需等待磁盘 IO，终端仍只输出聚合摘要。
+包版本号相同不等于代码内容相同；本检查也不能证明历史采样时已加载的字节，
+且不覆盖系统 CANN/driver 动态库。它提供下一步定位证据而非根因/质量验收。

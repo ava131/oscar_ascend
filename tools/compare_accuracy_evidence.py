@@ -153,7 +153,10 @@ def diff_evidence(mine, theirs):
             result['identical'] = False
     result['stats_rows'] = stats_rows(mine, theirs)
     result['weight_differences'] = weight_differences(mine, theirs)
-    if any(row[0] > 0 for row in result['stats_rows']) or result['weight_differences']['differing']:
+    result['native_code_differences'] = native_code_differences(mine, theirs)
+    if (any(row[0] > 0 for row in result['stats_rows'])
+            or any(result['weight_differences'][k] for k in ('differing', 'only_mine', 'only_theirs'))
+            or result['native_code_differences']):
         result['identical'] = False
     return result
 
@@ -194,6 +197,21 @@ def weight_differences(mine, theirs):
             'only_theirs': sorted(set(right) - set(left))}
 
 
+def native_code_differences(mine, theirs):
+    left, right = mine.get('native_code', {}), theirs.get('native_code', {})
+    result = {}
+    for name in sorted(set(left) | set(right)):
+        a, b = left.get(name, {}), right.get(name, {})
+        if a.get('status') != 'hashed' or b.get('status') != 'hashed':
+            result[name] = {'status': 'not_comparable'}
+            continue
+        x, y = a['files'], b['files']
+        changed = sorted(k for k in set(x) | set(y) if x.get(k) != y.get(k))
+        if changed:
+            result[name] = {'status': 'different', 'count': len(changed), 'files': changed}
+    return result
+
+
 def diff_lines(mine, theirs, result):
     lines = ['EVIDENCE_DIFF (samples/kmean digests compare stored PT and capture data)']
     rows = result.get('stats_rows') or []
@@ -206,13 +224,25 @@ def diff_lines(mine, theirs, result):
         lines.append('stats=unavailable (rerun both collectors with --stats)')
     weights = result.get('weight_differences') or {}
     if weights.get('compared'):
-        lines.append(f"weight_shards compared={weights['compared']} differing={len(weights['differing'])} (selected shards only)")
+        lines.append(f"weight_shards compared={weights['compared']} differing={len(weights['differing'])} "
+                     f"scope_mine={mine.get('weight_hash_scope', 'selected_shards')} "
+                     f"scope_theirs={theirs.get('weight_hash_scope', 'selected_shards')}")
         for name in weights['differing'][:4]:
             lines.append(f'weight_shard_differs {name}')
         for name in (weights.get('only_mine') or [])[:2]:
             lines.append(f'weight_shard_only_mine {name}')
+        for name in (weights.get('only_theirs') or [])[:2]:
+            lines.append(f'weight_shard_only_theirs {name}')
     elif mine.get('weight_shards') is None and theirs.get('weight_shards') is None:
         lines.append('weights=not_compared (no shard hashes)')
+    for name in sorted(set(mine.get('native_code', {})) | set(theirs.get('native_code', {}))):
+        change = result.get('native_code_differences', {}).get(name)
+        if change is None:
+            lines.append(f'native_code {name}: contents_match (Python/shared libraries only)')
+        else:
+            lines.append(f"native_code {name}: {change['status']} changed_files={change.get('count')}")
+            for path in change.get('files', [])[:3]:
+                lines.append(f'  native_file_differs {name}/{path}')
     if result['identical']:
         return lines + ['identical=yes (no divergence in compared fields)']
     lines.append('identical=no')

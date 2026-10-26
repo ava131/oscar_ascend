@@ -12,7 +12,7 @@ import torch
 
 from test_center_calibration import fit, artifact, ranks
 from oscar_ascend.rotation_calibration import publish_checkpoint_pair
-from tools.collect_accuracy_evidence import inspect_samples, sha, weight_shard_hashes
+from tools.collect_accuracy_evidence import inspect_samples, sha, weight_shard_hashes, tree_identity
 from tools.compare_accuracy_evidence import (digest_lines, diff_evidence, diff_lines,
                                               stats_rows, weight_differences)
 
@@ -152,10 +152,18 @@ def test_weight_shard_hashes_follow_index_order(tmp_path):
     assert len(weight_shard_hashes(model, 0)) == 0
     empty = tmp_path / 'empty'
     empty.mkdir()
-    assert weight_shard_hashes(empty, 2) == {}
+    with pytest.raises(ValueError, match='no model weight shards'):
+        weight_shard_hashes(empty, 2)
+    with pytest.raises(ValueError, match='no model weight shards'):
+        weight_shard_hashes(empty, 'all')
+    assert weight_shard_hashes(model, 'all') == hashes
+    (model / 'shard1.safetensors').unlink()
+    with pytest.raises(FileNotFoundError):
+        weight_shard_hashes(model, 'all')
 
 
-def test_standalone_stats_and_weight_shards_cli(tmp_path):
+@pytest.mark.parametrize('shards', ['2', 'all'])
+def test_standalone_stats_and_weight_shards_cli(tmp_path, shards):
     a = sample_artifact(tmp_path)
     k, v = fit()
     publish_checkpoint_pair(k, v, tmp_path, artifact=a)
@@ -169,7 +177,7 @@ def test_standalone_stats_and_weight_shards_cli(tmp_path):
     (tmp_path / 'configs' / 'target.json').write_text(json.dumps({'model': str(model)}))
     result = subprocess.run(
         [sys.executable, str(SCRIPT), '--repo', str(tmp_path), '--artifact',
-         'calibrated.pt', '--stats', '--shards', '2', '--output', str(tmp_path / 'out')],
+         'calibrated.pt', '--stats', '--shards', shards, '--output', str(tmp_path / 'out')],
         cwd=tmp_path, env={**os.environ, 'TORCH_DEVICE_BACKEND_AUTOLOAD': '0', 'PYTHONPATH': ''},
         capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -179,6 +187,7 @@ def test_standalone_stats_and_weight_shards_cli(tmp_path):
     report = json.loads((tmp_path / 'out/evidence.json').read_text())
     assert report['retained_samples_rehashed'] is True
     assert set(report['weight_shards']) == {'shard0.safetensors', 'shard1.safetensors'}
+    assert report['weight_hash_scope'] == ('all_indexed_shards' if shards == 'all' else 'selected_shards')
     assert report['numeric_stats']['first_layer'] == 3
     assert set(report['numeric_stats']['ranks']) == {'r0', 'r1'}
 
@@ -307,3 +316,24 @@ def test_stats_rows_rank_relative_divergence_and_weight_differences():
     joined = '\n'.join(diff_lines(evidence_report(BASE_SAMPLES),
                                   evidence_report(BASE_SAMPLES), missing))
     assert 'stats=unavailable' in joined and 'weights=not_compared' in joined
+
+
+def test_native_tree_content_identity_ignores_paths_and_bytecode(tmp_path):
+    for name in ('mine', 'theirs'):
+        root = tmp_path / name
+        root.mkdir()
+        (root / 'model.py').write_text('WEIGHT = 1\n')
+        (root / 'ops.so').write_bytes(b'native-binary')
+        (root / '__pycache__').mkdir()
+        (root / '__pycache__' / 'model.pyc').write_bytes(name.encode())
+    left = tree_identity(tmp_path / 'mine')
+    right = tree_identity(tmp_path / 'theirs')
+    assert left['sha256'] == right['sha256'] and left['file_count'] == 2
+    (tmp_path / 'theirs' / 'ops.so').write_bytes(b'different-native-binary')
+    changed = tree_identity(tmp_path / 'theirs')
+    mine = {**evidence_report(BASE_SAMPLES), 'native_code': {'vllm': left}}
+    theirs = {**evidence_report(BASE_SAMPLES), 'native_code': {'vllm': changed}}
+    result = diff_evidence(mine, theirs)
+    assert result['identical'] is False
+    assert result['native_code_differences']['vllm']['files'] == ['ops.so']
+    assert 'native_file_differs vllm/ops.so' in '\n'.join(diff_lines(mine, theirs, result))

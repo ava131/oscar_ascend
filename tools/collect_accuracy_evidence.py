@@ -8,6 +8,7 @@ at 48 lines / 16 KiB; full evidence and diagnostics are written under --output.
 import argparse
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,34 @@ def sha(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             h.update(chunk)
     return h.hexdigest()
+
+
+def tree_identity(root):
+    """Installed Python/native extension contents; no package execution."""
+    files = {}
+    for path in sorted(root.rglob('*')):
+        relative = path.relative_to(root)
+        if any(part in {'.git', '__pycache__', '.pytest_cache'} for part in relative.parts):
+            continue
+        if path.is_file() and (path.suffix == '.py' or '.so' in path.name):
+            files[str(relative)] = sha(path)
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    return {'path': str(root), 'files': files, 'file_count': len(files), 'sha256': digest,
+            'status': 'hashed' if files else 'empty'}
+
+
+def native_code_identity():
+    result = {}
+    # Top-level find_spec locates editable installs without importing vLLM or
+    # initializing torch_npu. System CANN/driver libraries are outside scope.
+    for name in ('vllm', 'vllm_ascend', 'torch_npu'):
+        spec = importlib.util.find_spec(name)
+        locations = list(spec.submodule_search_locations or []) if spec else []
+        if len(locations) != 1:
+            result[name] = {'status': 'unavailable', 'locations': locations}
+        else:
+            result[name] = tree_identity(Path(locations[0]))
+    return result
 
 
 def git(root, *args):
@@ -221,6 +250,8 @@ def collect(args):
               'import_provenance': a.get('import_provenance'),
               'capture_manifest': a.get('capture_manifest'),
               'pair_checks': {}, 'files': {path.name: sha(path)}}
+    if args.native_code:
+        report['native_code'] = native_code_identity()
     for key, filename in PAIR.items():
         pair_path = path.parent / filename
         if not pair_path.is_file():
@@ -290,6 +321,9 @@ def collect(args):
             # The model fingerprint matches on path/size/mtime/inode, never on
             # weight content; shard bytes are the missing identity check.
             report['weight_shards'] = weight_shard_hashes(model, args.shards)
+            report['weight_hash_scope'] = 'all_indexed_shards' if args.shards == 'all' else 'selected_shards'
+    elif args.stats and args.shards == 'all':
+        raise FileNotFoundError(f'all-shard hashing requires model configuration: {config_path}')
     report['checks_passed'] = (all(x['matches'] for x in report['pair_checks'].values())
                                and report['publication_manifest_matches']
                                and not report['pending_publication'])
@@ -299,7 +333,7 @@ def collect(args):
 
 
 def weight_shard_hashes(model, count):
-    """Content hashes of the first N weight shards listed by the index."""
+    """Content hashes of N (or all) indexed shards; missing files are errors."""
     names = []
     index = model / 'model.safetensors.index.json'
     if index.is_file():
@@ -307,9 +341,15 @@ def weight_shard_hashes(model, count):
         names = sorted(set(weight_map.values()))
     elif model.is_dir():
         names = sorted(p.name for p in model.glob('*.safetensors'))
-    count = max(0, int(count))
-    return {name: sha(model / name) for name in names[:count]
-            if (model / name).is_file()}
+    if any(Path(name).is_absolute() or '..' in Path(name).parts for name in names):
+        raise ValueError('weight index must name relative model files')
+    all_shards = count == 'all'
+    count = len(names) if all_shards else int(count)
+    if count < 0:
+        raise ValueError('shards must be nonnegative or all')
+    if not names and (count or all_shards):
+        raise ValueError('no model weight shards found')
+    return {name: sha(model / name) for name in names[:count]}
 
 
 def main(argv=None):
@@ -322,8 +362,10 @@ def main(argv=None):
     parser.add_argument('--stats', action='store_true',
                         help='add first-FULL-layer numeric summaries and weight-shard content hashes '
                              '(implies the --samples retained-file authentication)')
-    parser.add_argument('--shards', type=int, default=2,
-                        help='number of leading weight shards to hash with --stats (default 2)')
+    parser.add_argument('--shards', default='2',
+                        help='leading weight shards to hash with --stats, or all (default 2)')
+    parser.add_argument('--native-code', action='store_true',
+                        help='hash installed vllm/vllm_ascend/torch_npu Python and shared libraries')
     parser.add_argument('--output', type=Path, default=Path('logs/accuracy-evidence'))
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -397,8 +439,13 @@ def main(argv=None):
                 lines.append(f"stats L{n['first_layer']} {rank} v mean={s['v']['mean']:.10g} std={s['v']['std']:.10g} "
                              f"k000={s['first']['k000']:.10g} v000={s['first']['v000']:.10g} qdiag={s['qgram']['diag_mean']:.10g}")
         if report.get('weight_shards'):
-            for name, digest in sorted(report['weight_shards'].items()):
+            shards = report['weight_shards']
+            combined = hashlib.sha256(json.dumps(shards, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            lines.append(f"weight_shards count={len(shards)} scope={report['weight_hash_scope']} combined_sha256={combined}")
+            for name, digest in sorted(shards.items())[:2]:
                 lines.append(f"weight_shard {name} sha256={digest}")
+        for name, identity in report.get('native_code', {}).items():
+            lines.append(f"native_code {name} status={identity['status']} files={identity.get('file_count')} sha256={identity.get('sha256')}")
         rc = 0 if report['checks_passed'] else 1
     lines += [f'full_evidence={evidence.resolve()}', f'diagnostics={diagnostic.resolve()}']
     summary = '\n'.join(line[:2000] for line in lines[:48])
