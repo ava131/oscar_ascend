@@ -320,5 +320,10 @@ max_abs=2.2737367544323206e-13，Rv/k_mean 不变，所有 BF16 常量仍一致�
 diagnostic.log；终端限制 48 行/16 KiB，详细逐层/逐头摘要只落盘。
 检查当前磁盘产物的有限性、K/V pair 一致性与 publication manifest 哈希，
 记录 FP32/BF16 分量摘要、采样 provenance 与环境；不连接 NPU、不重校准、
-不启动服务或 benchmark，不读取大型 retained samples（只记录是否存在）。
+不启动服务或 benchmark，默认不读取大型 retained samples（只记录是否存在）。
+追加 `--samples` 时逐 rank 读取并核对原 capture manifest 的文件哈希、rank/
+prompt/model 身份及层覆盖；输出与路径无关的 q_gram/K/V 张量摘要，并在 CPU
+单线程重算 FP64 K 均值，与 PT 中各全局 KV head 的 FP32/BF16 k_mean 比较。
+不重跑 eigensolver、不改 PT；此模式会读取原采样文件，需要相应 CPU RAM/IO。
+摘要同时显示 tracked dirty 文件名（最多12项），避免用 commit ID 代替工作树证据。
 PASS 仅表示产物检查通过，不证明历史进程加载的字节或模型质量通过。

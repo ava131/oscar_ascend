@@ -60,6 +60,90 @@ def matrix_digest(layers, key=None, bf16=False):
     return h.hexdigest()
 
 
+def inspect_samples(artifact):
+    """Read one retained rank at a time; replay only the CPU FP64 K mean.
+
+    Digests cover tensor values/shape/dtype, never host paths or PT zip metadata.
+    This does not rerun the model or eigensolver, and cannot repair a cache.
+    """
+    import torch
+    capture = artifact.get('capture_manifest') or {}
+    paths = capture.get('rank_paths', [])
+    expected = capture.get('rank_sha256', {})
+    result = {'ranks': [], 'errors': [], 'mean_fp32_different': 0,
+              'mean_bf16_different': 0, 'mean_max_abs': 0.0}
+    if not paths:
+        raise ValueError('--samples requires retained capture paths')
+    by_layer = {int(name.split('.')[2]): entry for name, entry in artifact['layers'].items()}
+    observed = set()
+    prior_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        for path in paths:
+            p = Path(path)
+            if not p.is_file():
+                result['errors'].append(f'missing retained file: {p}')
+                continue
+            actual = sha(p)
+            if expected.get(path) != actual:
+                result['errors'].append(f'retained file hash differs: {p}')
+                continue  # Do not treat unauthenticated contents as capture evidence.
+            payload = torch.load(p, map_location='cpu', weights_only=True)
+            rank = payload['rank']
+            if rank in observed or rank not in range(capture['tp_size']):
+                raise ValueError('duplicate/out-of-range retained rank')
+            observed.add(rank)
+            for key in ('model_fingerprint', 'prompt_sha256', 'tp_size',
+                        'global_q_heads', 'global_kv_heads'):
+                if payload.get(key) != capture.get(key):
+                    raise ValueError(f'retained rank {rank} identity differs: {key}')
+            rank_layers = {int(k): v for k, v in payload['layers'].items()}
+            if set(rank_layers) != set(by_layer):
+                raise ValueError(f'retained rank {rank} layer coverage differs')
+            entries = {}
+            for layer, data in sorted(rank_layers.items()):
+                if data['count'] != data['token_budget'] or data['count'] != capture['token_count']:
+                    raise ValueError('retained row count differs from captured budget')
+                entry = {key: tensor_record(data[key]) for key in ('q_gram', 'k', 'v')}
+                if not all(x['finite'] for x in entry.values()):
+                    raise ValueError('nonfinite retained samples')
+                # Recipe3 stores the FP32 cast of the FP64 arithmetic K mean.
+                # Replaying this cheap step distinguishes different capture data
+                # from a difference introduced only by eigensolver fitting.
+                if 'k_mean' in by_layer[layer]:
+                    hk = data['local_kv_heads']
+                    replay = data['k'].double().mean(0).float()
+                    stored = by_layer[layer]['k_mean'][rank * hk:(rank + 1) * hk]
+                    if replay.shape != stored.shape:
+                        raise ValueError('retained K mean head geometry differs')
+                    fp32 = int((replay != stored).sum())
+                    bf16 = int((replay.bfloat16() != stored.bfloat16()).sum())
+                    maximum = float((replay - stored).abs().max())
+                    entry['mean_replay'] = {'fp32_different': fp32, 'bf16_different': bf16,
+                                             'max_abs': maximum}
+                    result['mean_fp32_different'] += fp32
+                    result['mean_bf16_different'] += bf16
+                    result['mean_max_abs'] = max(result['mean_max_abs'], maximum)
+                entries[str(layer)] = entry
+            result['ranks'].append({'rank': rank, 'layers': entries, 'file_sha256': actual})
+            del payload, rank_layers
+            data = None
+    finally:
+        torch.set_num_threads(prior_threads)
+    if observed != set(range(capture['tp_size'])):
+        result['errors'].append('incomplete authenticated rank coverage')
+    result['tensor_sha256'] = {}
+    for key in ('q_gram', 'k', 'v'):
+        h = hashlib.sha256()
+        for row in sorted(result['ranks'], key=lambda r: r['rank']):
+            for layer, entry in sorted(row['layers'].items(), key=lambda x: int(x[0])):
+                h.update(json.dumps([row['rank'], int(layer), key, entry[key]],
+                                    sort_keys=True, separators=(',', ':')).encode())
+        result['tensor_sha256'][key] = h.hexdigest() if not result['errors'] else None
+    result['authenticated'] = not result['errors']
+    return result
+
+
 def collect(args):
     import torch
     root = args.repo.resolve()
@@ -140,6 +224,9 @@ def collect(args):
                                   for p in capture.get('rank_paths', [])]
     # Record existence only: retained samples can be huge. No hidden refit/read.
     report['retained_samples_rehashed'] = False
+    if args.samples:
+        report['sample_checks'] = inspect_samples(a)
+        report['retained_samples_rehashed'] = True
     config_path = (args.run_dir / 'effective-target.json' if args.run_dir
                    else root / 'configs/target.json')
     report['config_source'] = str(config_path)
@@ -170,6 +257,8 @@ def collect(args):
     report['checks_passed'] = (all(x['matches'] for x in report['pair_checks'].values())
                                and report['publication_manifest_matches']
                                and not report['pending_publication'])
+    if args.samples:
+        report['checks_passed'] &= report['sample_checks']['authenticated']
     return report
 
 
@@ -178,6 +267,8 @@ def main(argv=None):
     parser.add_argument('--repo', type=Path, default=Path.cwd())
     parser.add_argument('--artifact', type=Path, default=Path(DEFAULT_PT))
     parser.add_argument('--run-dir', type=Path, help='exact historical run directory; no latest-run guessing')
+    parser.add_argument('--samples', action='store_true',
+                        help='read/authenticate retained rank files sequentially and replay CPU key means')
     parser.add_argument('--output', type=Path, default=Path('logs/accuracy-evidence'))
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -206,14 +297,19 @@ def main(argv=None):
         lines = ['ACCURACY_EVIDENCE FAIL', error[:1500]]
         rc = 1
     else:
+        assert report is not None
         evidence.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
         m = report.get('calibration') or {}
         c = report.get('capture_manifest') or {}
         lines = [f"ACCURACY_EVIDENCE {'PASS' if report['checks_passed'] else 'FAIL'} (artifact checks only)",
                  'scope=current on-disk PT; not a model-quality test',
                  f"host={report['environment']['host']} commit={report['git_head']['text'][:80]}",
-                 f"tracked_dirty={bool(report['tracked_changes']['text'])}",
-                 f"matrix_sha256={report['matrix_sha256']}"]
+                  f"tracked_dirty={bool(report['tracked_changes']['text'])}",
+                  f"matrix_sha256={report['matrix_sha256']}"]
+        dirty = report['tracked_changes']['text'].splitlines()
+        if dirty:
+            lines.append('tracked_changes=' + json.dumps(dirty[:12]) +
+                         (f' (+{len(dirty)-12} more in JSON)' if len(dirty) > 12 else ''))
         for key, digests in report['components'].items():
             lines.append(f"{key} fp32={digests['fp32']}")
             lines.append(f"{key} bf16={digests['bf16']}")
@@ -221,7 +317,7 @@ def main(argv=None):
                   f"tokens={m.get('tokens')} tp={m.get('tp_size')} prompt_sha256={m.get('prompt_sha256')}",
                   f"capture_tokens={c.get('token_count')} capture_prompt_sha256={c.get('prompt_sha256')}",
                   f"refit={bool(report.get('refit_provenance'))} imported={bool(report.get('import_provenance'))}",
-                  f"retained_files_present={sum(x['exists'] for x in report['retained_samples'])}/{len(report['retained_samples'])} (not rehashed)",
+                  f"retained_files_present={sum(x['exists'] for x in report['retained_samples'])}/{len(report['retained_samples'])} rehashed={report['retained_samples_rehashed']}",
                   'packages=' + json.dumps(report['environment']['packages'], sort_keys=True),
                   f"threads_now={report['environment']['torch_threads']} (historical fit threads unknown)",
                   f"config_is_historical_run={report['config_is_run_evidence']}"]
@@ -229,6 +325,14 @@ def main(argv=None):
             lines.append('config=' + json.dumps({k: report['config'].get(k) for k in
                          ('sink_tokens', 'recent_tokens', 'dtype', 'rotation_variant',
                           'experimental_official_math', 'enable_prefix_caching', 'max_num_batched_tokens')}))
+        if 'sample_checks' in report:
+            s = report['sample_checks']
+            lines.append(f"samples_authenticated={s['authenticated']}")
+            for key, digest in s['tensor_sha256'].items():
+                lines.append(f'sample_{key}={digest}')
+            lines.append(f"mean_replay fp32_different={s['mean_fp32_different']} bf16_different={s['mean_bf16_different']} max_abs={s['mean_max_abs']}")
+            if s['errors']:
+                lines.append('sample_errors=' + json.dumps(s['errors'][:4]))
         rc = 0 if report['checks_passed'] else 1
     lines += [f'full_evidence={evidence.resolve()}', f'diagnostics={diagnostic.resolve()}']
     summary = '\n'.join(line[:2000] for line in lines[:48])
