@@ -1,5 +1,6 @@
 # 档案 trace: bounded accuracy-evidence regression (2026-10-24); see docs/optimization_ledger.md.
 """Standalone collector works against old checkouts without project imports."""
+import copy
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,9 @@ import torch
 
 from test_center_calibration import fit, artifact, ranks
 from oscar_ascend.rotation_calibration import publish_checkpoint_pair
-from tools.collect_accuracy_evidence import inspect_samples, sha
-from tools.compare_accuracy_evidence import digest_lines, diff_evidence, diff_lines
+from tools.collect_accuracy_evidence import inspect_samples, sha, weight_shard_hashes
+from tools.compare_accuracy_evidence import (digest_lines, diff_evidence, diff_lines,
+                                              stats_rows, weight_differences)
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'tools/collect_accuracy_evidence.py'
 
@@ -120,6 +122,67 @@ def test_standalone_samples_summary_is_bounded(tmp_path):
     assert set(report['sample_checks']['tensor_sha256']) == {'q_gram', 'k', 'v'}
 
 
+def test_inspect_samples_stats_quantify_first_layer(tmp_path):
+    a = sample_artifact(tmp_path)
+    result = inspect_samples(a, stats=True)
+    assert result['authenticated']
+    stats = result['numeric_stats']
+    assert stats['first_layer'] == 3 and set(stats['ranks']) == {'r0', 'r1'}
+    entry = stats['ranks']['r0']
+    assert set(entry) == {'k', 'v', 'k_head1000_mean', 'k_tail1000_mean', 'first', 'qgram'}
+    payload = torch.load(a['capture_manifest']['rank_paths'][0], weights_only=True)
+    data = payload['layers'][3]
+    assert entry['k']['mean'] == pytest.approx(float(data['k'].float().mean()), rel=1e-9)
+    assert entry['k_head1000_mean'] == pytest.approx(entry['k_tail1000_mean'], rel=1e-9)
+    assert entry['first']['k000'] == float(data['k'][0, 0, 0])
+    assert inspect_samples(a).get('numeric_stats') is None
+
+
+def test_weight_shard_hashes_follow_index_order(tmp_path):
+    model = tmp_path / 'model'
+    model.mkdir()
+    (model / 'model.safetensors.index.json').write_text(json.dumps(
+        {'weight_map': {'w.b': 'shard1.safetensors', 'w.a': 'shard0.safetensors'}}))
+    (model / 'shard0.safetensors').write_bytes(b'zero')
+    (model / 'shard1.safetensors').write_bytes(b'one')
+    (model / 'unused.safetensors').write_bytes(b'extra')
+    hashes = weight_shard_hashes(model, 2)
+    assert list(hashes) == ['shard0.safetensors', 'shard1.safetensors']
+    assert hashes['shard0.safetensors'] == sha(model / 'shard0.safetensors')
+    assert len(weight_shard_hashes(model, 0)) == 0
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    assert weight_shard_hashes(empty, 2) == {}
+
+
+def test_standalone_stats_and_weight_shards_cli(tmp_path):
+    a = sample_artifact(tmp_path)
+    k, v = fit()
+    publish_checkpoint_pair(k, v, tmp_path, artifact=a)
+    model = tmp_path / 'model'
+    model.mkdir()
+    (model / 'model.safetensors.index.json').write_text(json.dumps(
+        {'weight_map': {'w.a': 'shard0.safetensors', 'w.b': 'shard1.safetensors'}}))
+    (model / 'shard0.safetensors').write_bytes(b'0' * 1024)
+    (model / 'shard1.safetensors').write_bytes(b'1' * 1024)
+    (tmp_path / 'configs').mkdir()
+    (tmp_path / 'configs' / 'target.json').write_text(json.dumps({'model': str(model)}))
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), '--repo', str(tmp_path), '--artifact',
+         'calibrated.pt', '--stats', '--shards', '2', '--output', str(tmp_path / 'out')],
+        cwd=tmp_path, env={**os.environ, 'TORCH_DEVICE_BACKEND_AUTOLOAD': '0', 'PYTHONPATH': ''},
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(result.stdout.splitlines()) <= 48 and len(result.stdout.encode()) <= 16384
+    assert 'stats L3 r0 k mean=' in result.stdout and 'qdiag=' in result.stdout
+    assert 'weight_shard shard0.safetensors sha256=' in result.stdout
+    report = json.loads((tmp_path / 'out/evidence.json').read_text())
+    assert report['retained_samples_rehashed'] is True
+    assert set(report['weight_shards']) == {'shard0.safetensors', 'shard1.safetensors'}
+    assert report['numeric_stats']['first_layer'] == 3
+    assert set(report['numeric_stats']['ranks']) == {'r0', 'r1'}
+
+
 def evidence_report(rank_hashes, kmean_hashes=None, eigen=None, descriptors=None, host='h'):
     """Minimal report shaped like collect_accuracy_evidence output."""
     layers = {}
@@ -197,3 +260,36 @@ def test_diff_reports_environment_and_descriptor_differences():
     assert 'tokenizer.json' in joined and 'bbbbbbbb' in joined and 'cccccccc' in joined
     assert 'env packages differs on' in joined and '"torch": "3"' in joined
     assert result['sample_divergences'] == []
+
+
+STATS = {'first_layer': 3, 'ranks': {
+    'r0': {'k': {'mean': 1.0, 'std': 0.5, 'min': -1.0, 'max': 1.0},
+           'v': {'mean': 2.0, 'std': 1.0},
+           'first': {'k000': 0.1, 'k001': 0.2, 'v000': 0.3, 'v001': 0.4},
+           'qgram': {'diag_mean': 5.0, 'abs_mean': 2.0},
+           'k_head1000_mean': 1.0, 'k_tail1000_mean': 1.1}}}
+
+
+def test_stats_rows_rank_relative_divergence_and_weight_differences():
+    mine = {**evidence_report(BASE_SAMPLES), 'numeric_stats': copy.deepcopy(STATS),
+            'weight_shards': {'shard0.safetensors': 'x', 'shard1.safetensors': 'y'}}
+    theirs = {**evidence_report(BASE_SAMPLES), 'numeric_stats': copy.deepcopy(STATS),
+              'weight_shards': {'shard0.safetensors': 'x', 'shard1.safetensors': 'z'}}
+    theirs['numeric_stats']['ranks']['r0']['v']['mean'] = 4.0
+    rows = stats_rows(mine, theirs)
+    assert rows[0][2] == 'v.mean' and rows[0][0] == pytest.approx(0.5)
+    assert stats_rows(mine, copy.deepcopy(mine))[0][0] == 0.0
+    weights = weight_differences(mine, theirs)
+    assert weights == {'compared': 2, 'differing': ['shard1.safetensors'],
+                       'only_mine': [], 'only_theirs': []}
+    result = diff_evidence(mine, theirs)
+    lines = diff_lines(mine, theirs, result)
+    joined = '\n'.join(lines)
+    assert 'stats_max_rel=0.5 (r0 v.mean)' in joined
+    assert 'stats r0 v.mean mine=2 theirs=4 rel=0.5' in joined
+    assert 'weight_shards compared=2 differing=1' in joined
+    assert 'weight_shard_differs shard1.safetensors' in joined
+    missing = diff_evidence(evidence_report(BASE_SAMPLES), evidence_report(BASE_SAMPLES))
+    joined = '\n'.join(diff_lines(evidence_report(BASE_SAMPLES),
+                                  evidence_report(BASE_SAMPLES), missing))
+    assert 'stats=unavailable' in joined and 'weights=not_compared' in joined

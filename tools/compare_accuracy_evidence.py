@@ -149,11 +149,68 @@ def diff_evidence(mine, theirs):
             result['eigenvalue_divergent_layers'][key] = {'count': len(layers),
                                                            'layers': layers}
             result['identical'] = False
+    result['stats_rows'] = stats_rows(mine, theirs)
+    result['weight_differences'] = weight_differences(mine, theirs)
+    if any(row[0] > 0 for row in result['stats_rows']) or result['weight_differences']['differing']:
+        result['identical'] = False
     return result
+
+
+def stats_rows(mine, theirs):
+    """Relative differences of first-FULL-layer numeric statistics, worst first."""
+    left = (mine.get('numeric_stats') or {}).get('ranks') or {}
+    right = (theirs.get('numeric_stats') or {}).get('ranks') or {}
+    rows = []
+    for rank in sorted(set(left) & set(right)):
+        a, b = left[rank], right[rank]
+        pairs = []
+        for section, keys in (('k', ('mean', 'std', 'min', 'max')), ('v', ('mean', 'std')),
+                              ('first', ('k000', 'k001', 'v000', 'v001')),
+                              ('qgram', ('diag_mean', 'abs_mean'))):
+            for key in keys:
+                x = (a.get(section) or {}).get(key)
+                y = (b.get(section) or {}).get(key)
+                if x is not None and y is not None:
+                    pairs.append((f'{section}.{key}', x, y))
+        for key in ('k_head1000_mean', 'k_tail1000_mean'):
+            if a.get(key) is not None and b.get(key) is not None:
+                pairs.append((key, a[key], b[key]))
+        for name, x, y in pairs:
+            rel = abs(x - y) / max(abs(x), abs(y), 1e-30)
+            rows.append((rel, rank, name, x, y))
+    rows.sort(reverse=True)
+    return rows[:16]
+
+
+def weight_differences(mine, theirs):
+    left = mine.get('weight_shards') or {}
+    right = theirs.get('weight_shards') or {}
+    common = sorted(set(left) & set(right))
+    return {'compared': len(common),
+            'differing': [name for name in common if left[name] != right[name]],
+            'only_mine': sorted(set(left) - set(right)),
+            'only_theirs': sorted(set(right) - set(left))}
 
 
 def diff_lines(mine, theirs, result):
     lines = ['EVIDENCE_DIFF (samples/kmean digests compare stored PT and capture data)']
+    rows = result.get('stats_rows') or []
+    if rows:
+        lines.append(f"stats_max_rel={rows[0][0]:.3g} ({rows[0][1]} {rows[0][2]}) "
+                     "interpretation: <1e-4 ulp-level noise, >=1e-2 data differs")
+        for rel, rank, name, x, y in rows[:6]:
+            lines.append(f"stats {rank} {name} mine={x:.10g} theirs={y:.10g} rel={rel:.3g}")
+    elif mine.get('numeric_stats') is None or theirs.get('numeric_stats') is None:
+        lines.append('stats=unavailable (rerun both collectors with --stats)')
+    weights = result.get('weight_differences') or {}
+    if weights.get('compared'):
+        lines.append(f"weight_shards compared={weights['compared']} differing={len(weights['differing'])}")
+        for name in weights['differing'][:4]:
+            lines.append(f'weight_shard_differs {name}')
+        for name in (weights.get('only_mine') or [])[:2]:
+            lines.append(f'weight_shard_only_mine {name}')
+    elif mine.get('weight_shards') is None and theirs.get('weight_shards') is None:
+        lines.append('weights=not_compared (no shard hashes)')
     if result['identical']:
         return lines + ['identical=yes (no divergence in compared fields)']
     lines.append('identical=no')

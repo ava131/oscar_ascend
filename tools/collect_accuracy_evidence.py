@@ -60,7 +60,32 @@ def matrix_digest(layers, key=None, bf16=False):
     return h.hexdigest()
 
 
-def inspect_samples(artifact):
+def _first_layer_stats(data):
+    """Quantify magnitude for the first FULL layer; hashes alone say only 'differs'.
+
+    Absolute per-machine statistics (mean/std/min/max, first-token exact values,
+    head/tail 1000-token means, q_gram diagonal) are comparable across machines
+    without transferring raw tensors. BF16 sample values print exactly; means
+    over tens of thousands of rows resolve far below BF16 ULP, so ULP-level
+    sampling noise and different weights/data separate cleanly.
+    """
+    import torch
+    k, v = data['k'].float(), data['v'].float()
+    n = k.shape[0]
+    stats = {'k': {'mean': float(k.mean()), 'std': float(k.std()),
+                   'min': float(k.min()), 'max': float(k.max())},
+             'v': {'mean': float(v.mean()), 'std': float(v.std())},
+             'k_head1000_mean': float(k[:min(1000, n)].mean()),
+             'k_tail1000_mean': float(k[max(0, n - 1000):].mean()),
+             'first': {'k000': float(data['k'][0, 0, 0]), 'k001': float(data['k'][0, 0, 1]),
+                       'v000': float(data['v'][0, 0, 0]), 'v001': float(data['v'][0, 0, 1])}}
+    gram = data['q_gram'].float()
+    stats['qgram'] = {'diag_mean': float(gram.diagonal(dim1=-2, dim2=-1).mean()),
+                      'abs_mean': float(gram.abs().mean())}
+    return stats
+
+
+def inspect_samples(artifact, stats=False):
     """Read one retained rank at a time; replay only the CPU FP64 K mean.
 
     Digests cover tensor values/shape/dtype, never host paths or PT zip metadata.
@@ -75,6 +100,9 @@ def inspect_samples(artifact):
     if not paths:
         raise ValueError('--samples requires retained capture paths')
     by_layer = {int(name.split('.')[2]): entry for name, entry in artifact['layers'].items()}
+    first_layer = min(by_layer)
+    if stats:
+        result['numeric_stats'] = {'first_layer': first_layer, 'ranks': {}}
     observed = set()
     prior_threads = torch.get_num_threads()
     torch.set_num_threads(1)
@@ -124,6 +152,8 @@ def inspect_samples(artifact):
                     result['mean_fp32_different'] += fp32
                     result['mean_bf16_different'] += bf16
                     result['mean_max_abs'] = max(result['mean_max_abs'], maximum)
+                if stats and layer == first_layer:
+                    result['numeric_stats']['ranks'][f'r{rank}'] = _first_layer_stats(data)
                 entries[str(layer)] = entry
             result['ranks'].append({'rank': rank, 'layers': entries, 'file_sha256': actual})
             del payload, rank_layers
@@ -224,9 +254,11 @@ def collect(args):
                                   for p in capture.get('rank_paths', [])]
     # Record existence only: retained samples can be huge. No hidden refit/read.
     report['retained_samples_rehashed'] = False
-    if args.samples:
-        report['sample_checks'] = inspect_samples(a)
+    if args.samples or args.stats:
+        report['sample_checks'] = inspect_samples(a, stats=args.stats)
         report['retained_samples_rehashed'] = True
+        if args.stats:
+            report['numeric_stats'] = report['sample_checks']['numeric_stats']
     config_path = (args.run_dir / 'effective-target.json' if args.run_dir
                    else root / 'configs/target.json')
     report['config_source'] = str(config_path)
@@ -254,12 +286,30 @@ def collect(args):
                                       ('config.json', 'tokenizer_config.json', 'tokenizer.json',
                                        'generation_config.json', 'model.safetensors.index.json')
                                       if (model / name).is_file()}
+        if args.stats:
+            # The model fingerprint matches on path/size/mtime/inode, never on
+            # weight content; shard bytes are the missing identity check.
+            report['weight_shards'] = weight_shard_hashes(model, args.shards)
     report['checks_passed'] = (all(x['matches'] for x in report['pair_checks'].values())
                                and report['publication_manifest_matches']
                                and not report['pending_publication'])
-    if args.samples:
+    if args.samples or args.stats:
         report['checks_passed'] &= report['sample_checks']['authenticated']
     return report
+
+
+def weight_shard_hashes(model, count):
+    """Content hashes of the first N weight shards listed by the index."""
+    names = []
+    index = model / 'model.safetensors.index.json'
+    if index.is_file():
+        weight_map = json.loads(index.read_text()).get('weight_map') or {}
+        names = sorted(set(weight_map.values()))
+    elif model.is_dir():
+        names = sorted(p.name for p in model.glob('*.safetensors'))
+    count = max(0, int(count))
+    return {name: sha(model / name) for name in names[:count]
+            if (model / name).is_file()}
 
 
 def main(argv=None):
@@ -269,6 +319,11 @@ def main(argv=None):
     parser.add_argument('--run-dir', type=Path, help='exact historical run directory; no latest-run guessing')
     parser.add_argument('--samples', action='store_true',
                         help='read/authenticate retained rank files sequentially and replay CPU key means')
+    parser.add_argument('--stats', action='store_true',
+                        help='add first-FULL-layer numeric summaries and weight-shard content hashes '
+                             '(implies the --samples retained-file authentication)')
+    parser.add_argument('--shards', type=int, default=2,
+                        help='number of leading weight shards to hash with --stats (default 2)')
     parser.add_argument('--output', type=Path, default=Path('logs/accuracy-evidence'))
     args = parser.parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -333,6 +388,17 @@ def main(argv=None):
             lines.append(f"mean_replay fp32_different={s['mean_fp32_different']} bf16_different={s['mean_bf16_different']} max_abs={s['mean_max_abs']}")
             if s['errors']:
                 lines.append('sample_errors=' + json.dumps(s['errors'][:4]))
+        if 'numeric_stats' in report:
+            n = report['numeric_stats']
+            for rank in sorted(n['ranks']):
+                s = n['ranks'][rank]
+                lines.append(f"stats L{n['first_layer']} {rank} k mean={s['k']['mean']:.10g} std={s['k']['std']:.10g} "
+                             f"min={s['k']['min']:.10g} max={s['k']['max']:.10g} head1k={s['k_head1000_mean']:.10g} tail1k={s['k_tail1000_mean']:.10g}")
+                lines.append(f"stats L{n['first_layer']} {rank} v mean={s['v']['mean']:.10g} std={s['v']['std']:.10g} "
+                             f"k000={s['first']['k000']:.10g} v000={s['first']['v000']:.10g} qdiag={s['qgram']['diag_mean']:.10g}")
+        if report.get('weight_shards'):
+            for name, digest in sorted(report['weight_shards'].items()):
+                lines.append(f"weight_shard {name} sha256={digest}")
         rc = 0 if report['checks_passed'] else 1
     lines += [f'full_evidence={evidence.resolve()}', f'diagnostics={diagnostic.resolve()}']
     summary = '\n'.join(line[:2000] for line in lines[:48])

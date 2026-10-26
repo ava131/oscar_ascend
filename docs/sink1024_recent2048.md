@@ -337,3 +337,13 @@ prompt/model 身份及层覆盖；输出与路径无关的 q_gram/K/V 张量摘�
 `mine.json theirs.json` 输出首个分歧（rank/layer/component、k_mean head、
 环境与模型描述差异）；`--npu-env` 补采 CANN/driver 版本（pip 包一致不证明
 CANN 一致）。终端均限 48 行/16 KiB，不重跑模型、不改产物。
+
+2026-10-24 Option A diff 结果：首个采样分歧在 rank0/L3（第一个 FULL 层）
+的 k，192 项采样哈希全部不同；CANN 9.1.0/innerversion、npu-smi 25.5.1、
+910B4、包版本与模型描述哈希均一致，无环境差异报告。分歧在拟合之前、
+模型前向内已存在，但哈希不区分 ULP 级噪声与真实数据差异。追加 `--stats`：
+首个 FULL 层逐 rank 的 k/v mean/std/min/max、前后各 1000 token 均值、
+首 token 精确值与 q_gram 对角均值（跨机可比且远低于 BF16 ULP 分辨率），
+以及模型指纹未覆盖的权重分片内容哈希（`--shards`，默认前 2 片）。
+compare 工具输出 `stats_max_rel`（<1e-4 为 ULP 级噪声，≥1e-2 为数据不同）
+与 `weight_shard_differs`。仍只读、不重跑模型、不改产物。
