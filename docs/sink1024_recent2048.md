@@ -326,4 +326,14 @@ prompt/model 身份及层覆盖；输出与路径无关的 q_gram/K/V 张量摘�
 单线程重算 FP64 K 均值，与 PT 中各全局 KV head 的 FP32/BF16 k_mean 比较。
 不重跑 eigensolver、不改 PT；此模式会读取原采样文件，需要相应 CPU RAM/IO。
 摘要同时显示 tracked dirty 文件名（最多12项），避免用 commit ID 代替工作树证据。
-PASS 仅表示产物检查通过，不证明历史进程加载的字节或模型质量通过。
+ PASS 仅表示产物检查通过，不证明历史进程加载的字节或模型质量通过。
+
+两台真机 `--samples` 证据（2026-10-24）：prompt 渲染 hash、token 数、recipe、
+包版本一致；双方均为全新采样（非 refit/import）；认证后的 q_gram/K/V 采样
+张量摘要不同，且各自 PT 的 k_mean 与本机 K 采样重放完全一致（含 BF16）。
+即分歧在拟合之前、native 模型前向/采样阶段已经存在。evidence.json 过大
+不宜整份传输，用 `tools/compare_accuracy_evidence.py`（同样独立无项目依赖）：
+`--digest EVIDENCE` 输出约 35 行紧凑指纹；两份 JSON 同机时直接
+`mine.json theirs.json` 输出首个分歧（rank/layer/component、k_mean head、
+环境与模型描述差异）；`--npu-env` 补采 CANN/driver 版本（pip 包一致不证明
+CANN 一致）。终端均限 48 行/16 KiB，不重跑模型、不改产物。

@@ -12,6 +12,7 @@ import torch
 from test_center_calibration import fit, artifact, ranks
 from oscar_ascend.rotation_calibration import publish_checkpoint_pair
 from tools.collect_accuracy_evidence import inspect_samples, sha
+from tools.compare_accuracy_evidence import digest_lines, diff_evidence, diff_lines
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'tools/collect_accuracy_evidence.py'
 
@@ -117,3 +118,82 @@ def test_standalone_samples_summary_is_bounded(tmp_path):
     report = json.loads((tmp_path / 'out/evidence.json').read_text())
     assert report['retained_samples_rehashed'] is True
     assert set(report['sample_checks']['tensor_sha256']) == {'q_gram', 'k', 'v'}
+
+
+def evidence_report(rank_hashes, kmean_hashes=None, eigen=None, descriptors=None, host='h'):
+    """Minimal report shaped like collect_accuracy_evidence output."""
+    layers = {}
+    for (layer, head), digest in (kmean_hashes or {}).items():
+        name = f'model.layers.{layer}.self_attn.attn'
+        layers.setdefault(name, {'k_mean': {'heads': []}})
+        while len(layers[name]['k_mean']['heads']) <= head:
+            layers[name]['k_mean']['heads'].append({})
+        layers[name]['k_mean']['heads'][head] = {'sha256': digest}
+    ranks = []
+    for (rank, layer, component), digest in rank_hashes.items():
+        while len(ranks) <= rank:
+            ranks.append({'rank': len(ranks), 'layers': {}})
+        ranks[rank]['layers'].setdefault(str(layer), {})[component] = {'sha256': digest}
+    pair_eigen = {'Rk': {'eigenvalues': {}}, 'Rv': {'eigenvalues': {}}}
+    if eigen:
+        for (layer, key), digest in eigen.items():
+            pair_eigen[key]['eigenvalues'][f'model.layers.{layer}.self_attn.attn'] = {'sha256': digest}
+    return {'environment': {'host': host, 'machine': 'x86', 'python': '3.10 (test)',
+                            'packages': {'torch': '2'}, 'torch_build': 'build-test',
+                            'variables': {'OMP_NUM_THREADS': '1'}},
+            'model_descriptors': descriptors or {},
+            'git_head': {'text': 'deadbeef'}, 'layers': layers,
+            'sample_checks': {'ranks': ranks}, 'pair_checks': pair_eigen}
+
+
+BASE_SAMPLES = {(rank, layer, key): f'{key}-{rank}-{layer}'
+                for rank in range(2) for layer in (3, 6) for key in ('q_gram', 'k', 'v')}
+
+
+def test_digest_lines_are_bounded_and_stable():
+    report = evidence_report(BASE_SAMPLES,
+                             {(3, 0): 'mean0', (3, 1): 'mean1'},
+                             {(3, 'Rk'): 'eigk', (3, 'Rv'): 'eigv'},
+                             {'config.json': 'a' * 64})
+    lines = digest_lines(report)
+    assert len(lines) <= 48 and all(len(line) <= 2000 for line in lines)
+    assert lines == digest_lines(json.loads(json.dumps(report)))
+    joined = '\n'.join(lines)
+    assert 'r0 q_gram L3=q_gram' in joined and 'kmean L3 h0=mean0' in joined
+    assert 'eig_Rk L3=eigk' in joined and 'torch_build_sha=' in joined
+
+
+def test_diff_finds_first_sample_and_kmean_divergence():
+    mine = evidence_report(BASE_SAMPLES, {(3, 0): 'm0', (3, 1): 'm1'},
+                           {(3, 'Rk'): 'e0', (3, 'Rv'): 'e1'}, {'config.json': 'a' * 64})
+    theirs = evidence_report(BASE_SAMPLES, {(3, 0): 'm0', (3, 1): 'CHANGED'},
+                             {(3, 'Rk'): 'e0', (3, 'Rv'): 'other'}, {'config.json': 'a' * 64})
+    result = diff_evidence(mine, theirs)
+    assert result['first_sample_divergence'] is None
+    assert result['first_kmean_divergence'] == (3, 1)
+    assert result['eigenvalue_divergent_layers']['Rv']['count'] == 1
+    lines = diff_lines(mine, theirs, result)
+    assert any('first_kmean_divergence layer=3 head=1' in line for line in lines)
+    changed = evidence_report({**BASE_SAMPLES, (0, 3, 'k'): 'different'},
+                              {(3, 0): 'm0', (3, 1): 'm1'},
+                              {(3, 'Rk'): 'e0', (3, 'Rv'): 'e1'})
+    result = diff_evidence(mine, changed)
+    assert result['first_sample_divergence'] == (0, 3, 'k')
+    lines = diff_lines(mine, changed, result)
+    assert any('first_sample_divergence rank=0 layer=3 component=k' in line for line in lines)
+    assert any('samples k:' in line for line in lines)
+    assert diff_evidence(mine, json.loads(json.dumps(mine)))['identical'] is True
+
+
+def test_diff_reports_environment_and_descriptor_differences():
+    mine = evidence_report(BASE_SAMPLES, descriptors={'config.json': 'a' * 64, 'tokenizer.json': 'b' * 64})
+    theirs = evidence_report(BASE_SAMPLES, host='other', descriptors={'config.json': 'a' * 64, 'tokenizer.json': 'c' * 64})
+    theirs['environment']['packages'] = {'torch': '3'}
+    result = diff_evidence(mine, theirs)
+    assert set(result['environment_differences']) == {'packages', 'model_descriptors'}
+    lines = diff_lines(mine, theirs, result)
+    joined = '\n'.join(lines)
+    assert 'env model_descriptors differs on' in joined
+    assert 'tokenizer.json' in joined and 'bbbbbbbb' in joined and 'cccccccc' in joined
+    assert 'env packages differs on' in joined and '"torch": "3"' in joined
+    assert result['sample_divergences'] == []
