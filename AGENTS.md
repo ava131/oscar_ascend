@@ -1,5 +1,12 @@
 # 当前工程约束
 
+## Local Python discovery (2026-10-27)
+
+- Verified local development environment: `/home/luxinliang/miniconda3/envs/llm_deploy/bin/python` (torch and pytest import successfully). This is an observation, not an environment-name requirement.
+- Before Python tests, use `python3 tools/discover_python.py` to select an interpreter by actual required imports. It supports active Conda/uv/venv environments, project environments, PATH, and registered Conda environments. `OSCAR_PYTHON` or `--python` explicitly selects any interpreter and must fail if unsuitable; do not silently switch an explicit selection.
+- For unresolved editor imports, run `python3 tools/discover_python.py --configure-pyright` and reload the language server if already running. The generated `pyrightconfig.json` is machine-local and ignored by Git. Do not suppress missing-import diagnostics or hard-code a user's site-packages into tracked configuration.
+- CPU tests: `PY=$(python3 tools/discover_python.py) && TORCH_DEVICE_BACKEND_AUTOLOAD=0 "$PY" -m pytest ...`. Device capture requires the native stack (`--require torch torch_npu vllm vllm_ascend transformers numpy`); CPU test capability does not establish device capability. Details: `docs/python_environment.md`.
+
 > 2026-10-25 cannbot工具路由：本工程AscendC直调算子仍以`oscar_ascend_agent_start.md`/`docs/design.md`/`docs/checklist.md`及冻结精度合同（`configs/acceptance*.json`）为准；`cannbot-dsl-*` skills仅适用于CANNBotDSL算子，不改变本工程direct-launch路线。`ops-direct-invoke-flash`为原型快速路径，任何进入服务路径的内核必须通过冻结数值门与D.4对照纪律；`ops-perf-optimize`/`ops-profiling`设备采集阶段由用户真机执行，agent不连接真机。工具备注：install-helper 1.2.4的doctor/status/info目录不含ops-perf-optimize（skills经软链接实际加载，功能不受影响，勿据doctor"0警告"或缺失行误判）；model-infer-optimize的AGENTS.md入口未接线，其子代理经`.opencode/agents/`可用。安装器会覆写根AGENTS.md（备份为AGENTS.md.cannbot-backup.*）；`scripts/setup_cannbot_tools.sh`已内置快照恢复与残留清理，绕过该脚本手工运行install-helper后仍须`git checkout -- AGENTS.md`恢复本文件。分工三层（治理合同/知识工具/原型脚手架）、逐插件适用判定与边界判例见docs/cannbot_tool_routing_20261025.md。
 > 2026-10-23 PC续修：PC开启的OSCAR align路径保留每活跃请求最后可读prompt联合GDN checkpoint引用，最多3页/请求，native free后释放；原生hash/lookup/状态推进不改，无额外状态copy。修复20请求decode周转后联合命中0的主机反例；保持PT/数值/argv/timer/CANN，不能宣称现场命中或模型质量验收。见docs/prefix_checkpoint_retention_20261023.md。
 

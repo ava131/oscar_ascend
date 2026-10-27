@@ -3,6 +3,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+pyrightconfig.json
 *.egg-info/
 build/
 dist/
