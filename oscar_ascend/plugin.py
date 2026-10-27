@@ -139,6 +139,9 @@ def _patch_runner(module: ModuleType) -> None:
         return wrapped
 
     def dummy_run(original):
+        if "OSCAR_STARTUP_CPU_THREADS" in os.environ:
+            from .integration.startup_threads import wrap_graph_startup
+            original = functools.wraps(original)(wrap_graph_startup(original))
         def wrapped(runner, *args, **kwargs):
             # Native model_runner_v1.py warmup may use ordinary builder.build
             # with ChunkedPrefill even though every dummy slot is -1. Keep an
@@ -154,6 +157,12 @@ def _patch_runner(module: ModuleType) -> None:
     _patch(cls, "_allocate_kv_cache_tensors", allocate)
     _patch(cls, "_reshape_kv_cache_tensors", reshape)
     _patch(cls, "_dummy_run", dummy_run)
+    if "OSCAR_STARTUP_CPU_THREADS" in os.environ:
+        from .integration.startup_threads import wrap_graph_startup
+        # _dummy_run already has our native-dummy wrapper; compose at its
+        # builder above rather than trying to patch the same descriptor twice.
+        for name in ("profile_run", "capture_model"):
+            _patch(cls, name, wrap_graph_startup)
 
     def classified_dispatch(original):
         signature = inspect.signature(original)
@@ -643,7 +652,20 @@ def _patch_cache_budget_alias(module):
             return
 
 
+def _patch_startup_worker(module):
+    if "OSCAR_STARTUP_CPU_THREADS" not in os.environ:
+        return
+    from .integration.startup_threads import wrap_startup
+    # Native NPUWorker startup RPCs complete before its request loop starts.
+    # Scope each call separately: no enlarged pool in parent/EngineCore, and
+    # no persistent BLAS/OMP environment changes (#84/#166).
+    for name in ("init_device", "load_model", "determine_available_memory",
+                 "initialize_from_config", "compile_or_warm_up_model"):
+        _patch(module.NPUWorker, name, wrap_startup)
+
+
 _callbacks = {
+    "vllm_ascend.worker.worker": _patch_startup_worker,
     "vllm.v1.core.kv_cache_utils": _patch_cache_budget,
     "vllm.v1.engine.core": _patch_cache_budget_alias,
     "vllm_ascend.compilation.compiler_interface": _patch_compiler_cache,

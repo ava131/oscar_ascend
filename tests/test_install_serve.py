@@ -58,9 +58,15 @@ def test_all_phases_and_exec_share_selected_config_without_mutating_original(
     devices = [4, 5, 6, 7] if rear_cards else [0, 1, 2, 3]
     port = 7878 if rear_cards else 8989
     monkeypatch.setenv("ASCEND_RT_VISIBLE_DEVICES", "8,9,10,11")
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr("tools.cpu_parallelism.available_cpus", lambda: 64)
     seen = []
     def run_phase(name, command, *, env, **kwargs):
         seen.append(name)
+        assert env["OSCAR_STARTUP_CPU_THREADS"] == "16"
+        assert "OMP_NUM_THREADS" not in env
+        if name == "build-ops":
+            assert command[-2:] == ["--jobs", "64"]
         selected = json.loads(open(env["OSCAR_TARGET_CONFIG"]).read())
         assert selected["experimental_history_reuse"] is enabled
         assert selected.get("experimental_fast_unpack", False) is (variant != "baseline")
@@ -81,6 +87,8 @@ def test_all_phases_and_exec_share_selected_config_without_mutating_original(
     def launch(executable, command, env):
         from tools.target_cli import serve_argv
         assert seen == list(install_serve.BUILD_PHASES)
+        assert env["OSCAR_STARTUP_CPU_THREADS"] == "16"
+        assert "OMP_NUM_THREADS" not in env
         assert command[-1] == env["OSCAR_TARGET_CONFIG"]
         selected = json.loads(open(command[-1]).read())
         assert selected["experimental_history_reuse"] is enabled

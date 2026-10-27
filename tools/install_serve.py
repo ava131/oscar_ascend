@@ -14,6 +14,7 @@ from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv, diagnose_guard_enabled
 from .serving_variants import variant_config, variant_features, runtime_feature_summary
 from .model_config import add_model_arguments, apply_model_options
+from .cpu_parallelism import launch_policy, positive_int
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +28,10 @@ def main(argv=None) -> int:
     parser.add_argument("--config", type=Path, default=ROOT / "configs/target.json")
     parser.add_argument("--plan", action="store_true", help="print commands without installing or touching an NPU")
     parser.add_argument("--log-dir", type=Path)
+    parser.add_argument("--build-jobs", type=positive_int,
+                        help="CANN compilation jobs (default: all available CPUs)")
+    parser.add_argument("--cpu-threads", type=positive_int,
+                        help="PyTorch threads per worker during initialization/warmup only; serving settings are restored")
     parser.add_argument("--variant", choices=("baseline", "candidate"), default="candidate",
                         help="default candidate enables current BF16 alignment; explicit baseline selects the historical FP32 route")
     parser.add_argument("--rear-cards", action="store_true",
@@ -62,6 +67,7 @@ def main(argv=None) -> int:
             target_env(config, base={})
             config.update(devices=[4, 5, 6, 7], port=7878,
                           device_policy="Explicit install_serve --rear-cards: physical NPU 4-7, port 7878")
+        cpu_policy = launch_policy(config, args.build_jobs, args.cpu_threads)
     except (OSError, ValueError) as exc:
         if not args.plan:
             (log_dir / "config.log").write_text(f"FAILED phase=config: {exc}\n")
@@ -84,11 +90,13 @@ def main(argv=None) -> int:
         # config and bind config-taking phases to the future effective file.
         if "--config" in command:
             command[command.index("--config") + 1] = str(effective_path)
+        if name == "build-ops":
+            command += ["--jobs", str(cpu_policy["build_jobs"])]
         stages.append((name, command))
     if [name for name, _ in stages] != list(BUILD_PHASES):
         raise RuntimeError(f"deploy plan no longer provides the expected build phases {BUILD_PHASES}; refusing to improvise")
     serve_command = [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)]
-    status.update(variant=variant, original_config=str(args.config.resolve()),
+    status.update(cpu_parallelism=cpu_policy, variant=variant, original_config=str(args.config.resolve()),
                   effective_config=str(effective_path),
                   placement="rear" if args.rear_cards else "configured",
                   target_devices=config["devices"], port=config["port"],
@@ -98,6 +106,7 @@ def main(argv=None) -> int:
         status.update(measurement="guard_diagnostic", performance_acceptance="invalid_diagnostic")
     if args.plan:
         print(json.dumps({"stages": stages, "serve": serve_command, "probes": "none",
+                          "cpu_parallelism": cpu_policy,
                           "vllm_argv": serve_argv(config),
                           "variant": variant, "optimizations": status["optimizations"],
                           "runtime_selection": runtime_feature_summary(config, variant),
@@ -117,6 +126,8 @@ def main(argv=None) -> int:
         atomic_json(effective_path, config)
     env["OSCAR_TARGET_CONFIG"] = str(effective_path)
     env["PYTHONUNBUFFERED"] = "1"
+    env["OSCAR_STARTUP_CPU_THREADS"] = str(cpu_policy["startup_threads_per_worker"])
+    print("[oscar] CPU_PARALLELISM " + json.dumps(cpu_policy, sort_keys=True), flush=True)
     print(f"[oscar] SERVE_MODE variant={variant} C4={'on' if enabled else 'off'} "
           f"Q1={'on' if enabled else 'off'} FAST_UNPACK={'on' if config.get('experimental_fast_unpack', False) else 'off'} "
           f"STRIPED={'on' if config.get('experimental_striped_cache', False) else 'off'} "
