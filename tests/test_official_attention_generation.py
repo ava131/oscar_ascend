@@ -141,7 +141,7 @@ def test_precise_bf16_retention_keeps_checks_tails_and_dma_ownership(family):
     assert "batch[(j+begin)*D]" in runs and "Cast(dst[j*D],batch[j*D]" in runs
     assert "if(tags.GetValue(row)!=inpage+row) {error=4;continue;}" in runs
     assert "if(!Finite(check.GetValue(0)))error=2;" in runs
-    cast_namespace = "oscar_c16_cast" if family == "decode" else "oscar_bf16"
+    cast_namespace = "oscar_bf16"
     assert f"if(kind==0){cast_namespace}::CastRne(rounded,src,kElements);" in publish
     assert "Fence<HardEvent::V_MTE3>();" in publish
     assert "Fence<HardEvent::MTE3_V>();" in publish

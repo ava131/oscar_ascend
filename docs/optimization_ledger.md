@@ -1,5 +1,9 @@
 # OSCAR 优化与失败证据索引
 
+> 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
+
+2026-10-28 用户实测回归：34bc2b75的64K达标，但32K及以下慢30%；该组合不满足双场景目标。修复撤下所有长度q4/q1的三处批量Cast绑定，decode完整原源恢复232b；C16和finite helper完整保持34bc，C4/current-only/调度/16K预算/APC/MTP/PT/timer不动。不新增长度阈值或版本路由。源码身份、路径覆盖、编译审查与交付证据见[通用回归修复](universal_regression_repair_20261028.md)。原34bc的本地通过及现场退化同时保留，不把前者当作后者的否定证据。
+
 2026-10-27 长上下文：用户报告 200请求/BS32/APC，32K 相对 native 总时间快30%、64K慢10%，预算固定16384。源码确认 warm prefill 的历史循环与 current CV 放大；当前 APC 冷请求主机模型中历史 QK/PV 单元增长5.35倍，不能冒充现场占比。candidate 实际 official C16 接入充分界 finite 证书、完全可见 current/window 路径；q4/q1 发布使用相同 RNE 的多 repeat 转换。原数学、错误语义、workspace、调度、PT、argv、timer与C4保持。源码/主机/CPU/CANN及保留的验证环境失败见[分析与优化](long_context_optimization_20261027.md)与[本轮回执](../reports/long_context_20261027/validation.json)。无真机连接或测速，不宣称64K已达30%或32K速度不退；后续以实际净收益决定是否保留和继续优化FP32状态搬运。
 
 2026-10-25 文档与工具治理（无工程行为变更）：8份零入链历史文档移入[docs/archive/](archive/README.md)（竞赛稿、旧120请求candidate、被替代decode解包审计、Vᵀ-NZ退出布局、dtype阶段图rev2、BF16 UB修复记录、旧集成评审、aisbench-stable分支策略），内容逐字未改，仅位置变更；全仓grep核实入链为零（同名reports目录与test文件不构成对doc的引用）。cannbot工具侧：ops-perf-optimize对opencode/codex重注册（幂等，26 skills软链接与快照一致），install-helper 1.2.4的doctor/status/info目录不含该插件为上游目录缺口（skills实际加载不受影响）；`.agents/.opencode/.codex/.cannbot/`与`AGENTS.md.cannbot-*`备份纳入.gitignore（本地工具，经`scripts/setup_cannbot_tools.sh`重建）；根AGENTS.md新增2026-10-25 cannbot工具路由注记；cannbot与本工程治理的三层分工（治理合同/知识工具/原型脚手架）、逐插件适用判定与边界判例固化于[分工文档](cannbot_tool_routing_20261025.md)；`scripts/setup_cannbot_tools.sh`加固——安装前快照根AGENTS.md、装后原样恢复（保留未提交编辑，先移除安装器可能留下的符号链接再写回，防止穿透写入污染插件源文件）、启动时拒绝符号链接态AGENTS.md并清理安装器残留（含中断路径），插件清单与doctor目录缺口备注不变。本轮未改任何算子/内核/服务配置或验收门。
