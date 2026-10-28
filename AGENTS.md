@@ -5,6 +5,15 @@
 > 2026-10-28 性能回归硬约束：用户实测34bc2b75的64K达标，但32K及以下慢30%；232b563b69e01495046a9b0025ac9150bc11b9d7为已达标短输入保护基底。必须同时保住32K及以下与64K，禁止新增任何按输入/context/历史长度分界的版本选择。此次按执行阶段拆撤decode批量Cast，所有长度q4/q1统一恢复232b完整原源；C16完整保留34bc源，C4/current-only/调度/PT/argv/timer不动。新组合需按源码身份门保持这两个来源，不能以64K单项通过覆盖短输入退化。见docs/universal_regression_repair_20261028.md及档案#172。
 
 
+## Local simulator verification knowledge (2026-10-28)
+
+- 用户要求将 npusim/CANN simulator 用于内核启动与数值正确性验证，作为后续算子工作的本地验证步骤。须实际执行编译后的目标内核，完成初始化、分配/H2D、launch、同步、D2H、独立参考对拍及清理；仅 CLI help、库加载或编译通过不算执行通过。
+- 按实际安装版本核实支持的 SoC：本次检查的 npusim CLI 仅支持 Ascend950/Ascend950DT；本工程 ascend910b4 使用同一 CANN 安装中的 dav_2201 CAModel runtime。不得把 A2 CAModel 运行写成 npusim CLI 已支持 910B4，也不得为通过模拟而更换目标架构。
+- 路径必须动态发现：Python 按下节 discovery 规则选择，worker 继承已选解释器；npusim/bisheng 从 PATH 解析；CANN 从 ASCEND_TOOLKIT_HOME/ASCEND_HOME_PATH/ASCEND_CANN_PACKAGE_PATH 或实际编译器位置定位。允许显式指定解释器、simulator library、kernel library 和输出目录；显式选择无效即失败，禁止硬编码用户名、Conda 环境名、SDK 版本或绝对安装路径。
+- simulator 的 LD_PRELOAD、LD_LIBRARY_PATH、CAMODEL_CONFIG_PATH 仅作用于隔离子进程；使用独立输出目录、有界超时与所属进程组清理，保存真实退出码、日志、二进制哈希、输入/输出、误差和状态。验证输入不被修改及输出边界 guards，并按冻结合同覆盖正常、empty/padding、非法值等适用边界，不事后放宽容差。
+- 已实证：现有 ascend910b4 编译库中的 oscar_merge_lse_kernel 在本地 dav_2201 CAModel 完成 4 rows × 3 splits × D64、2 AIV blocks；equal-weight、masked NaN partial、all-empty、NaN LSE 四类检查通过，输出最大绝对误差0，status=[0,0,0,2]，前后guards与输入保持检查通过，退出码0。此为现有二进制环境 smoke，不是当前源码全量重新编译认证；临时证据不应作为永久验收资产。
+- 延续档案 G30–G34/#91/#145–148：模拟启动/数值、CPU-debug、CANN编译、真NPU、图回放、模型质量及性能分列。此步骤不授权测速或真机连接；merge smoke 不替代 BF16/Cube–Vector attention 的专项验证，串行模拟不能证明真实异步同步无误。
+
 ## Local Python discovery (2026-10-27)
 
 - Verified local development environment: `/home/luxinliang/miniconda3/envs/llm_deploy/bin/python` (torch and pytest import successfully). This is an observation, not an environment-name requirement.
