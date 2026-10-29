@@ -2,6 +2,8 @@
 
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
 
+> 上游后续质量任务更新：用户已确认上游614c739的32K/64K性能通过。后续native_exact精度政策已撤下（档案#174），current-only恢复v4路径；见[历史实验与撤下](native_exact_current_precision_20261028.md)。该性能结论不自动适用于窗口分支，下文保留614c交付时的事实。
+
 2026-10-28。限定 `codex/oscar-bf16-attention`。
 
 用户实测：`34bc2b75` 的64K已经达标，但32K及以下慢30%。短输入保护基底是 `232b563b69e01495046a9b0025ac9150bc11b9d7`。这说明上一轮组合失败；源码发射次数减少和数值逐位一致不能代替组合性能。用户原话节选保存在[现场反馈](../reports/universal_regression_repair_20261028/user_feedback.txt)。

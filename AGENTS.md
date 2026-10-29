@@ -1,6 +1,12 @@
 # 当前工程约束
 
+> 2026-10-29 window分支续合并：合入上游fdb8eba的none/align GDN prefill修复及退役policy清理；保留bc245ff全部窗口/内核/预算/启动优化。plugin仅接受上游日志及注释差分，逆变换核旧SHA；CANN树保持窗口基底，不套用上游614c整树身份。769项主机测试及16个subtests通过、8个既有skip；未新增设备/性能验收。见 `docs/window_preserving_merge_20261029.md`。
+
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 `docs/window_preserving_merge_20261028.md`；不继承上游设备或性能验收结论。
+
+> 2026-10-28 PC精度续修：已复现align模式仍可形成真正warm spec-width prefill（如5000→2304/1536/1156/4）。原GDN fold把accepted1改4，读未提交SSM第3列/conv偏移3；此前#163仅修none的范围不足。外部插件统一保留none/align MTP的真实prefill mask/count，并阻止该步骤误入decode图；正常decode/dummy/capture不变，不按输入总长度分界。全部OSCAR CANN源、PT/clip、16K、PC hash/lookup/页引用/MTP/timer保持，207项主机回归通过；见docs/gdn_prefill_state_20261028.md。该步骤使用原生prefill已有gather/chunk/store，不声称该步零开销或四项LongBench已达标；旧native_exact与APC cohort实验继续退役/不启用。
+
+> 2026-10-28 精度续修：用户确认614c739的32K/64K性能均达标；127条、PC开启、平均20K的质量集要求两侧各10轮、top3均值，accuracy/easy/hard/short四项与基线差距均小于1个百分点。用户最新单轮仍为38.58/44.19/35.71/38.58、API耗时1173.43秒，明确要求弃用无效改动。fef8f5ba的native_exact默认政策已撤下，current-only与相关probe恢复614c原实现，所有variant清除旧生成配置的oscar_current_only_policy；原数值反例和失败记录保留。撤下不等于质量达标。禁止输入长度/数据集特判；保护已达标性能、recipe3/PT/clip/16K预算/PC/MTP/timer，不以RPS差异归因或调参。见docs/native_exact_current_precision_20261028.md及档案#174。
 
 > 2026-10-28 性能回归硬约束：用户实测34bc2b75的64K达标，但32K及以下慢30%；232b563b69e01495046a9b0025ac9150bc11b9d7为已达标短输入保护基底。必须同时保住32K及以下与64K，禁止新增任何按输入/context/历史长度分界的版本选择。此次按执行阶段拆撤decode批量Cast，所有长度q4/q1统一恢复232b完整原源；C16完整保留34bc源，C4/current-only/调度/PT/argv/timer不动。新组合需按源码身份门保持这两个来源，不能以64K单项通过覆盖短输入退化。见docs/universal_regression_repair_20261028.md及档案#172。
 
@@ -55,7 +61,7 @@
 - 本轮禁止以任何方式连接或使用真机；本地源码、CPU-debug、CANN编译与CAModel独立完成，最后交付一键命令由用户验证。不要索要已完成AISBench重跑，也不能把本地算子倍率写成整轮达标。
 - 用户随后明确接纳完整stable→B1（3888161→3172246 ticks）进入主分支作为继续迭代基底；不因相对中间pipeline仅4.1%而剔除。每点不再机械要求1.15倍，保留真实净收益并按新基底去重计账，精度和协议门不变。继续叠加到两场景相对同参native端到端超过30%；完成后推主分支给用户验证，stable仅由用户验证后维护。
 
-先读 `oscar_ascend_agent_start.md`，按其档案引用制度执行。`issue1_full_record.md` 实际为173条（G1–G34、#1–#139），按标题定位；旧标题条数与旧行号存在漂移。
+先读 `oscar_ascend_agent_start.md`，按其档案引用制度执行。`issue1_full_record.md` 最新追加至#174，按标题定位；旧标题条数与旧行号存在漂移。
 
 - 只允许参考本项目 `references/` 内指定PR和原生实现；禁止读任何失败OSCAR项目代码。所有参考树只读，不运行格式化或修改。
 - 适配代码为外部插件与独立AscendC工程，不能覆盖原生vLLM/Ascend源码，不使用 `cp` 部署。

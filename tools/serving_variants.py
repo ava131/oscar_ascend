@@ -83,6 +83,9 @@ def variant_config(config: dict, variant: str | None) -> dict:
     if variant not in {None, "baseline", "candidate", "native"}:
         raise ValueError(f"unknown serving variant: {variant}")
     selected = dict(config)
+    # User withdrew the unsuccessful exact-current delivery. A reused
+    # generated config must not carry its retired policy into any variant.
+    selected.pop('oscar_current_only_policy', None)
     if selected.get("rotation_variant") not in (None, "shared_v1", "perhead_center"):
         raise ValueError("rotation_variant must be omitted, shared_v1 or perhead_center")
     if selected.get("rotation_k_clip") not in (None, "per_head_calibrated"):

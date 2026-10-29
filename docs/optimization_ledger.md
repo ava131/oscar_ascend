@@ -1,5 +1,7 @@
 # OSCAR 优化与失败证据索引
 
+2026-10-29 窗口分支续合并：上游fdb8eba的GDN none/align真实prefill保护与退役policy清理合入；sink1024/recent2048、全部CANN与既有性能优化按bc245ff保持。769项主机测试、16个subtests通过，8个既有skip；证据与参考文件补齐方式见[合并说明](window_preserving_merge_20261029.md)。
+
 2026-10-29 APC一键服务验证：新增无参数 `bash scripts/test_prefix_cache.sh`，从同一 `configs/target.json` 派生candidate，仅在本次有效配置开启APC；复用正常构建/旋转与owned-service清理。执行8192→16的cold/repeat/shared-prefix fork/repeat-after-fork，等待真实query统计发布并要求复用请求hit-token增量为正，完整日志/响应/metrics/退出与清理落盘。新增主机检查10项、既有服务工作流30项通过；未连接真机或运行设备测试，不宣称NPU/数值/性能验收。使用说明见[窗口与APC文档](window_limits_prefix_compatibility_20261029.md#one-command-real-machine-verification)。
 
 2026-10-29 窗口上限与prefix兼容结论：当前1024/2048/MTP3满足物理页快照路径的APC开/关约束。文档所列144B模型布局中，APC关B=2688、开B=2304；两模式通用上限为sink≤2304、recent≤2301（分别约束，不限制二者之和）。实际上限由运行时布局推导，默认APC仍关闭；源码及既有本地回归支持兼容性，不据此新增c8712740真机命中/图/性能验收。见[结论与证据范围](window_limits_prefix_compatibility_20261029.md)。
@@ -7,6 +9,15 @@
 2026-10-29 用户反馈：`c87127409da59b0d0b6e70ed3609095353905600` 的 LongBenchv2 结果很好；top-3 mean 的 `accuracy` / `accuracy_easy` / `accuracy_hard` / `accuracy_short` 分别为 45.93 / 50.39 / 43.65 / 45.93%，相对 baseline 仍低 1.84 / 3.88 / 0.79 / 1.84 个百分点。记录为该提交的用户实测质量反馈，整体差距仍未达到1点以内；完整表格、推算baseline及证据范围见[质量结果](longbenchv2_c8712740_20261029.md)。
 
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
+
+以下2026-10-28精度记录为上游分支历史；窗口分支合并证据单列于 [本轮合并说明](window_preserving_merge_20261029.md)。
+2026-10-28 当前精度修复：发现此前none-only分类保护遗漏PC align末尾短续块。真实native调度5000→2304/1536/1156/4与2304 prefix命中后续步可复现；fold将accepted1改4并读旧GDN状态，有限值即可造成错误输出。外部插件统一保护none/align真正prefill，纠正图选择与最终提交；正常decode图、CANN/codec/PT/预算/PC/MTP/timer保持。207项主机回归与32K/64K选路/源码门通过；不将局部结果写成四项质量分数。见[完整修复](gdn_prefill_state_20261028.md)。
+
+2026-10-28 后续方案裁决：native_exact撤下提交bcbf4153；MTP query-relative/扩大259窗口、APC发布门及matched-cohort lookup均有明确精度、有效命中或native admission容量反例，未接production。当前无满足质量与性能保护双门的新默认优化，目标未完成。两项协议现象已有本地repro，未归因为全部LongBench分差。见[本轮裁决](precision_followup_20261028.md)。
+
+2026-10-28 native_exact撤下：用户最新质量单轮38.58/44.19/35.71/38.58，API1173.43秒，仍未交付要求的质量与耗时。按用户要求撤下fef8f5ba的native_exact默认政策，current-only与相关probe恢复614c原实现；所有variant清除残留policy。recipe3/PT、q4/q1/C4/C16、16K预算、PC/MTP/timer保持。原302项主机结果与单token旋转反例保留为历史；它们不能支持模型达标。撤下是失败处置，后续仍须解决四项十轮top3差距各<1点并保护两种性能负载。见[失败证据与处置](native_exact_current_precision_20261028.md)、档案#174。
+
+2026-10-28 native_exact历史交付（已撤下）：用户确认614c的32/64K性能通过，127条PC质量集仍失败。两组10轮逐指标top3差距为4.4619/2.3256/4.7619/4.4619个百分点。真实recipe3拟合的无历史单token反例中，旋转往返令774/1536元素改变、max_abs0.00830078，而无INT2时原attention应直接返回V。candidate仅在原已证明current-only路由使用原空间native FIA，缓存writer输入保持，省2个query-head GEMM、无新增copy/算子/缓冲；历史/C4/C16/decode/PT/argv/timer不变。302项主机/参考回归通过；原质量数据与chunk精度层依赖另存，不用局部数值代替四项交付分数。见[实现与完整证据](native_exact_current_precision_20261028.md)。
 
 2026-10-28 用户实测回归：34bc2b75的64K达标，但32K及以下慢30%；该组合不满足双场景目标。修复撤下所有长度q4/q1的三处批量Cast绑定，decode完整原源恢复232b；C16和finite helper完整保持34bc，C4/current-only/调度/16K预算/APC/MTP/PT/timer不动。不新增长度阈值或版本路由。源码身份、路径覆盖、编译审查与交付证据见[通用回归修复](universal_regression_repair_20261028.md)。原34bc的本地通过及现场退化同时保留，不把前者当作后者的否定证据。
 

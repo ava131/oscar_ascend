@@ -2,6 +2,13 @@
 
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
 
+以下2026-10-28记录为上游分支证据；本窗口分支的合并与验证见 [本轮合并说明](window_preserving_merge_20261029.md)。
+2026-10-28 当前修复：PC align的warm spec-width prefill也会被错误fold为decode，读写错误GDN checkpoint。已扩展#163的原生prefill分类与图接缝修复，207项相关主机回归通过，全部生产CANN与614c相同。固定candidate自动启用；四项模型验收状态不据本地反例升级。见[状态修复与范围](gdn_prefill_state_20261028.md)。
+
+2026-10-28 后续裁决：撤下已提交bcbf4153；新MTP/APC方案因精度或命中/容量反例未放行，未新增生产优化或提升任何设备/质量/性能验收状态。四项质量和32K/64K性能保护的共同目标仍未完成，见[本轮裁决与证据](precision_followup_20261028.md)。
+
+2026-10-28 质量续修：用户最新单轮127/127、FAIL=0，accuracy/easy/hard/short为38.58/44.19/35.71/38.58，进度19:04、API1173.43秒。上一轮native_exact默认政策撤下，current-only/probe恢复已获32K/64K性能确认的614c实现，清除旧配置残留；[失败与撤下记录](native_exact_current_precision_20261028.md)、[用户原文节选](../reports/precision_followup_20261028/user_result_20261028_080248.txt)。这不是新的十轮top3统计，不将撤下、局部数值反例或主机回归写成模型质量达标；四指标各<1点与性能保持仍须同时成立。
+
 2026-10-28 用户确认34bc的64K达标、32K及以下退化30%；该组合的双目标判定为失败。当前修复按阶段统一撤销decode批量Cast并保留C16，禁止输入长度特判；[修复记录](universal_regression_repair_20261028.md)保存原基底与长prefill源身份。32K、64K必须同时满足，不能以单项通过覆盖另一项退化。
 
 2026-10-27 直启CPU并行：CANN编译按可用CPU数传入jobs，worker初始化/暖机局部提升PyTorch线程并在每次调用后恢复；图编译/捕获保持请求期线程数，TP4请求处理默认不变。42项针对性主机测试通过；未执行NPU、CANN重编或启动性能测量，不升级设备/图/质量/性能状态。见[行为与验证说明](install_serve_cpu_parallelism.md)。

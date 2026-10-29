@@ -1,4 +1,4 @@
-"""Archive #126/#145/#148/#172: source identity and universal route protection.
+"""Archive #126/#145/#148/#172/#174: source and route protection.
 
 Upstream historical hashes come from 232b563b and 34bc2b75. Window-branch
 overrides are pinned to pre-merge 1e1665e; the inverse Cast transformation
@@ -34,7 +34,6 @@ BASE_232B_SHA256 = {
     "oscar_ascend/ops/cv_dispatch.py": "40a27b068cf051a8dee562340c3ea9c2133311de48c422fde9243267c7cbf5b6",
     "oscar_ascend/integration/impl.py": "069ce6aa7038f1b9378efaf42eaaf4b9b8a400257b3304dd537442c7d49ebe3a",
     "oscar_ascend/runtime.py": "4660b4a6c60384528a1c238215618ecb12d38926c0ae80a38da0c42b71accd9f",
-    "tools/serving_variants.py": "354061eb242f8730ef0326674240b339f4f6539ad563c0924c8c0ceb3e7a5c4f",
     "tools/target_cli.py": "ca282f3b52f866159f2f8ad7ab9d3f5b616cdd0b707dfd43f979b6caff6e07b5",
     "configs/target.json": "855b35cc37935ef52e61308a742c758b7ae7081b27d826ade33e6a89e00fc416",
 }
@@ -70,7 +69,23 @@ def digest(data):
 
 @pytest.mark.parametrize("path,expected", sorted(EXPECTED_BASE.items()))
 def test_production_bytes_match_explicit_upstream_and_window_sources(path, expected):
-    assert digest((ROOT / path).read_bytes()) == expected
+    source = (ROOT / path).read_bytes()
+    if path == 'oscar_ascend/plugin.py':
+        # Reverse only fdb8eba's logging/docstring delta, then prove all window
+        # hooks and startup parallelism still match the pre-merge source pin.
+        changes = {
+            '''                    cache = getattr(runner, "cache_config", None)
+                    if cache is None:
+                        cache = runner.vllm_config.cache_config
+                    print(f"[oscar] PREFILL_STATE_FIX cache_mode={cache.mamba_cache_mode} "''':
+            '''                    print("[oscar] PREFILL_STATE_FIX cache_mode=none "''',
+            '#163/#174: preserve prompt state in none/align; GDN kernels stay native.':
+            '#163: preserve none-mode prefill state; GDN kernels remain native.',
+        }
+        for new, old in changes.items():
+            assert source.count(new.encode()) == 1
+            source = source.replace(new.encode(), old.encode())
+    assert digest(source) == expected
 
 
 @pytest.mark.parametrize("path,expected", sorted(EXPECTED_C16.items()))
@@ -89,6 +104,39 @@ def test_default_and_packaged_generation_cannot_reenable_decode_cast_experiment(
         "csrc/kernels/attention_cv_official_cluster16.cpp"]
     assert digest(generated.cluster(4)) == EXPECTED_BASE[
         "csrc/kernels/attention_cv_official_cluster4.cpp"]
+
+
+def test_variant_source_only_adds_retired_policy_cleanup_to_accepted_source():
+    text = (ROOT / 'tools/serving_variants.py').read_text()
+    cleanup = """    # User withdrew the unsuccessful exact-current delivery. A reused
+    # generated config must not carry its retired policy into any variant.
+    selected.pop('oscar_current_only_policy', None)
+"""
+    assert text.count(cleanup) == 1
+    assert text.index(cleanup) == text.index('    selected = dict(config)\n') + len(
+        '    selected = dict(config)\n')
+    # This hash is the accepted 614c source, not a hash of the withdrawal.
+    assert digest(text.replace(cleanup, '')) == '354061eb242f8730ef0326674240b339f4f6539ad563c0924c8c0ceb3e7a5c4f'
+
+
+@pytest.mark.parametrize('prefix', [False, True])
+def test_candidate_configuration_matches_accepted_performance_base(prefix):
+    expected = json.loads((ROOT / 'reports/precision_stability_20261028/accepted_candidate_config.json').read_text())
+    # Window defaults predate this merge (bc245ff / pinned target.json above).
+    # Keep upstream's historical snapshot intact and account only for these
+    # two deliberate branch differences; every other setting must still match.
+    expected.update(sink_tokens=1024, recent_tokens=2048)
+    expected['enable_prefix_caching'] = prefix
+    assert candidate_config(prefix) == expected
+
+
+@pytest.mark.parametrize('variant', [None, 'candidate', 'native', 'baseline'])
+@pytest.mark.parametrize('retired', ['native_exact', 'rotated_v4', 'stale_unknown_value'])
+def test_reused_generated_config_cannot_reenable_retired_current_policy(variant, retired):
+    clean = candidate_config()
+    stale = dict(clean, oscar_current_only_policy=retired)
+    assert variant_config(stale, variant) == variant_config(clean, variant)
+    assert stale['oscar_current_only_policy'] == retired  # Do not mutate caller input.
 
 
 def candidate_config(prefix=True):
