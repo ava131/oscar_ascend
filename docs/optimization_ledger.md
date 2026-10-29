@@ -1,5 +1,11 @@
 # OSCAR 优化与失败证据索引
 
+2026-10-29 APC一键服务验证：新增无参数 `bash scripts/test_prefix_cache.sh`，从同一 `configs/target.json` 派生candidate，仅在本次有效配置开启APC；复用正常构建/旋转与owned-service清理。执行8192→16的cold/repeat/shared-prefix fork/repeat-after-fork，等待真实query统计发布并要求复用请求hit-token增量为正，完整日志/响应/metrics/退出与清理落盘。新增主机检查10项、既有服务工作流30项通过；未连接真机或运行设备测试，不宣称NPU/数值/性能验收。使用说明见[窗口与APC文档](window_limits_prefix_compatibility_20261029.md#one-command-real-machine-verification)。
+
+2026-10-29 窗口上限与prefix兼容结论：当前1024/2048/MTP3满足物理页快照路径的APC开/关约束。文档所列144B模型布局中，APC关B=2688、开B=2304；两模式通用上限为sink≤2304、recent≤2301（分别约束，不限制二者之和）。实际上限由运行时布局推导，默认APC仍关闭；源码及既有本地回归支持兼容性，不据此新增c8712740真机命中/图/性能验收。见[结论与证据范围](window_limits_prefix_compatibility_20261029.md)。
+
+2026-10-29 用户反馈：`c87127409da59b0d0b6e70ed3609095353905600` 的 LongBenchv2 结果很好；top-3 mean 的 `accuracy` / `accuracy_easy` / `accuracy_hard` / `accuracy_short` 分别为 45.93 / 50.39 / 43.65 / 45.93%，相对 baseline 仍低 1.84 / 3.88 / 0.79 / 1.84 个百分点。记录为该提交的用户实测质量反馈，整体差距仍未达到1点以内；完整表格、推算baseline及证据范围见[质量结果](longbenchv2_c8712740_20261029.md)。
+
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
 
 2026-10-28 用户实测回归：34bc2b75的64K达标，但32K及以下慢30%；该组合不满足双场景目标。修复撤下所有长度q4/q1的三处批量Cast绑定，decode完整原源恢复232b；C16和finite helper完整保持34bc，C4/current-only/调度/16K预算/APC/MTP/PT/timer不动。不新增长度阈值或版本路由。源码身份、路径覆盖、编译审查与交付证据见[通用回归修复](universal_regression_repair_20261028.md)。原34bc的本地通过及现场退化同时保留，不把前者当作后者的否定证据。

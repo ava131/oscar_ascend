@@ -1,5 +1,7 @@
 # Flexible physical-page sink/recent windows
 
+> 2026-10-29: [Current upper limits and prefix-cache compatibility conclusion](window_limits_prefix_compatibility_20261029.md). Defaults 1024/2048/MTP3 fit both documented APC layouts; runtime geometry determines the actual limits.
+
 Branch: `codex/oscar-bf16-sink1024-recent2048`; repository:
 `git@gitcode.com:xl_lu/new_oscar_ascend.git`. Defaults remain
 `sink_tokens=1024`, `recent_tokens=2048`, MTP3. Archive #27/#34/#36,
