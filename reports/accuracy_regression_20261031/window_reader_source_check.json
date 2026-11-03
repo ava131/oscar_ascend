@@ -1,0 +1,26 @@
+{
+  "LogicalPosition": {
+    "identical_across_three_sources": true,
+    "sha256": [
+      "7310a1fb492104f0706faa8de5b53c1658888919bd19ed0763cd2037a4500875",
+      "7310a1fb492104f0706faa8de5b53c1658888919bd19ed0763cd2037a4500875",
+      "7310a1fb492104f0706faa8de5b53c1658888919bd19ed0763cd2037a4500875"
+    ]
+  },
+  "Physical": {
+    "identical_across_three_sources": true,
+    "sha256": [
+      "7ffa1f0365484cb8f5dfe52fc98c1070db0b9577fd73025435e37499d53139c5",
+      "7ffa1f0365484cb8f5dfe52fc98c1070db0b9577fd73025435e37499d53139c5",
+      "7ffa1f0365484cb8f5dfe52fc98c1070db0b9577fd73025435e37499d53139c5"
+    ]
+  },
+  "LoadWindowRuns": {
+    "identical_across_three_sources": false,
+    "sha256": [
+      "0184abde8c9d0e8d7848430b406adc8646ef20b2c7c7e7cb363ec3210272749d",
+      "7127f4278f3160057d2852e4398b806d03dbc2f24129b98a0f197cc952ad1bd5",
+      "7127f4278f3160057d2852e4398b806d03dbc2f24129b98a0f197cc952ad1bd5"
+    ]
+  }
+}

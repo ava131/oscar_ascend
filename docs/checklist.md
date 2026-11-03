@@ -1,5 +1,31 @@
 # 完成状态与证据
 
+2026-11-03 单入口诊断交付：用户授权扩大批量检查并用git pull下载。新增scripts/diagnose_accuracy.sh，合并已有模型逐位置比较、原benchmark源受限离线评分、native依赖身份、已存pipeline检查和native/OLD/NEW各两次服务控制；含两条保留的真实prompt、两遍串行及混合并发。按签名完整源码匹配历史detached worktree，保留原binary及服务Python，避免git pull后旧loader拒绝/历史代码被替换；生产、CANN、PT常量、clip和容差均未改。71项主机检查通过；新六臂NPU尚未执行，根因未确认。见[单入口说明](accuracy_regression_20261031.md)。
+
+2026-11-03 三臂完整模型诊断回传（#178）：新build060232及旧build075738两侧均completed/error=null，old_first/new/old_repeat各6条合成请求完成。全部PT/restart/serial-mixed及18对同PT跨环境比较生成token字符串相同，完整score记录不同。chosen logprob最大差restart为旧0.06644839/新0.03852910，PT swap为旧0.02295115/新0.07957816，跨环境0.09625134；不同位置的最大值不能相减归因，16-token合成输出一致不等于LongBench质量通过。下一步一次CPU读取已存逐token分数及benchmark评分schema，无新模型重跑/生产/CANN/配置/容差改动，根因仍未确认。见[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-03 同PT完整模型首臂复核（#178，用户045013报告）：两build各6条HTTP及四rank route/allocation复核通过，cleanup/release通过，原失败状态保持。历史窗口均1024/2048，独立snapshot页账同值；6个跨环境请求对token字符串相同、chosen logprob最大差0.0657469630241394。未把该有限观察归因为commit/PT或模型质量；新PT与重启复测臂仍缺，下一步沿用既有三臂脚本，无生产/CANN/容差改动。
+
+2026-11-03 saved-model续证（#178）：两侧历史effective config均1024/2048，首臂各6份HTTP验证通过，serial/mixed生成token相同而logprob不同；route仍失败，不能据pairs=0断言跨build相等。真实target_cli主机复现临时目录删除snapshot JSONL，现从保留server.log恢复同一receipt并去重；独立显示allocation错误，HTTP描述性比较与route验收分列。40项本地检查通过；删除多余versioned传输副本，仅维护原脚本，无新NPU执行。
+
+2026-11-03 post-request诊断修复（#178）：用户两build均过首臂请求/清理后，68条layout检查失败。已用真实SnapshotLayout复现陈旧“snapshot须小于native页”断言；独立component slabs改按PID/owner/步长/字节账检查，其他路由门保持。新增--inspect-saved一次CPU复核两侧已有响应、归档window及分配证据，原失败不改；35项主机检查通过，实际saved-run及完整模型结果待回传。生产/CANN/容差未改。
+
+2026-11-03 诊断准备失败修复（档案#177）：用户两次调用均在服务启动前失败，分别为CPU离线校验缺少testing=True、当前sink未满足1024。仅修独立诊断的离线校验和默认调用测试；显式--historical-window只改诊断副本，完整打印配置差异并保存早期失败报告，不改target.json。21项主机测试通过（2.22秒）；修正版NPU/模型诊断待用户运行，不据当前配置差异归因历史精度回归。
+
+2026-11-03 归档比较及完整模型诊断准备：用户回传的20轮归档均有127条非空预测、prompt hash集合一致，四项已提取生成参数相同；未取到逐题正确标志、token数或finish_reason，不据此宣称评分或截断已排除。新增独立`tools/probe_model_regression.py`，用户在各原服务容器一次执行旧PT→新PT→旧PT、每臂串行/混合三种合成请求，保持TP4/MTP/graph/sink1024/recent2048/clip/argv，隔离新编译缓存并验证衍生PT。15项新主机检查及7项收集检查通过（22项，2.62秒），包括中断和失败清理；完整模型NPU诊断尚未执行，根因未确认，生产/CANN/冻结容差未改。见[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-02 用户回传saved tensor复核：两build的32份生产完整输出hash和sample均逐位相同，32份clip-off writer输入/实际/期望也全部同hash。每侧241个K码、262个V码差异全在CPU量化决策边界附近，metadata/prefix/未写区域零差异；原失败门保持，未据此宣称模型根因。追加真实Python混合q4/C4、strided QKV、两层共享scratch、两步、prepare复用开关的4项host检查通过；原20轮逐题预测/归档配置自动收集器另7项通过，无新NPU或模型重跑。见[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-02 用户回传双build设备诊断：物理0/4卡各64例，生产clip的32例各自通过，涵盖q1/q4/C4/C16、writer字节、sink/recent K/V分别污染、重复执行及图回放；两个build打印的数值摘要相同，最大attention误差0.000213623046875。各32个clip-off对照均在writer raw字节检查失败，未进入attention；不能把整批写成通过，也不能据此认定模型回归根因。新增`tools/inspect_accuracy_pipeline.py`一次CPU读取两侧全部已存失败tensor和成功输出；10项主机检查通过，真实saved tensor结果见上条。生产和冻结容差未改；见档案#176及[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-02 配对设备诊断准备（后续设备结果见上条）：新增单文件`tools/probe_accuracy_pipeline.py`，在两容器用相同命令加载已有build和两份认证PT；64例覆盖q1/q4/C4/C16、clip开关对照、sink/recent K/V分别污染、页/ring边界、q1拒绝token高水位、重复执行与改输入图回放。13项主机fixture/metadata/ABI测试通过，外部路径启动及缺PT退出码/日志检查通过；当时未执行NPU，不作为设备/图/模型验收，生产未改。见[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-02 全链路续查：覆盖校准/TP映射、BF16中心化/旋转、clip/INT2、SoA物理页、sink/recent精确副本及共享scratch。重新编译现有CPU-debug harness，sink1024/recent2048的q4/q1共4例通过：污染未使用的INT2窗口副本后输出逐位不变，writer字节/标签严格相同，merge最大误差3.8147e-6，guards/reader输入保持；另214项既有主机测试通过（与此前计数重叠）。当前1024/2048策略下chunk→精度层变化反例，非现场分数归因。生产未改，C4/C16此窗口专项设备、真实异步/图和模型质量仍未验证；见[排查记录](accuracy_regression_20261031.md)。
+
+2026-11-02 用户回传两份PT的CPU配对结果：新capture的64头window代理平均relative-L2为旧9.0439%/新8.5001%，exact为0.4211%/0.4101%；新旧输出仍相差9.5704%，不证明PT是主因，也不排除PT影响。旧capture缺失，未做raw配对；真实模型质量未复验。追加TP四rank/前后四卡头选择和native APC-off强制none的主机检查，生产未改；历史build/栈/图缓存证据合并为一次自动发现采集，见[排查记录](accuracy_regression_20261031.md)。
+
+2026-10-31 质量回归排查：c8712740→9f29433 十轮日志按 overall top3 复算为45.93→43.57，hard43.65→39.68。107份生产CANN文件与默认candidate配置相同；257项主机测试及6个subtests通过，新增完整GDN mixed metadata排列/图切换检查。现场根因未定，生产逻辑未改，无设备或模型复验；见[排查记录](accuracy_regression_20261031.md)。
+
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 [合并说明](window_preserving_merge_20261028.md)；不继承上游设备或性能验收结论。
 
 以下2026-10-28记录为上游分支证据；本窗口分支的合并与验证见 [本轮合并说明](window_preserving_merge_20261029.md)。

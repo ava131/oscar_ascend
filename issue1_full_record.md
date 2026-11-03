@@ -28875,3 +28875,71 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **根因边界**：#173的旋转往返反例只证明局部有限精度差异，不能证明模型收益；本次反馈不支持继续以它作为默认改动的交付依据。没有逐层激活、设备相位或同轮对照，不将单轮分数与耗时全部归因到某个算子，也不以RPS差异解释结果。后续代码审计与合成协议反例必须单列本地证据，不写成本条已确认的现场根因。
 
 **回归检查**：撤下验证固定current-only完整源码身份、candidate配置与614c快照一致、旧配置残留不能重新启用退役policy；保留原q4/q1/C4/C16源码与原路由门。具体主机结果见本轮withdrawal_validation.json；不将恢复源码或主机通过写成新的NPU/质量/性能验收。
+
+## [175] 质量回归反馈（2026-10-31 用户回传）· window分支合入align prefill修复后top3下降
+
+**现场事实**：用户提供logs/sink1024_recent2048_bench_c87127409da59b0d0b6e70ed3609095353905600.log与对应9f29433f46aed58db2089127dcae50fa72f2402e.log。各含十轮127条LongBenchv2结果。按overall最高三轮复算，accuracy/easy/hard/short从45.931759/50.387597/43.650794/45.931759变成43.569554/51.162791/39.682540/43.569554。文件名为用户提供的版本归属，不是worker已加载SHA的证明。
+
+**本地排查与边界**：107份生产CANN文件逐字相同，默认candidate配置相同；净行为差分为none/align MTP prefill保护的范围扩展，另有不再被生产读取的旧policy键清理。未找到新增窗口布局或对齐差分。257项主机测试和6个subtests通过，含完整native GDN metadata builder的48个排列/图切换用例；不是native chunk kernel或模型执行证明。旧fold读错状态的反例仍成立，但不证明改走prefill后的真机数值正确。
+
+**裁决**：根因未确认，不改生产、不盲目撤回状态修复、不宣称质量恢复。用户只愿提供少量服务日志且现场检查昂贵，因此一次收集两版本已有日志中的路由/配置/PT/cache/error证据及当前身份，不请求重跑AISBench。详见docs/accuracy_regression_20261031.md；源码、CPU、设备、质量与性能证据分列。
+
+**#175 用户纠正后的服务证据**：第一次c871服务片段为错日志，作废；正确日志时间覆盖10-28 08:33–12:54。两侧APC关闭，用户明确target.json只改设备/端口（旧0–3/9090、新4–7/1010），不再怀疑窗口配置变化。两侧PT实际matrix SHA分别9aaebb27f754160c56531538e21a4be52944db45edc058000d3f50926dc3b511与dcc7720d726b1e3802ee016181c83b23e92eb06cb13b8d43cb8ebdc317ef530a；同路径、recipe3、均复用缓存。不同hash证明常量不等，不证明是分数下降主因；用户认为PT变化可能不足以解释，需保留此证据边界。当前六份源码hash匹配本地审计；APC-off/none的两版本hook主体AST相同，谓词均true。43项旋转专项主机测试通过，累计300+6subtests；未执行设备。用户确认worker死亡均为测完后他人kill，排除。check_capture_repeatability只比较原生采样，不生成两份PT、不证明INT2或模型分数影响；本地无其现场结果，不要求重跑。旧PT是否保留未知，生产未改。
+
+**#175 后续PT找回与CPU结果（2026-11-02用户回传，不是NPU数值验收）**：用户在两容器分别找回对应PT并将验证快照放入共享目录；CPU单次比较完成，inputs_unchanged=true、123.08秒。64头新capture的window代理平均relative-L2旧9.0439%/新8.5001%，exact旧0.4211%/新0.4101%；window新旧输出平均相差9.5704%，新RMSE更差28/64头。旧capture四文件缺失，新四文件通过hash核实，没有raw旧新数据对比。结果不支持“新PT整体更差”的归因，但Q为二阶矩采样代理、仅新拟合输入、4K上下文且非模型传播，也不能排除PT对选词的影响。完整用户输出存reports/accuracy_regression_20261031/user_pt_comparison_20261102.txt；根因仍未定，生产未改。用户澄清真机执行本身不贵，跨机复制命令繁琐，后续独立检查必须合并一个入口，自动找已有日志，不让用户逐个找文件。
+
+**#175 历史build回传及本地全链路续查（2026-11-02，非新增真机故障）**：两份历史服务日志均有build记录，生产源码/environment相同，仅3个不参与编译的experiment文件改变；build签名进入SONAME，故整库SHA不同不等于内核算术不同。两侧engine/model/runtime（除设备端口）及KV容量/padding一致；旧图缓存复用、新建新缓存，旧identity文件未找到，三份采集均为同一mount namespace。用户要求不能只看diff，须检查布局/对齐/PT/clip/quant组合及sink/recent。本地实际重编并执行现有CPU-debug writer/prepare/q4/q1/merge，1024/2048窗口、2688/2304页、乱序物理页与MTP保留高水位的4例通过；污染未使用INT2窗口副本不改变输出，原始BF16窗口和INT2字节对拍通过，最大merge误差3.8147e-6。另214项主机回归通过（重叠计数）。当前窗口参数下chunk数值反例证明精度层选择可变，未执行模型、未将其归因于现场top3。生产未改；C4/C16该几何的执行、真实异步/图、两PT的模型影响仍未确认，详见docs/accuracy_regression_20261031.md。
+
+## [176] 设备诊断失败反馈（2026-11-02 用户回传）· 两个build的clip-off writer字节检查均失败，生产clip全部通过
+
+**现场事实**：用户分别在物理0/4卡执行同一`probe_accuracy_pipeline.py`。build签名为dbb823ca3347bbc964110543ee72813a0bc0a570ec39912ff0ff4fee75951750与6a4ab92e120b9faba80d0ee2415c52c0eec87d2bcb384b495b4070ee14ecbde1；共享目录运行名分别为oscar-pipeline-20261102T105414.500210Z与oscar-pipeline-20261102T105421.001882Z。各64例均完成、rc=1、无超时且cleanup_complete=true，耗时127.007287/122.992391秒（诊断耗时，不是性能验收）。
+
+**通过范围**：每侧32例生产clip(.96,.92)通过，包括四个layer/head锚点、两PT、q1/q4/C4/C16、writer字节及exact snapshot/tag、sink/recent K/V独立污染、padding/guard、重复eager和改输入图回放。两侧打印的oracle误差及16组PT差异摘要相同，最大attention绝对误差0.000213623046875，LSE9.5367431640625e-07；最大PT相对L2差异0.02882777713239193。这是指定单卡合成几何的数值/图证据，不是模型质量或TP全链路验收，也不是打印摘要即可证明全tensor跨build逐位相同。
+
+**失败原文**：每侧另32例clip_off_control均为`history writer differs from independent bytes: raw`，止于history writer检查，未执行该例attention/graph。绑定/kernel/冻结oracle均允许clip=0，不按非法参数排除。终端未提供字节位置，尚不能判为FP32舍入、INT2码、布局或同步故障，更不能把共享诊断失败直接归因于c871→9f模型分数回归。
+
+**处置与边界**：保留严格字节失败门，不改生产/CANN、PT、clip或验收合同。新增CPU单文件`tools/inspect_accuracy_pipeline.py`一次读取两侧全部已保存失败及成功输出，验证独立golden、分类码/metadata/布局差异、比较跨build完整输出hash与sample、检查输入未变。10项主机检查通过；真实saved tensor分类待回传，无额外NPU执行。详见docs/accuracy_regression_20261031.md。
+
+**#176 saved tensor复核回传**：用户给出oscar-pipeline-inspection-20261102T112054.462575Z.json：64例输入身份相同，生产32份全输出hash/sample相同(max_abs0)，失败32份writer输入/actual/golden也相同。每侧仅241个K码与262个V码相对CPU golden不同，全部在CPU决策边界1e-5内；四个FP32 metadata字段、prefix和未写区域完全相同。首例距整数边界最大1.1920928955078125e-7；整体dequant最大差异K0.5615234375/V0.680908203125，故不以“仅舍入”豁免严格失败门。未采集设备中间Div/Add值，不伪称具体指令已定因。该共性失败及32份生产逐位同值不解释c871→9f top3下降，也不覆盖完整模型/TP/GDN。
+
+**#176 后续本地主机工作**：真实Python v4 mixed dispatcher、strided QKV、不同矩阵/均值两层共享scratch、跨步及prepare复用开关4例通过；device算子为检查型CPU doubles，不冒称NPU数值。已从原client日志提取20个run目录，准备单入口读取旧/新逐题预测及归档参数，跨容器共享快照合并；收集器7项本地检查通过。没有改生产、没有重跑AISBench，模型根因仍未确认。
+
+**#175/#176 归档预测续证（用户回传，非新增真机故障）**：两容器归档合并后20轮均找到127条非空预测、prompt hash集合一致；四项已提取参数一致(ignore_eos=false/max_out_len=1024/request_rate=10/temperature=.01)。旧/新平均响应字符4070.8976/4078.4331；每题两侧各十轮内均有文本变化。stored_correct_count=0代表未取到逐题正确标志，不代表零正确；无token数/finish_reason，不能排除截断；紧凑摘要不能单独证明gold字段完整。结果不支持输入集合差异或整体响应长度崩塌，但未确认模型根因。新增独立probe_model_regression.py供用户一次执行三臂旧PT/新PT/旧PT复测，每臂三种短合成请求串行/混合，TP4/MTP/graph/窗口/clip/argv不变；隔离新编译缓存、衍生验证PT bundle、保存top5 logprob及释放证据，非AISBench/质量验收。15项新主机检查+7项已有收集检查通过（22项，2.62秒），含实际OS信号及所属子进程清理；尚未执行该模型诊断，无生产改动。
+
+
+## [177] 模型诊断准备阶段失败（2026-11-03 用户回传）· CPU离线校验开关与当前window不匹配
+
+**现场原文**：`oscar-model-regression-20261103T010322.461785Z`在`repackage → load_active_artifact → _runtime`报`RuntimeError: rotation computation requires NPU; CPU is permitted only with testing=True`；`20261103T010411.307990Z`在`validate_config`报`ValueError: diagnostic requires historical candidate sink_tokens=1024`。两侧returncode=1、cleanup_complete=true，均未进入MODEL_ARM_START或启动服务。
+
+**根因与边界**：第一个是诊断脚本缺陷：CPU验证传了默认testing=False，而旧测试显式传True，未覆盖真实worker默认调用。第二个说明当前candidate配置未满足sink1024要求，但旧报错没打印实际值；不能据此推翻用户已核实的历史窗口设置或认定模型精度根因。
+
+**修复**：仅改独立诊断。离线loader显式CPU/testing=True，前置拒绝artifact/calibration的test_only标志、pair重建继续testing=False，发布原artifact且不改变任何常量/来源标志；服务loader仍走原生NPU验证。新增显式--historical-window只在诊断配置副本设置sink1024/recent2048，打印当前值和全部其余配置差异，不写target.json。读取两份已知归档effective config（若仍存在）并记录hash/缺失，不偷偷将其当作当前配置。准备失败也输出MODEL_DONE并保存service_started=false报告。
+
+**回归与验收边界**：21项针对性主机测试通过（2.22秒），含真实默认CPU校验路径、test-only/非正交拒绝、窗口显式选择及argv/原文件保持、多项配置错误、父子命令参数传递、串行/混合失败和真实OS信号清理。修正版未在NPU执行；无生产/CANN/容差改动，无模型质量或性能验收。参见docs/accuracy_regression_20261031.md。
+
+
+## [178] 模型诊断请求完成后layout检查失败（2026-11-03 用户回传）· 独立snapshot误按native page上限验收
+
+**现场事实**：早期020646/020653两次因空闲HBM不足90%停止。后续021431（4–7/build6a4ab92e）及025602（0–3/builddbb823ca）两次均在首臂post-request检查报四rank各17层`invalid native cache layout`。按脚本控制流，该处在6条HTTP完成、清理和资源释放门之后；新PT/复测两臂未执行。旧配置当前sink2024，经显式诊断副本改1024；不能据此追认历史benchmark窗口不同。
+
+**定位**：通用历史telemetry检查要求snapshot_bytes_per_page<=page_bytes；真实SnapshotLayout支持独立component slabs，D256/本地KV1、sink1024/recent2048/MTP3需要3173400字节，分配stride3173408，可大于native页。真实布局类的主机fixture复现68条相同误报，确认validator存在陈旧假设；现场具体字段仍需读取已存证据，不认作模型精度根因。
+
+**处置**：仅修独立诊断，通过PID与FULL存储owner绑定snapshot_allocation，检查所有rank的几何、K/V/tag步长、owner计数及native/separate/total账；通过后仅替换旧layout断言，其余TP/FULL/MTP/graph门保持，旧错误留档。不改通用service helper/生产/CANN/容差。新增--inspect-saved，单次CPU读取两侧所有已存trace、分配记录、HTTP原始响应与prompt，恢复合格的部分观察进行串行/混合及同PT跨build比较，原失败报告不改。默认后续诊断服务输出改用既有quiet模式，完整日志保留，进度与worker错误可见，最终错误摘要有界。
+
+**回归与边界**：34项主机测试通过（2.60秒），新增外部复制脚本CLI专项1项通过（0.22秒），共35项；含实际布局、错误stride/字节账/owner/PID/graph拒绝、HTTP篡改拒绝、原失败保持、清理。现场saved-run结果待回传；没有新NPU执行、模型质量或性能验收。见docs/accuracy_regression_20261031.md。
+
+
+**#178 saved-model回传与收集器续修**：用户返回033320检查报告，两build首臂各6份HTTP原始响应验证通过、清理/释放通过；两份历史effective config均为sink1024/recent2048，当前旧容器2024不追认为历史设置。两build各3个serial/mixed比较生成token字符串相同、logprob记录不同；top候选最大差为旧2.5614285469055176/新3.167304515838623，未区分chosen分数，不解释为模型accuracy差。route仍失败，旧收集器把新allocation错误藏在前两个旧错误之后，并因route失败未产出跨build比较（pairs=0不代表输出同值）。
+
+**本地新增证据/修复边界**：真实target_cli.main模型配置解析+snapshot_budget.report主机复现：model_resolution使配置及snapshot JSONL位于临时目录，服务退出后删除，但同一JSON留在server.log。原单文件增加双来源读取/去重/来源行记录，独立显示allocation失败；已验证HTTP允许描述性比较，route/cleanup状态单列且不豁免失败。新增chosen/首步/最坏top候选差异，仍限制于相同前缀。按用户要求删除多余versioned传输副本，保留原脚本/证据；39项主机检查通过（2.66秒），另真实临时目录复现1项通过（0.09秒），共40项。现场receipt具体失败和跨build数值仍待CPU复核回传，无新设备执行/生产改动。
+
+
+**#178 saved-model复核通过（用户045013报告）**：两build首臂各6条HTTP验证通过，四rank route/allocation复核、cleanup/release均passed，inputs_unchanged=true。receipt分别来自new server.log:400、old server.log:397；示例rank0均17层/owner、162物理块、每块2688token、native页817152B、snapshot3173400B/stride3173408B、独立snapshot8739565632B。原运行失败状态不改，早期两次HBM准入失败无数值数据。确认此诊断layout误报及receipt发现问题，不能升级为整网无内存/同步问题或质量达标。
+
+**同PT数值事实**：两侧均OLD9aaebb27，6个跨环境请求对生成token字符串相同、完整logprob记录均不同。chosen最大差0.0657469630241394；top候选最大差3.1038646697998047为mixed_128/step15的top-five候选“ measurement”。serial/mixed chosen最大差old0.013959705829620361/new0.08163952827453613，各3对token字符串仍相同。仅描述性数据，不把不同物理卡/服务实例/调度的混合差异当成commit因果。新PT和old_repeat臂未运行；下一步使用现有已修脚本完整旧/新/旧控制，非AISBench重跑，无新源码或测试改动。
+
+**#178 三臂完整回传（2026-11-03，后续成功观察）**：用户返回060232新build6a4ab92e/4–7卡及075738旧builddbb823ca/0–3卡两次MODEL_DONE，均completed、error=null。每侧old_first/new/old_repeat均执行串行/混合128/8192/20000各16输出，共18请求；全部比较token字符串相同而score记录不同。chosen logprob最大差：restart旧0.0664483905/新0.0385290980；old_first→new旧0.0229511480/新0.0795781612；old_repeat→new旧0.0557290316/新0.1181072593；serial/mixed旧0.0622834861/新0.1182668507。18个同PT跨环境请求对chosen最大差0.0962513387，top-five最大差3.6780610085。各最大值可能来自不同token，不能相减宣称PT因果或统计显著；合成短输出不变不证明原127题质量恢复。先一次读取两份已存逐token分数及原benchmark评分schema，不再启动同一模型诊断。此次仅记录用户摘要与本地接口审计，无生产/CANN/配置/容差变更，原早期失败保留，根因仍未定。
+
+**#178 逐位置回传与后续授权**：用户返回8192/step11，在新环境serial的OLD/NEW/OLD-repeat概率为99.762148/97.996715/99.652430%，mixed为99.701606/98.866104/99.676396%；旧环境相同位置分别99.645091/99.561702/99.727469%、99.688431/99.803738/99.754248%。这是PT/执行环境交互线索，不是commit因果；NEW尚无重启复测。128/step1的OLD重启概率变化也达到旧70.165039→65.654213%、新63.726394→61.317773%，该请求不消费INT2历史，不能仅归因历史clip。两侧127份gold均存在，结果文件仅aggregate，无逐题正确标记。
+
+用户随后授权单次检查更多位置/多项修改，但必须单脚本、git pull交付。新增六臂native/OLD/NEW各两次控制，合并已有证据/离线评分/真实prompt/依赖身份；只在诊断入口启用。根据现有build完整source-map选择c871或9f的独立worktree，保留历史Python与原binary，严格loader不豁免且不重编。71项主机检查通过，包含真实worktree/入口/独立失败清理及20轮离线复算fixture；新六臂真机未跑，质量根因未确认，生产/冻结容差未改。详见docs/accuracy_regression_20261031.md。

@@ -1,0 +1,1055 @@
+# c8712740 → 9f29433 accuracy investigation
+
+Archive #163/#174/#175/#176/#177/#178. Source/host investigation and subsequently
+user-executed device diagnostics are recorded separately below. There is no
+accepted model-quality fix. Production behavior is unchanged.
+
+## One Git-delivered investigation entry (2026-11-03)
+
+The user authorized a larger, batched diagnostic and requested one script
+delivered through Git instead of manually copying Python files. Run in each
+original service container, with its configured four cards idle and port free:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh
+```
+
+The shared directory defaults to the user's `/softwarePlatform/l00918739`;
+`--shared-dir` overrides it. `--saved-only` collects CPU evidence without
+starting model services. The existing shared PT snapshots, benchmark evidence,
+and saved model/pipeline reports are reused. Missing evidence stays partial;
+unsupported scoring implementations are not guessed. No production source,
+target.json, native library, PT tensor, clipping policy or tolerance is edited.
+
+The single invocation performs these independent checks:
+
+1. Read completed model reports and compare PT/restart scores at matching
+   request/token positions. Two OLD runs define only an observed range, not
+   a confidence interval or accuracy threshold.
+2. Record installed torch version and native vLLM/vLLM-Ascend/torch-NPU Python
+   and shared-library hashes, plus selected execution environment flags.
+   These describe current files, not historical loaded processes.
+3. Locate original benchmark predictions/configs from existing authenticated
+   discovery receipts. Check the retained local evaluator/postprocessor AST;
+   extract its literal regexes without importing or executing benchmark code.
+   Per-question correctness is admitted only when its reconstructed **overall**
+   accuracy matches the saved run. Merge both containers' results, report
+   per-question changes, missing answers, cushion-pattern selections and
+   unfinished thinking markers. Markers are not proof of token-limit truncation.
+   Recognition follows the primary [AISBench evaluator](https://github.com/AISBench/benchmark/blob/master/ais_bench/benchmark/datasets/longbenchv2.py)
+   and [postprocessor](https://github.com/AISBench/benchmark/blob/master/ais_bench/benchmark/utils/postprocess/text_postprocessors.py);
+   the actual local source and archived configuration must pass the checks.
+4. Recheck the saved q1/q4/C4/C16 pipeline tensors on CPU, including sink/recent
+   mirrors, metadata/bytes/guards and both PTs. The original32 clip-off writer
+   failures per build remain failures; this does not rerun or waive their gate.
+5. Run six fresh owned services: native_first → OLD first → NEW first → NEW
+   repeat → OLD repeat → native_repeat. Each receives128/8192/20000-token
+   synthetic inputs and two deterministic retained benchmark prompts, with
+   two serial passes and one concurrent pass. Normally90 requests/container,
+   each16 output tokens. A missing/unsupported real-prompt shape does not stop
+   independent synthetic/native controls, but the final result stays partial.
+   Original benchmark questions are not scored from these16-token probes.
+
+After `git pull`, the retained OLD binary would reject the newer complete
+`csrc` fingerprint even though the production kernels match. The entry
+therefore finds which historical Git revision exactly matches the signed
+build's full source map, creates an isolated detached worktree inside its
+output directory, and launches **that revision's service Python** with the
+original absolute build manifest. It verifies the native argv and package
+origin before startup. The strict loader remains unchanged; nothing is rebuilt
+or copied over a native installation. The worktree is retained as evidence.
+Current diagnostic revision, selected historical service revision, build and
+PT identities are all recorded separately.
+
+Sink1024/recent2048, K.96/V.92, MTP3, TP4, graph mode and16384 budget are kept;
+each arm uses an isolated fresh compilation cache. Native arms deliberately
+disable OSCAR via the existing native entry, and report MTP counters; absence
+of OSCAR traces is not advertised as independent native graph-replay proof.
+Candidate arms retain all four-rank route/allocation checks. All owned services
+must clean up and release memory; failure of those gates withholds later arms.
+An independent numerical/request arm failure is retained while other safe
+arms can run, avoiding another round of copy/paste. No other service is killed.
+
+Output is under `oscar-accuracy-diagnosis-<UTC>/`. Detailed HTTP responses,
+logs, source identities, scoring evidence and per-position comparisons remain
+there; `summary.txt` and final `DIAG_*` lines are the bounded handoff. The second
+container automatically compares compatible completed arms from the first.
+Six-hour outer deadline, per-request deadlines and owned process-group cleanup
+apply. These are diagnostic limits, not performance measurements.
+
+Local validation:71 focused host tests passed, including real Git worktree
+creation without moving HEAD, real isolated service-wrapper imports/argv,
+all-six-arm orchestration and independent failure cleanup, and the real shell
+entry in CPU-only mode. The recognized ASTs were also checked against primary
+AISBench source on the development host. No new NPU/model run was performed
+by the agent; this new six-arm batch still requires the user's execution.
+
+## Returned per-position scores (2026-11-03)
+
+The latest user output compares the twelfth generated token (zero-based11)
+of the8192-token request at the same position and reported prefix:
+
+| Environment / execution | OLD first probability | NEW probability | OLD repeat probability |
+| --- | ---: | ---: | ---: |
+| New / serial | 99.762148% | 97.996715% | 99.652430% |
+| New / mixed | 99.701606% | 98.866104% | 99.676396% |
+| Old / serial | 99.645091% | 99.561702% | 99.727469% |
+| Old / mixed | 99.688431% | 99.803738% | 99.754248% |
+
+In the new environment the PT change at this position exceeds the observed
+OLD restart difference in both execution modes. This is a concrete lead for
+a PT/execution interaction, not proof of a commit effect: only one NEW service
+instance had been run per environment, and build/cards/native execution differ.
+The new six-arm sequence adds the missing NEW repeat and native controls.
+
+At128 tokens, serial OLD restart changes the second token's probability from
+70.165039% to65.654213% in the old environment and63.726394% to61.317773% in the
+new one. These requests and their16 outputs fit inside the sink; no INT2
+history is consumed. This variation cannot be explained solely by historical
+INT2 clipping/reader arithmetic. BF16 rotation, exact-window reading, native
+model/state execution and reporting still remain in scope; it does not clear
+those components or establish their fault. The long synthetic prompts repeat
+the same river paragraph and strongly favor the sampled continuation, so
+unchanged token strings were never a strong test of the quality regression.
+
+The returned benchmark schemas now confirm127 reference answers on both
+sides. Raw prediction rows contain gold/id/origin_prompt/prediction/success/
+uuid/data_abbr; result files contain only four aggregate accuracy fields.
+There are no retained per-question correctness flags in these files. The new
+offline scoring phase must therefore verify the original parser and reproduce
+aggregate accuracy before interpreting per-question changes.
+
+## Completed old/new/old model diagnostics (2026-11-03)
+
+The user returned `MODEL_DONE` for both complete three-arm runs:
+
+- New build `6a4ab92e`, devices4–7:
+  `/softwarePlatform/l00918739/oscar-model-regression-20261103T060232.818245Z/report.json`.
+- Old build `dbb823ca`, devices0–3:
+  `/softwarePlatform/l00918739/oscar-model-regression-20261103T075738.337949Z/report.json`.
+
+Both report completed/error=null. Each executed old_first → new → old_repeat,
+with six requests per arm (128/8192/20000 tokens, serial and mixed). In every
+reported contrast, generated token strings agree, while complete score records
+differ. The second run additionally compared all18 same-arm/same-PT requests
+across environments, again with no token-string changes. Completion means the
+diagnostic's route/cleanup and input-preservation gates passed; it does not
+measure LongBench accuracy or certify every memory/async execution path.
+
+| Maximum absolute chosen-token logprob difference | Old build | New build |
+| --- | ---: | ---: |
+| OLD PT restart repeatability (6 pairs) | 0.0664483905 | 0.0385290980 |
+| OLD first → NEW PT (6 pairs) | 0.0229511480 | 0.0795781612 |
+| OLD repeat → NEW PT (6 pairs) | 0.0557290316 | 0.1181072593 |
+| Serial → mixed, all three arms (9 pairs) | 0.0622834861 | 0.1182668507 |
+
+Same-PT cross-environment chosen-token maximum:0.0962513387. The corresponding
+common top-five candidate maximum is3.6780610085 (mixed_8192,step11,` meas`).
+Within-build top-five maxima also vary under restarts (old3.5386674404,
+new1.8067893982). Large top-five candidate gaps must not be described as
+chosen-token gaps or accuracy losses. Aggregate maxima need not occur at the
+same request/token; subtracting them does not isolate a PT effect. There is
+only one NEW arm per environment and two OLD arms, not a distribution of
+restart noise or a statistical significance test.
+
+These short repetitive synthetic requests did not reproduce differing output
+strings. They neither establish a new-build regression nor clear PT, window,
+quantization, long autoregressive propagation, or historical compiled-cache
+effects. The source comparison of native Ascend rejection_sampler preserves
+raw target logits for logprob reporting when using raw mode; the local OSCAR
+sampling patch changes greedy acceptance/output, not the reported score tensor.
+The inherited base sampler implementation is absent from the pinned reference
+tree, so this is an interface audit, not end-to-end proof of score reporting.
+
+Next use the already-saved per-token chosen scores and first-step top-five
+distributions from both completed runs, with the existing benchmark JSON
+schemas/record counts, in one CPU-only read. This separates the128-token
+no-INT2-history control from the8192/20000-token cases and avoids comparing
+unrelated worst-token maxima. The benchmark schemas identify whether original
+per-question evaluator results are retained; no new answer parser is assumed.
+No model rerun or script replacement is needed for that extraction. These
+conclusions use the user's terminal summaries; the remote full reports have
+not been read locally. Production, CANN, configs and tolerances remain unchanged.
+
+## Verified first-arm model observations with the same PT (2026-11-03)
+
+The user returned `oscar-model-inspection-20261103T045013.854446Z.json`.
+Both six-response first arms now pass the independent route/allocation
+reassessment, with cleanup/resource release passed and saved inputs unchanged.
+Receipts were recovered from the respective retained server logs (new:line400,
+old:line397). Original run statuses remain failed; no missing arms are promoted
+to completed. The two earlier memory-admission failures contain no responses
+or service traces and contribute no numerical evidence.
+
+Both reported first-rank layouts match:17 layers/owners,162 physical blocks,
+2688 tokens per physical block,817152 native-page bytes,3173400 snapshot bytes,
+3173408 snapshot allocation stride, and8739565632 separate snapshot bytes.
+All four ranks are checked before route_status passes. This confirms the
+reported separate-allocation geometry and resolves the diagnostic's obsolete
+page-size assertion; it does not establish the absence of every runtime
+memory/synchronization defect or the benchmark's accuracy cause.
+
+Both first arms use the OLD9aaebb27 PT. Across builds/environments, all six
+paired requests have identical reported generated token strings, but none
+have identical complete score records. Maximum common-prefix chosen-token
+logprob difference is0.0657469630241394; the maximum common top-candidate gap
+is3.1038646697998047 for the top-five candidate ` measurement` at step15 of mixed_128
+(new-build logprob-3.9025368690490723 versus old-7.006401538848877).
+Serial-versus-mixed chosen-token maxima are0.013959705829620361(old build)
+and0.08163952827453613(new build), with unchanged generated token strings in
+all three comparisons per build. These are descriptive maxima, not model
+accuracy changes or significance tests. Since devices, service instances and
+native scheduling can differ, the observations do not isolate a commit effect.
+
+At that point, the remaining planned experiment was the old PT → new PT → old PT
+three-service sequence in each original container. It measures within-build
+PT effects together with restart-repeatability and serial/mixed controls,
+then pairs completed runs across environments. Each invocation uses18 short
+synthetic requests; no AISBench or full quality rerun. The recovered first-arm
+results could not substitute for the then-unexecuted new-PT and repeat arms.
+Those arms have now completed; see the newer section above. The following
+command is retained as the historical invocation, not a request to rerun it.
+The already-transferred repaired script supports this sequence; no further
+script transfer or source change is needed for the next command:
+
+```bash
+python3 /softwarePlatform/l00918739/probe_model_regression.py --repo /workspace/new_oscar_ascend --shared-dir /softwarePlatform/l00918739 --historical-window
+```
+
+Each configured four-card group must be idle and its port free. This starts
+three owned services sequentially and retains full logs with compact terminal
+output. Current sink2024 is overridden only in the diagnostic copy; both
+archived benchmark configs remain confirmed as1024/2048. Production code,
+CANN, clipping and numerical tolerances remain unchanged. No new local tests
+were needed for recording these user results; the40 previously passing tests
+remain the current local validation evidence.
+
+## Returned saved-model inspection and receipt discovery repair (2026-11-03)
+
+User report `oscar-model-inspection-20261103T033320.007341Z.json` verifies
+six raw HTTP responses in each completed first-arm request set, with cleanup
+and resource release passed. Both original runs remain failed. Both retained
+historical effective configs show sink1024/recent2048; the current old-container
+sink2024 is therefore not evidence that the historical benchmark window differed.
+Each first arm used the OLD matrix9aaebb27; no new-PT/repeat arm has executed.
+
+For each build, all three serial-versus-mixed comparisons preserve generated
+token strings, while no complete response/logprob record is identical.
+Maximum common-prefix top-candidate logprob differences are2.5614285469055176
+(old build) and3.167304515838623 (new build). These maxima need not concern
+chosen tokens and do not quantify an accuracy regression. The old inspector
+withheld cross-build comparisons because route reassessment failed, so pairs=0
+means no comparison was produced, not equal or different outputs.
+
+The compact summary also hid the new allocation failure behind the first two
+legacy layout errors. The original inspector is repaired to print allocation
+errors and first-rank source/geometry evidence separately. Verified HTTP
+comparisons now remain available even when route checks fail; both route and
+cleanup statuses accompany every pair, with no promotion to acceptance.
+Chosen-token, first-step and worst top-candidate logprob differences are
+reported separately and remain restricted to matching reported prefixes.
+
+A further local reproduction calls the real `target_cli.main` model-option
+resolution and `snapshot_budget.report`: adding model_resolution moves the
+effective config and snapshot JSONL into TemporaryDirectory, which is removed
+when the owned service exits. The unchanged runtime prints the same JSON to
+server.log. The inspector now reads both sources, deduplicates identical
+records and retains source-line provenance. It still rejects missing or
+conflicting receipts, invalid geometry/strides/byte totals and graph failures.
+This supplies a concrete receipt-discovery bug; the user run's precise failure
+must still be confirmed from recovered records.
+
+The unnecessary versioned transfer copy was removed at the user's request;
+`tools/probe_model_regression.py` remains the single maintained file. No saved
+user evidence was deleted. Local checks:39 targeted tests passed in2.66s,
+plus the real target_cli temporary-directory reproduction passed in0.09s
+(40 distinct tests). The next user action is the same CPU-only --inspect-saved
+command after replacing that original shared script; no model restart is needed.
+
+## Post-request layout-validator failure and saved-run recovery (2026-11-03)
+
+The returned summaries show two early attempts stopped by the diagnostic's
+90% free-memory requirement. Later runs
+`20261103T021431.775782Z` (devices4–7, build6a4ab92e) and
+`20261103T025602.912375Z` (devices0–3, builddbb823ca) reached the
+post-request route check. Each reported68 invalid native cache-layout entries
+(16 FULL layers plus one MTP layer on four ranks). The script reaches that
+check after its six first-arm HTTP responses validate and owned-service
+cleanup/resource-release checks succeed. It then stops, leaving the first arm
+marked running in the failed report; new-PT and repeat arms have not run.
+The actual saved HTTP/telemetry files still require offline inspection.
+
+Source audit found an obsolete predicate in `tools.service_probe.evaluate_telemetry`:
+`snapshot_bytes_per_page <= page_bytes`. `SnapshotLayout` explicitly allocates
+separate component slabs when native padding is insufficient. For the tested
+D256/local-KV1 window,3075 retained rows require3,173,400 bytes and a3,173,408-byte
+aligned allocation allowance per page, independently of native page capacity.
+A local fixture using the real layout class reproduces all68 false errors.
+This establishes a validator defect, not a model numerical defect or the exact
+saved-field values from the user runs.
+
+Only the standalone diagnostic is changed. Its replacement check pairs every
+worker PID and distinct FULL storage owner with `snapshot_allocation` receipts,
+verifies window geometry, component strides, owner counts and native/separate/
+total byte accounting, and preserves every TP/FULL/MTP/graph requirement.
+An obsolete layout error is removed only after all four ranks' independent
+allocation checks pass. Original validator errors are retained in the report.
+The general service helper, production/runtime/CANN and numerical tolerances
+are unchanged. This checks reported allocation geometry, not memory contents.
+
+`--inspect-saved` reads both builds' existing runs in one invocation, with no
+NPU access, service launch or resume. It authenticates each saved response
+against its raw HTTP response and saved prompt/payload, compares serial/mixed
+results and eligible same-PT observations across runs, and records current,
+diagnostic and available archived window settings. Both original failures and
+all input files are preserved; the inspector writes a separate report and
+prints compact SAVED_MODEL/SAVED_PAIR/SAVED_DONE lines. The current0–3 config
+reports sink2024 and the diagnostic copy1024; this alone does not establish
+the October benchmark's window. Missing archived configs remain missing.
+
+```bash
+python3 /softwarePlatform/l00918739/probe_model_regression.py --repo /workspace/new_oscar_ascend --shared-dir /softwarePlatform/l00918739 --inspect-saved
+```
+
+Future diagnostic launches use the existing quiet service-log mode: complete
+logs remain saved, while progress and detected worker failures stay visible.
+Route error text is bounded; full errors remain in report.json. Memory readings
+are saved and printed without changing the original admission threshold.
+Local checks:34 targeted tests passed in2.60s; one additional transferred-script
+CLI test passed in0.22s (35 distinct tests), including corrupted allocation/HTTP
+rejection and preservation of original failures. Actual saved-run comparison
+and corrected full-model execution remain pending user results.
+
+## Model diagnostic preparation failures and repair (2026-11-03)
+
+The user returned two failed invocations. Neither reached `MODEL_ARM_START`
+or launched a service; both phase results have exit code1 and completed cleanup.
+The first (`20261103T010322.461785Z`) failed at offline bundle validation:
+`rotation computation requires NPU; CPU is permitted only with testing=True`.
+This was a diagnostic bug: `repackage` selected CPU but passed its default
+`testing=False`; the earlier host test explicitly passed `True`, missing the
+actual worker call path. The second (`20261103T010411.307990Z`) failed the
+`sink_tokens=1024` configuration requirement. The old error omitted the actual
+value, so it does not establish what window was configured, nor that the
+historical benchmark used a different window.
+
+The repaired standalone script keeps production loading unchanged. Offline
+`load_active_artifact` explicitly uses CPU validation with `testing=True`,
+after rejecting test-only artifact/calibration flags and reconstructing the
+pair with `testing=False`. It publishes the unchanged original artifact;
+no CPU inference fallback or serving test flag is introduced. Tests now call
+the same default `repackage` signature as the worker, including rejection of
+test-only metadata and non-orthogonal constants.
+
+The revised command explicitly supplies `--historical-window`: only the
+in-memory diagnostic config copy receives sink1024/recent2048. Current values
+and all other checked configuration mismatches are printed together as
+`MODEL_CONFIG` and saved in `configuration.json`. `target.json` is never
+modified. The two previously identified `effective-target.json` files are
+also read if retained, with hashes and contents recorded; absence stays
+missing evidence. They are not silently selected as the current configuration.
+Preparation failures now emit `MODEL_DONE` with `service_started=false` and
+save a failed report, instead of omitting the summary entirely.
+
+Local validation:21 targeted host tests passed in2.22s, covering default CPU
+bundle validation, rejected constants, explicit window override and unchanged
+argv/source files, all mismatch reporting, parent/worker option forwarding,
+serial/mixed request failure cleanup and actual OS-signal child cleanup.
+The corrected script still requires user execution on the target. These
+preparation failures provide no full-model numerical or accuracy evidence.
+
+## Project-level follow-up: numerical and storage boundaries (2026-11-02)
+
+The user explicitly requests checking combinations of layout, alignment,
+PT generation, clipping and quantization, including sink/recent. Equal source
+hashes do not exclude a latent defect exposed by different matrices, tensor
+contents, allocation or execution order. This follow-up traces the complete
+calibration → TP selection → BF16 centering/rotation → clipping/INT2 writer →
+physical storage → source selection → FP32 merge → final inverse chain.
+
+### Newly returned historical build evidence
+
+Both historical service logs contain a build record. Their recorded production
+source hashes and environment are equal; the only additional source entries
+are three files under `experiments/native_exact_current_20261028`. These are
+not compiled by the production CMake target. The build fingerprint scans this
+experimental tree too and is incorporated into the kernel library SONAME;
+therefore changed library/file hashes alone do not establish changed kernel
+instructions. No instruction-level binary equivalence is claimed.
+
+Model selection, CPU parallelism and parsed engine configuration compare
+equal; runtime configuration differs only in devices/port, as the user stated.
+Both report native attention block768, 3.76% mamba-page padding, 10.29GiB
+available KV memory and 386066-token capacity. Both show the same allocator
+32-byte-padding warning; it is not evidence of a newly introduced alignment
+change. Both have four sampler-fix markers and no prefill/prefix-fix markers.
+
+The old compile cache was reused, the new cache was fresh. Only the new cache
+identity receipt survives in the collected namespace. All three collection
+snapshots identify the same hostname and mount namespace, so they do not
+establish that both containers' private cache directories were inspected.
+This does **not** negate the two build records recovered from shared logs.
+Historical native loaded-code identity and numerical equivalence remain more
+limited than a matching build receipt. Post-test external kills remain excluded.
+
+### Sink and recent: precise storage versus unused compressed copies
+
+`integration/official_math.py:store_rotated` supplies the same *unclipped*
+BF16-rotated K/V as both quantizer input and exact-window input. Centering is
+BF16 K subtraction before rotation; it is not applied to V or repeated on
+reading. `store_aligned_int2.cpp` clips a UB copy for INT2, then separately
+reads `originalK/originalV` for snapshot DMA. It does produce a packed copy of
+sink/recent tokens; the existence of that copy does not mean it is consumed.
+
+For cached context C, the active reader uses:
+
+- exact sink `[0, min(1024,C))`;
+- INT2 history `[min(1024,C), max(min(1024,C),C+1-2048))`;
+- exact cached recent `[max(min(1024,C),C+1-2048), C)`;
+- exact current `[C, query_position+1)`.
+
+Thus steady single-token decode uses 2047 cached recent tokens plus the
+current token. The cut stays fixed within a forward; later rows of q4 or
+prefill can have more than2048 exact recent/current tokens in total. This is
+the explicitly implemented fixed-per-forward policy, not a sliding cut at
+every query position. The storage ring has2051 slots, reserving three extra
+positions for MTP writes, and is separate from the1024 sink slots.
+
+All three production reader sources have identical `LogicalPosition` and
+`Physical` method bodies after whitespace normalization. `LoadWindowRuns`
+differs only in the scratch-view extent (`Get<float>()` versus
+`Get<float>(128)`), not the address or tag formula. This is source evidence,
+not execution of C4/C16's distinct shared-workspace synchronization.
+
+The writer uses144-byte packed rows and160-byte UB rows; K codes0:64, V
+codes64:128, FP32 `(scaleK,zeroK,scaleV,zeroV)` at128:144. Matching reader
+unpack uses those offsets. A2 DataCopyPad documentation permits unaligned GM
+addresses and pads each UB row to32bytes. Exact D256 BF16 rows are512bytes;
+the separate snapshot component slabs preserve that alignment. Native raw
+storage is SoA (all conv pages, then SSM pages), and packed addressing uses
+`num_blocks*conv_bytes + physical_page*ssm_bytes`, not an AoS page offset.
+The legacy `SlotLayout` component-offset properties do not describe striped
+144B storage, but they are not called by this production path.
+
+### Checks of other interacting boundaries
+
+- Calibration captures the native attention input after projection/RoPE,
+  checks one real unchunked prompt and its order, and excludes padded tokens.
+  Fitting groups Q heads with their KV head and assigns matrices/means by
+  logical TP rank. Runtime uses that same rank, not the physical NPU ID.
+  Both recovered PTs pass identity/shape checks; their numerical influence is
+  not dismissed merely because the recipe is unchanged.
+- Scalar clips remain K=.96/V=.92 (D256 order-statistic indices245/235),
+  followed by FP32 scale/normalized-zero and INT2 half-up code assignment.
+  The active reader uses mode0 FP32 dequantization followed by BF16; retired
+  per-head recipe4 selection is not enabled. Raw snapshots bypass clipping.
+- Q scratch is reused for the final inverse only after attention; the K/V
+  rotation buffers consumed by the delayed writer are distinct. Mixed request
+  partitions finish their reads/stores before sequential scratch reuse.
+  Prepare reuse is scoped to native forward-context identity, stream and
+  disjoint token/task spans. No host-proven alias defect was found here;
+  actual graph replay and asynchronous device ordering remain separate checks.
+
+214 existing host tests passed in this follow-up (8.33s), covering lifecycle,
+TP centering, runtime, rotation calibration, head clipping and prepare reuse.
+This overlaps prior counts and must not be added as214 new unique tests.
+
+A target-geometry diagnostic now builds on the existing CPU-debug harness:
+`tools/audit_sink_recent_cpu.py`. It checks the actual compiled writer,
+prepare, q4/q1 readers and merge against the frozen independent reference,
+with sink1024/recent2048, permuted pages, physical block2688/2304, ring/page
+boundaries, retained MTP high-water writes, padding and nonfinite rejection.
+It also deliberately corrupts **valid but unused INT2 V mirrors** while
+preserving exact snapshots. **All four cases passed**, and both clean/poison
+pairs produced bitwise-identical merged outputs. Writer packed bytes,
+unclipped raw K/V and tags matched the independent expected bytes exactly.
+Maximum FP32 merged-output absolute errors were3.8147e-6 (q4) and1.90735e-6
+(q1); LSE errors were0. Reader inputs and allocation guards stayed intact;
+all eight prepare/execute phases exited0 and no SDK `[ERROR]` appeared.
+The existing CPU-debug executable was rebuilt from current sources with
+`cmake --build build/official-cpu --target oscar_official_decode_cpu --parallel 2`.
+Final results are recorded in
+`reports/accuracy_regression_20261031/sink_recent_cpu_20261102/summary.json`;
+CPU-debug does not certify true device races, graph replay or model quality.
+C4/C16 shared pipelines were inspected in source but were not executed by
+this new sink1024/recent2048 numerical matrix.
+
+### Verified interaction, not established score attribution
+
+`window_partition_witness.py/json` repeats the chunk-dependence experiment
+with the actual1024/2048 policy. For the same synthetic query at6000 and the
+same BF16 K/V, input partitions `[6001]` and `[4096,1905]` change token1500
+from exact current to INT2 history. The first output changes from0.197265625
+to0.330078125 (max_abs0.1328125). An all-BF16 split control is bitwise equal;
+separate sink-token512 and recent-token4095 controls also remain equal.
+
+This demonstrates a real interaction between chunk boundaries and precision
+tiers without changing PT, clip settings or input tensors. It does not run
+the scheduler/GDN/model, establish that the tested services used different
+partitions, or explain the observed top3 drop. It is not a reason to adjust
+RPS, budgets or windows. Coupling this effect with different PTs is plausible,
+but its benchmark contribution remains unmeasured.
+
+## Corrected service evidence and user clarifications
+
+The first supplied c871 service excerpt was the wrong run and is superseded.
+The corrected c871 log covers 2026-10-28 08:33–12:54, matching its accuracy
+client; the 9f log covers 2026-10-30 01:11–05:35. User confirms the later
+worker deaths were deliberate external termination **after** testing; exclude
+them from the accuracy investigation. No live-service binding is expected
+once the service has stopped.
+
+Both actual launches report APC **off**, recipe3/perhead_center, scalar clip,
+FP32 metadata, BF16 attention, token budget16384 and the same model config
+hash. User explicitly confirms target.json differs **only** in physical NPU
+IDs and port: old0–3/9090 versus new4–7/1010. Do not request another config
+check or infer a window-size difference from the modified-file marker.
+
+All six supplied current source hashes match the locally audited plugin,
+prefill hook, native GDN, native GDN builder, runner, and the authenticated
+native mamba-preprocessing reference. Current disk identity does not certify
+historical loaded binaries. Neither log contains PREFILL_STATE_FIX or
+PREFIX_CHECKPOINT_FIX. More decisively, with APC=False/mode=none/MTP the old
+and new predicates both return true; after predicate-name normalization both
+hook bodies are AST-identical. `audit.py` executes those native predicates
+and verifies body identity. Actual resolved mamba mode was not printed in
+the supplied excerpts. Follow-up execution of the pinned native
+`MambaModelConfig.verify_and_update_config` proves that APC-off forces
+`none` from all three starting values (`none`, `align`, `all`). The Ascend
+adapter calls that method first; its subsequent align override requires a
+KV-store connector, which this launch CLI does not configure. This further
+weakens the changed align predicate as an explanation, subject to the
+historical native module actually matching the reference.
+
+The corrected logs **do not** have equal PT matrix hashes:
+
+| Evaluated revision | Matrix SHA256 |
+| --- | --- |
+| c8712740 | `9aaebb27f754160c56531538e21a4be52944db45edc058000d3f50926dc3b511` |
+| 9f29433 | `dcc7720d726b1e3802ee016181c83b23e92eb06cb13b8d43cb8ebdc317ef530a` |
+
+Both log the same artifact pathname, recipe, model fingerprint and
+`official_qqt_sst_cache/reused=true/model_forward_executed=false`. Thus neither
+evaluated startup generated new matrices. Same pathname across historical
+checkouts/containers is not proof of the same file contents or of an overwrite.
+`rotation_matrix_digest` hashes sorted tensor contents converted to FP32,
+excluding PID/path/capture metadata; it is not a file-provenance-only mismatch.
+For this recipe the fitted pair constructs Rk, Rv and k_mean. The hash alone
+does not locate the changed component, quantify BF16/INT2 output error or
+establish the cause of the 2.36-point drop.
+
+Calibration preparation, fitting, publication, loading and digest code are
+unchanged between commits. Cache identity encodes model/recipe/prompt settings,
+not the resulting matrix digest. Publication/loads authenticate a coherent
+K/V/combined generation under a file lock, but do not enforce the same
+generation between separate launches. The committed reference is explicitly
+warning-only and belongs to an older comparison; do not substitute it for
+the actual c871 artifact or silently change serving policy.
+
+43 additional rotation identity/cache/pair tests passed, bringing local
+verification to **300 tests + 6 subtests**. PT files and retained captures
+from these two services are unavailable locally; the user subsequently
+recovered both PTs and ran the comparison described below. The user disputes treating PT variation as the major
+cause without measuring its effect; this investigation does not do so.
+
+The script the user pointed to is `scripts/check_capture_repeatability.sh`
+(`tools/check_capture_repeatability.py`). It starts two native engines with
+OSCAR disabled, compares retained Q Gram/K/V tensors for A↔B/old↔A/old↔B,
+and verifies production PT files were untouched. It **does not fit two PTs**,
+compare their INT2 attention results, or establish model-score causality.
+It has no read-existing-results CLI mode; saved `report.json`/`summary.txt`
+can be read directly without re-running it. No saved report from this check
+was found in the local workspace. Do not request its expensive device runs
+merely because the script exists.
+
+### Next diagnostic: one shared NPU batch
+
+`tools/probe_accuracy_pipeline.py` is a single transferable file that imports
+the existing reference/loader modules from `--repo`. Copy it once to shared
+storage, then run the same invocation in the old and new containers:
+
+```bash
+python3 /softwarePlatform/l00918739/probe_accuracy_pipeline.py --repo /workspace/new_oscar_ascend --shared-dir /softwarePlatform/l00918739
+```
+
+It authenticates the two already recovered PTs by their actual benchmark
+matrix digests, selects the first physical NPU from that container's
+`configs/target.json`, and loads its existing verified extension/kernel
+artifacts. It does not rebuild, change serving settings or start the model.
+An inherited conflicting device selection is an explicit error. Reports and
+full logs get unique timestamped directories under the shared path; numerical
+failures retain tensors; successful cases retain sampled outputs for subsequent
+cross-container comparison. `PIPELINE_DONE` includes per-reader pass counts,
+maximum oracle errors, and paired PT summaries, so the user need only return
+that line and `PIPELINE_RUN`. The child has a 1800s deadline and owned-process-group
+cleanup. Numeric failures continue to independent cases if device sync is
+healthy; a device-context failure stops and preserves partial evidence.
+
+There are 64 cases: four declared layer/head anchors (23/0,35/2,55/1,63/3),
+both PTs, all four q1/q4/C4/C16 readers, and production versus clip-off control.
+The anchors include sensitive points in the returned PT proxy and collectively
+cover all four global KV heads. This is not all 64 layer/head combinations.
+Physical blocks 2688/2304 and 16-byte-offset packed allocations are covered.
+Each case checks actual NPU BF16 rotation against the CPU reference, then
+checks packed bytes/raw snapshots/tags from the actual history writer against
+an independent golden constructed from the checked rotated input tensors.
+
+Attention checks use the exact production cutoff `max(min(S,C),C+1-R)`,
+permuted virtual 128/physical pages, separately poisoned unused sink/recent
+K and V INT2 mirrors,
+positive mature-cluster counters for C4/C16, padding/finite/status domains,
+three identical eager runs, graph replay, and changed Q/current-V replay.
+The current writer executes **after** attention, including long C16 chunks,
+and its complete resulting cache bytes are checked. q1 also receives a native
+length retaining rejected tokens, so its position must come from the slot.
+Guarded allocations and readonly inputs are checked. Attention oracle samples
+first/group-boundary/last active query rows; statuses and repeat/poison/graph
+equality cover every output row. It does not claim a dense oracle for every
+C16 row. Graph capture includes prepare/read/merge/inverse/current-write; the
+initial PT rotation is tested separately, not as part of the full model graph.
+
+Local validation: 13 fixture/metadata/ABI tests passed in 13.03s; CLI help
+works from an external copied path; missing PTs fail before any NPU query,
+with exit code 1 and the traceback preserved in the phase log. All eight
+imported project modules exist in both tested revisions. This new NPU batch
+has not been executed by the agent. Matching results across the two containers
+would narrow kernel/layout/graph explanations but would not prove model-score
+causality, native GDN correctness, TP collectives or all-device consistency.
+
+Audit correction: the earlier `compare_oscar_pts.py` CPU proxy used
+`context-recent` as its exclusive history end, one token short of the actual
+`context+1-recent` cutoff. Preserve the user-returned numbers as that proxy's
+results; they must not be described as an exact production-boundary replay.
+The new diagnostic and the 1024/2048 partition witness use the actual cutoff.
+
+### Returned paired NPU batch (2026-11-02)
+
+User ran the exact saved-build diagnostic in both containers. Old build
+`dbb823ca3347bbc964110543ee72813a0bc0a570ec39912ff0ff4fee75951750`
+used physical device 0, directory `oscar-pipeline-20261102T105414.500210Z`;
+new build `6a4ab92e120b9faba80d0ee2415c52c0eec87d2bcb384b495b4070ee14ecbde1`
+used device 4, directory `oscar-pipeline-20261102T105421.001882Z`.
+Both directories are under `/softwarePlatform/l00918739`. Each ran all 64
+cases and returned exit 1, with no timeout and completed process cleanup.
+
+All **32 production-clip cases passed in each build**, including exact writer
+bytes/snapshots/tags, individually poisoned sink/recent K and V mirrors,
+repeated eager execution and changed-input graph replay. The printed per-reader
+maximum output errors match across builds: q1 `3.0517578125e-05`, q4
+`6.103515625e-05`, C4 `0.000213623046875`, C16 `0.00018310546875`;
+maximum LSE error `9.5367431640625e-07` in all families. The 16 printed
+production PT-pair summaries also match; largest relative-L2 difference is
+`0.02882777713239193` at L23/H0/q1, maximum absolute difference `0.0262451171875`.
+Identical summaries do not establish bitwise equality across containers;
+the full-output hashes and sampled tensor files were saved for that check.
+
+All **32 clip-off controls failed in each build** at
+`history writer differs from independent bytes: raw`, before attention and
+graph checks. The binding, kernel and frozen reference explicitly permit
+clip=0, so this cannot be dismissed as an invalid control setting. The terminal
+message does not reveal whether codes, FP32 metadata or addresses differ.
+No tolerance was relaxed, no golden changed, and no production kernel was
+modified. This is an observed diagnostic failure shared by both builds, not
+evidence that production clipping changed or caused the model-score regression.
+
+`tools/inspect_accuracy_pipeline.py` is a CPU-only single-file follow-up. It
+automatically finds a complete pair with these build/PT identities and matching
+diagnostic-script identity; recomputes every saved clip-off golden; distinguishes
+prefix/unwritten corruption, packed K/V code changes, metadata bit/ULP changes,
+decision-boundary changes and resulting BF16 dequant differences; compares all
+32 recorded full-output hashes and saved production samples across builds; and
+compares all 32 failed writers' rotated inputs/actual/golden hashes across builds.
+Arithmetic variants are reported as hypotheses, never as device-instruction
+proof or a reason to change the original FAIL verdict. All input files are
+hashed before/after inspection. Full detail is saved; console output is bounded
+to aggregate counts and the first failure's arithmetic details per build.
+
+Copy the inspector once to the shared directory and execute once in **either**
+container with its service Python environment:
+
+```bash
+python3 /softwarePlatform/l00918739/inspect_accuracy_pipeline.py --repo /workspace/new_oscar_ascend --shared-dir /softwarePlatform/l00918739
+```
+
+Local inspector validation: 10 host tests passed, including deliberate metadata
+ULP, code-plane, prefix, unwritten-page and NaN corruption; bad-golden and
+incomplete/mismatched-run rejection; full paired saved-file processing with an
+intentional cross-build output change. Actual remote tensors are not available
+locally; their classification remains pending. Model-score causality remains
+unconfirmed; production, contracts, PTs and serving settings remain unchanged.
+
+### Returned saved-tensor inspection and remaining service scope
+
+User returned `oscar-pipeline-inspection-20261102T112054.462575Z.json`:
+
+- All 64 case input identities match across builds. All 32 production full-output
+  hashes and all 32 saved samples match exactly; sample max-abs difference is 0.
+- All 32 clip-off writer input, actual-byte and golden-byte hashes also match
+  across builds. The failure is shared by the old and new implementations for
+  these inputs, not a differential build/layout failure in this diagnostic.
+- Each build has 241 K-code and 262 V-code differences from the independent CPU
+  golden, aggregated across the 32 clip-off cases (not unique model tokens).
+  Every difference is within 1e-5 of a CPU quantization decision boundary.
+  All metadata bits match, including all four scale/zero fields; all prefix and
+  unwritten bytes match. The first case's maximum distance is 1.1920928955078125e-7.
+- A one-code change is not necessarily a tiny dequantized error: observed maximum
+  BF16 value differences are 0.5615234375 for K and 0.680908203125 for V. The exact
+  contract failure remains a failure. No rounding epsilon or relaxed byte gate
+  was introduced. Device intermediate division/addition values were not captured,
+  so the precise instruction-level cause is not established by these dumps.
+
+The device result covers the declared one-request/single-split synthetic cases,
+not all native mixed batches, multi-split reductions, current-only FIA, GDN,
+TP collectives, or model-layer propagation. It materially narrows the evidence
+but cannot justify a general declaration that all layout/quantization paths are
+correct or that PT generation caused the original top3 difference.
+
+Further host audit followed production `OscarAttentionImpl.forward`, mixed
+request slicing, projection scratch, mean subtraction, all-source rotation,
+final inverse and delayed store. New `test_official_mixed_buffer_lifetime.py`
+executes those actual Python paths with checking CPU device-op doubles:
+q4/C4 mixed batches, sink1024/recent2048, contiguous and strided joint QKV views,
+two differently rotated/centered layers sharing scratch, two successive steps,
+and prepare reuse both on/off. All four cases pass; original projections,
+rotated K/V consumed by the writer, per-request positions, padding and arena
+addresses are preserved. This is host ownership/wiring evidence, not another
+NPU numerical or native-model result.
+
+The next missing evidence is the original per-question benchmark artifacts.
+The two local client logs identify all 20 exact run directories under
+`/workspace/benchmark-3.1-20260119-master/outputs/default`. None of those
+per-question artifacts is available in the local project. A standalone
+`tools/collect_benchmark_regression.py` searches `/workspace` and the shared
+directory for both dates, reads archived predictions/configs, hashes prompts
+and golds, records response length and saved finish/token/correctness fields,
+and merges immutable collection files from multiple container namespaces.
+It never executes saved Python or reruns a benchmark; archived config literals
+are explicitly not proof of the effective request settings. Missing correctness
+or prompt identity stays unknown, with no invented answer parser or ordinal
+matching. Conflicting saved copies remain ambiguous rather than selecting one.
+
+Transfer that single file to shared storage and use the same command in either
+container; if the first collection lacks either date, run it in the other
+container to merge the additional evidence automatically:
+
+```bash
+python3 /softwarePlatform/l00918739/collect_benchmark_regression.py --shared-dir /softwarePlatform/l00918739
+```
+
+The collector's seven tests and four new mixed-buffer tests pass (11 tests,
+2.10s). Tests include an actual external-copy CLI run over two simulated
+container collections, archived-input preservation, missing/schema/conflicting
+evidence, field extraction and refusal to execute saved config code. Production
+and frozen numerical contracts remain unchanged; root cause is still unconfirmed.
+
+### Returned benchmark archives and next full-model diagnostic
+
+The user returned two collections, merged in
+`oscar-benchmark-regression-a25410c4d75a4ac0a832e03c7760affb.json`.
+All 20 requested runs have one unambiguous 127-record prediction file,
+no reported read errors and no empty responses. The saved prompt/hash keys
+match across all runs (`same_prompt_gold_set_all_runs=true`). Every question
+has varying response hashes within each ten-run cohort. Nonzero archived
+temperature0.01 means response variation alone is not proof of a race.
+
+The four extracted config literals agree: `ignore_eos=false`,
+`max_out_len=1024`, `request_rate=10`, `temperature=0.01`. This does not prove
+all effective client/server generation parameters agree. Mean response length
+is4070.8976 old versus4078.4331 new characters. These summaries show no broad
+response-length collapse, but contain no finish reasons or token counts and
+cannot rule out truncation. `stored_correct_count=0` counts available boolean/
+numeric correctness fields, **not correct answers**; no per-question scoring
+claim can be derived from it. The collector's gold-hash tuple can contain
+missing golds, so the compact summary alone does not independently establish
+that all reference answers were present. All127 prompt hashes are present.
+Discovery recorded89 problems per namespace, but all20 requested runs were
+ultimately recovered; no claim of an exhaustive filesystem search is made.
+
+The next diagnostic is `tools/probe_model_regression.py`, one transferable
+script, run in each original **service** container with its configured four
+cards idle. It launches old PT → new PT → old PT in three owned services.
+Each service executes the same128/8192/20000-token synthetic prompts serially
+and as a simultaneous three-request batch, generating16 greedy tokens per
+request with fixed seed175 and API top5 log probabilities. That is18 short
+requests per container, not another AISBench run or model-quality acceptance.
+It exercises the full model/TP/GDN/MTP path missing from single-op tests.
+
+Recovered combined PTs are authenticated against the two original matrix
+digests, then repackaged into **diagnostic** K/V/combined bundles in a new
+output directory using unchanged production publication and runtime validation.
+No fit or tensor alteration occurs; these derived pair files are not described
+as the original historical K/V files. The original PTs, config and compiled
+artifacts are hashed before/after. Candidate flags and full native serving argv
+are preserved. Each arm receives a fresh isolated compiler cache, so differences
+cannot be attributed solely to one arm reusing an old cache; conversely this
+does not reproduce the historical reused-cache condition.
+
+Reports compare restart repeatability, PT changes and serial/mixed responses;
+after the second container runs they also compare the same PT across builds.
+Log-probability comparisons stop after the first differing generated token,
+where the prior generated prefix still agrees. They never compare later
+conditional distributions as though their prefixes remained equal. API token
+strings are not claimed to be raw token IDs, top5 is not the full logits, and
+native scheduler partitions are neither forced nor recorded. Any differences
+remain descriptive until reproduced/localized; no quality threshold is invented.
+
+One command after transferring the standalone file to the shared directory:
+
+```bash
+python3 /softwarePlatform/l00918739/probe_model_regression.py --repo /workspace/new_oscar_ascend --shared-dir /softwarePlatform/l00918739 --historical-window
+```
+
+The configured port must be free and the four cards have at least90% free
+memory before each launch; existing jobs are never stopped. It saves full live
+logs, HTTP responses, TP/FULL/MTP/graph route evidence and resource-release
+results. SIGTERM/SIGINT unwinds the owned service; failures stop subsequent
+arms. Local validation:15 new host tests plus7 existing collector tests passed
+(22 total,2.62s), including real PT publication/runtime-loader validation,
+simulated full orchestration/failure cleanup, prefix-aware comparisons,
+cross-container evidence pairing, standalone CLI and actual OS-signal cleanup
+of an owned subprocess. **The new full-model diagnostic has not run on NPU.**
+
+Remaining evidence gaps after the CPU comparison below: actual model-level
+effect of the two PTs, any already collected capture-repeatability results, historical loaded binary/runtime
+identity, and serving numerical variability across the two physical NPU
+groups. Identical kernel sources do not prove device numerical determinism;
+different device IDs do not prove defective hardware. No production patch
+is justified by the evidence so far.
+
+### Surviving PTs identified by the user
+
+The subsequent `tools.rotation_digest --provenance` outputs identify surviving
+artifacts matching **both** tested matrix hashes exactly. They are reported at
+the same absolute pathname in their respective environments; do not assume
+they are simultaneously accessible from one process.
+
+- Both: schema2, perhead_center, layer_kv_head, 16 layers, 4 global KV heads,
+  head dimension256, TP4, 24 global query heads, 29867 captured tokens, budget
+  30000, prompt SHA `bc2279ebf68c5ba4bf4bad2f7fec37e9463fdb670eb74cba2e9d429ddfd4a8f9`.
+- Old fit timestamp1792636830.5455093, new1793168182.9091105. Both declare
+  native NPU sampling, offline CPU statistics, no import and no refit.
+- Rk, Rv and k_mean component digests each differ in FP32 **and after BF16
+  rounding**. Thus this is not merely differing capture paths/timestamps or
+  FP32 differences all disappearing under BF16 conversion.
+- All four capture-file hashes differ too, but these serialize metadata as
+  well as tensors. They do not independently prove elementwise Q/K/V changes.
+- Both disagree with the older `fcacf588...` canonical reference. That
+  reference is neither one of this comparison's PTs and is not a reason to
+  replace either file or enable a new serving gate.
+
+This establishes a real inference-constant difference, **not its magnitude or
+the cause of the score regression**. Requested next prerequisite: distinct
+paths accessible in one environment for a CPU-only pairwise numeric check
+on identical inputs. No new native captures, model benchmarks, production
+artifact replacement or NPU connection are authorized by this evidence.
+
+### One-run CPU comparator delivery
+
+The user verified immutable snapshots named `oscar-<matrix_sha256>.pt` in
+`/softwarePlatform/l00918739`, accessible across containers. The read-only
+`tools/compare_oscar_pts.py` diagnostic checks both expected digests and shared
+model/profile/geometry, FP32/BF16 per-component errors, and all64 layer/KV-head
+combinations on identical synthetic inputs. It uses the existing v4 CPU
+reference for centering, BF16 rotation, scalar clipping .96/.92, mode0 INT2,
+KV256 online softmax/PV and final inverse. The controls are exact-rotated,
+sink1024/recent2048 mixed INT2, and an explicitly non-production all-history
+compression stress case. Context4096 plus four current queries is a bounded
+sensitivity fixture, not a reproduction of the LongBench sequences or FIA.
+
+When retained rank files authenticate against their capture manifests, the
+same run repeats the paired comparison using sampled K/V and deterministic
+queries drawn from their Q second moments. These are **not recorded queries**,
+and sampled K/V can span prompts. If both complete tensor inputs for a rank
+are available, it also compares raw old/new Q Gram/K/V elementwise with
+bounded scratch memory. Missing/hash-mismatched files are explicitly skipped
+and counted, never replaced with unverified data. Neither a proxy pass nor
+failure establishes the score difference's cause.
+
+Local validation: four comparator tests passed; full CLI smoke exercised all
+64 synthetic heads and retained data, missing/hash-mismatch branches, and a
+second smoke exercised both authenticated cohorts plus48 raw tensor comparisons.
+These local validations use synthetic artifacts only; actual user PT results
+are recorded in the next section. The user rejected encoded one-line delivery;
+the readable standalone script and a normal Python invocation supersede it.
+No production code, serving switches or numerical contracts changed.
+
+### User CPU result, 2026-11-02
+
+[Complete pasted output](../reports/accuracy_regression_20261031/user_pt_comparison_20261102.txt).
+The user reports `inputs_unchanged=true`, 123.08 seconds, and full JSON at
+`/softwarePlatform/l00918739/oscar-pt-comparison-20261102-011723.json`.
+The complete JSON has not been transferred locally. Both expected PT identities
+passed; 64 synthetic heads and 64 heads from authenticated new retained inputs
+were evaluated. Four old capture files were missing, four new ones verified;
+there is no raw old/new capture comparison.
+
+Mean output relative-L2 values below are percentages of the reference output
+norm, **not accuracy percentages or acceptance tolerances**:
+
+| Captured-K/V proxy mode | Old PT vs base | New PT vs base | New vs old | New RMSE worse heads |
+| --- | ---: | ---: | ---: | ---: |
+| Exact rotated, no INT2 | 0.4211% | 0.4101% | 0.5194% | 26/64 |
+| sink1024/recent2048 mixed INT2 | 9.0439% | 8.5001% | 9.5704% | 28/64 |
+| All-history INT2 stress, not production policy | 25.7996% | 26.0704% | 26.7422% | 34/64 |
+
+The synthetic window means likewise slightly improve (34.5121% to 33.9036%).
+This does **not** establish a systematically inferior new PT. Large raw Rk/Rv
+relative differences (65.45%/74.36%) measure different bases, not their quality;
+small exact-rotated output differences show that interpretation matters.
+However, the 9.57% mean window output difference is not zero and cannot rule
+out a PT contribution to token decisions. New window max-absolute error is
+higher (10.1875 vs 6.75), despite lower mean/max relative-L2. An aggregate
+mean is not a per-head non-regression guarantee.
+
+Only the new calibration inputs are available, and they were also used to fit
+the new PT; this is not an independent held-out comparison. Queries are sampled
+proxies from second moments, not actual recorded model queries. Context4096,
+sampled rows that may span prompts, CPU reference arithmetic and the lack of
+layer-by-layer model propagation limit causal conclusions. Do not replace PTs,
+alter clipping, or conclude that PT variation is either the main cause or fully
+exonerated from this result.
+
+### Follow-up source checks and historical-build collection
+
+`runtime._prepare_rotations` obtains the **TP rank** from vLLM; both fitting
+and serving slice global heads by this rank, never by a physical NPU ID.
+The host regression now exercises all four TP ranks with visible physical IDs
+0–3 and 4–7, checking matrix/mean ownership and the MTP identity/zero mean.
+This rules out that specific indexing error in the audited code, not a
+device-side layout or asynchronous execution defect.
+
+The build signature fingerprints the entire csrc directory, including the
+three new historical experiment files, although CMake explicitly compiles
+unchanged production sources only. The signature suffix enters the kernel
+ELF SONAME, so whole-library hashes can differ without altered kernel
+arithmetic. Compile-cache identity additionally includes plugin source,
+config (including devices/port), versions, and build artifacts. A new cache
+key is expected here; it is not proof of a stale-cache fault or numerical bug.
+
+`tools/compare_saved_service_identity.py` batches the remaining passive checks:
+both full service logs' printed build records and source hashes, CANN/version/
+compiler settings, package versions, engine config, cache geometry notes,
+route markers, and any hash-bound compile-cache receipts still accessible.
+`tools.build_ops.main` prints its complete build JSON into deployment output,
+so separate build logs need not survive. If that record is absent, the collector
+follows recorded launch paths and searches mounted roots for the same timestamped
+run's `build-ops.log`. It does not substitute the current `reports/build.json`
+or a different run. Missing/inconsistent/multiple records remain explicit.
+No cross-machine connection, rebuild, restart, model inference, or PT change
+is performed. The user clarified that command transfer, not machine execution
+cost, is the burden: batch independent checks and save the full report.
+
+The initial instruction to run only in the new container was incomplete:
+both shared service logs were read, but discovery could not see the old
+container's private files. The collector now saves atomic, checksummed
+evidence snapshots on the shared mount and combines prior collections only
+when both service-log hashes match exactly. Run the same command once in
+**each original container**, in either order. The second run incorporates
+private build-log/receipt evidence found by the first, without reopening its
+paths in the wrong filesystem namespace. Collection host/mount namespace,
+source paths and file hashes remain attached. Conflicts, missing evidence and
+corrupt snapshots are explicit; the current checkout/build never replaces a
+missing historical record. No third command is required to merge reports.
+All 11 collector tests passed, including two isolated-file collection sequences
+in opposite orders, corrupt snapshot rejection and exclusion of evidence for
+a different service log. These are host fixtures, not access to the user's
+containers or proof that the historical files still exist there.
+
+## Observed regression
+
+Both supplied client logs contain ten runs of 127 LongBenchv2 questions.
+Selecting three runs by overall accuracy (the convention reproducing the
+previous c871 report) gives:
+
+| Metric | c8712740 | 9f29433 | Change (percentage points) |
+| --- | ---: | ---: | ---: |
+| accuracy | 45.931759 | 43.569554 | -2.362205 |
+| easy | 50.387597 | 51.162791 | +0.775194 |
+| hard | 43.650794 | 39.682540 | -3.968254 |
+| short | 45.931759 | 43.569554 | -2.362205 |
+
+Selected runs: old 5/10/6, new 6/4/8 (one-based). Old runs 6/8 tie
+on overall accuracy; the earlier report uses run 6's easy score. Selecting
+run 8 instead gives old easy 51.162791; overall/hard conclusions do not change.
+Independent per-metric top-three selection is a different statistic; both are
+saved in the audit. Overall ten-run means are 43.385827 → 40.866142.
+This establishes a score decrease in the supplied logs, not its cause or a
+paired statistical significance claim. No RPS-based explanation is assumed.
+
+Reproduce with `python3 reports/accuracy_regression_20261031/audit.py`.
+[Structured evidence](../reports/accuracy_regression_20261031/audit.json)
+includes log hashes, exact score lines, all runs, and source blob identities.
+
+## Code and layout audit
+
+- All 107 non-experiment `csrc/` files are byte-identical. The `csrc/` tree
+  ID differs only because historical native-exact experiment files were added.
+  There is no new attention layout, alignment, DMA, Cast or kernel change.
+- `configs/` and the generated default candidate dictionaries match exactly.
+  Request-window mapping/storage, checkpoint retention, FULL cache readers,
+  rotation/clip arithmetic, q4/q1/C4/C16 selectors, and launch/timer code match.
+- The net production behavior change is `prefill_state_contract.py`: extend
+  the existing none/APC-off MTP protection to none/align regardless of APC.
+  `plugin.py` changes only its associated log and comment. Policy cleanup
+  removes a retired config key; production has no reader of that key. The new
+  prefix-cache test command is opt-in, not part of normal serving.
+- The changed native fold would otherwise select only true warm prefills of
+  `num_spec + 1` tokens with previous state, not ordinary long prefills or
+  genuine speculative decode rows. The graph override applies when the
+  maximum scheduled width also matches that speculative width.
+- The old fold's accepted-count replacement (1 → 4) really does read the
+  wrong incoming SSM column and conv offset in the pinned source. Merely
+  restoring that fold is not a justified fix. The current prefill path
+  gathers column zero, uses native `[B, Nv, Dv, Dk]` state and TND inputs,
+  then commits the returned final state to column zero. The chunk tiling
+  agrees with this state shape; no transpose mismatch was found in this
+  local interface audit.
+- Disabling the fold can expose native chunk-prefill arithmetic and mixed
+  metadata that the old route bypassed. A valid stale-state counterexample
+  does **not** certify those kernels' numerical results on four-token inputs.
+
+## Verification and limits
+
+156 existing tests + 6 subtests passed for state protocol, numeric witness,
+graph dispatch, checkpoint lifecycle, source protection and window storage.
+The verified-reference adapter supplied three absent native reads in memory;
+reference files were not edited. Initial Python discovery timed out importing
+torch; discovery with OMP/MKL threads bounded to one succeeded.
+
+48 new tests execute the complete pinned GDN metadata `build` method through
+graph → mixed → graph transitions, all 24 permutations of two spec rows and
+two prompt rows, with 4/4 and 4/12 prompt lengths. They check token permutation,
+SSM/conv page selection, initial-state flags, accepted counts and sequence
+lengths. The fixture starts with an already gathered four-column state table;
+unused Triton chunk-planning and conv-launch payloads are stubs. This does not
+execute device kernels, async copies or graph replay.
+
+53 additional reader/resume, attention-fixture, prefix/window protocol,
+window-config and serving-variant tests passed. Total: **257 + 6 subtests**.
+Logs are in `reports/accuracy_regression_20261031/`.
+
+Before the project-level follow-up above there was no CANN change,
+compilation or CPU-debug execution. That follow-up rebuilds/runs the existing
+CPU-debug harness, with no production change, NPU connection, inference,
+quality rerun or performance measurement. The native chunk kernel
+implementation is absent from this sparse reference tree (only its tiling is
+available). Existing numerical witnesses execute recurrent golden equations
+and prefill state assignment, not the actual native chunk kernel.
+
+## Missing evidence and next decision
+
+Root cause remains **unconfirmed**. Corrected service evidence has established
+APC-off, distinct tested PTs, and the user's device/port-only config change.
+Current disk hashes do not establish historical native package/binary identity.
+The historical log collector recovered matching production build receipts,
+as described above, without another inference run.
+`logs/oscar-launch-diagnostics.json` describes another window/model identity and
+must not be substituted for either service.
+
+No new attention layout/alignment defect has been demonstrated. The new CPU
+result does not justify PT replacement; the source audit does not justify
+reverting the state fix, changing physical-head indexing, deleting graph
+caches, or rebuilding with different flags. If saved historical identities
+agree, a controlled device comparison with fixed PT/input/route is needed to
+separate data-dependent numerical variability from a source regression;
+the current proxy cannot make that causal claim.

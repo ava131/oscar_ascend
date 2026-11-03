@@ -1,0 +1,50 @@
+{
+  "scope": "Archive #37-49/#173-175: synthetic window/quantization interaction only.\n\nUses the current sink1024/recent2048/scalar-clip/mode0 contract. Compares\nidentical input tensors partitioned into one or two prefill chunks. Does not\nexecute the scheduler, model, GDN, or NPU and does not attribute benchmark\nscores or request-rate differences to this mechanism.\n",
+  "geometry": {
+    "sink": 1024,
+    "recent": 2048,
+    "context": 4096,
+    "query_position": 6000,
+    "history_end": 2049
+  },
+  "chunks": [
+    [
+      6001
+    ],
+    [
+      4096,
+      1905
+    ]
+  ],
+  "results": [
+    {
+      "selected_tier": "sink",
+      "selected_position": 512,
+      "one_chunk_output": 0.197265625,
+      "two_chunks_bf16_control": 0.197265625,
+      "two_chunks_int2_history": 0.197265625,
+      "max_abs": 0.0
+    },
+    {
+      "selected_tier": "history",
+      "selected_position": 1500,
+      "one_chunk_output": 0.197265625,
+      "two_chunks_bf16_control": 0.197265625,
+      "two_chunks_int2_history": 0.330078125,
+      "max_abs": 0.1328125
+    },
+    {
+      "selected_tier": "recent",
+      "selected_position": 4095,
+      "one_chunk_output": 0.197265625,
+      "two_chunks_bf16_control": 0.197265625,
+      "two_chunks_int2_history": 0.197265625,
+      "max_abs": 0.0
+    }
+  ],
+  "source_sha256": {
+    "tools/official_reference.py": "605083aa91d0e5296df3aa78ec72d54e3c87f015bd2fcf69a6e2e972fdabbb96",
+    "csrc/kernels/attention_official_tasks.cpp": "9b3dc71ce5c2332805b5dace065e88c670745d5599c98ac9b10747cf54cc7bef",
+    "reports/accuracy_regression_20261031/window_partition_witness.py": "425bd0805b709062bb1362695b352357e8e9164122cf73d58a87da753618be47"
+  }
+}

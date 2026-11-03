@@ -590,6 +590,10 @@ M_runtime_extra_peak = 旋转常量 + 算子 workspace + MTP 必要暂存
 
 ### 8.2 将历史错误转化为回归检查
 
+2026-11-03档案#178：snapshot独立存储不能用native page容量上限否决；须按实际storage mode、PID/owner、组件stride和分配字节账验证，保留其余TP/MTP/graph门。诊断失败后先复核保存的HTTP/trace，不重复请求；原失败与复核结论分列，终端摘要有界、完整错误落盘。
+
+2026-11-03档案#177：模型诊断在服务启动前失败。离线CPU验证须显式启用CPU测试通道，同时独立拒绝test-only常量；测试必须走worker相同默认调用。窗口差异须打印实际值和全部不符项，显式诊断副本与原配置分开，早期失败也保存report/真实退出码；不能当成历史窗口变化或模型质量证据。见[诊断修复](docs/accuracy_regression_20261031.md)。
+
 2026-10-28本地续审#163：不得由固定32K内部块对齐外推align永无末4续块。回归覆盖实际prefix命中、末尾剩余预算、同块/换块SSM与conv状态、nativeprefill最终提交/下一decode及图恢复；当前修复扩展到none/align，见[修复与207项回归](docs/gdn_prefill_state_20261028.md)。这不是新增真机条目。
 
 2026-10-28档案#173/#174：性能已达标但127条PC质量集十轮top3四项不合格。native_exact局部旋转方案后来被用户反馈否决，默认已撤下。保留失败与独立数值证据，不再启用该policy；见[历史交付及撤下](docs/native_exact_current_precision_20261028.md)。

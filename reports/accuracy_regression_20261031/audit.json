@@ -1,0 +1,411 @@
+{
+  "old": {
+    "path": "logs/sink1024_recent2048_bench_c87127409da59b0d0b6e70ed3609095353905600.log",
+    "sha256": "b19d14179a5a5d1471a2b2c84f88da4800ac356ad61007cadd3bb79251fdc0ec",
+    "runs": [
+      {
+        "line": 34,
+        "run": 1,
+        "scores": {
+          "accuracy": 43.30708661417323,
+          "accuracy_easy": 53.48837209302325,
+          "accuracy_hard": 38.095238095238095,
+          "accuracy_short": 43.30708661417323
+        }
+      },
+      {
+        "line": 90,
+        "run": 2,
+        "scores": {
+          "accuracy": 41.732283464566926,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 39.285714285714285,
+          "accuracy_short": 41.732283464566926
+        }
+      },
+      {
+        "line": 146,
+        "run": 3,
+        "scores": {
+          "accuracy": 40.15748031496063,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 36.904761904761905,
+          "accuracy_short": 40.15748031496063
+        }
+      },
+      {
+        "line": 202,
+        "run": 4,
+        "scores": {
+          "accuracy": 42.51968503937008,
+          "accuracy_easy": 51.162790697674424,
+          "accuracy_hard": 38.095238095238095,
+          "accuracy_short": 42.51968503937008
+        }
+      },
+      {
+        "line": 258,
+        "run": 5,
+        "scores": {
+          "accuracy": 47.24409448818898,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 47.61904761904761,
+          "accuracy_short": 47.24409448818898
+        }
+      },
+      {
+        "line": 314,
+        "run": 6,
+        "scores": {
+          "accuracy": 44.09448818897638,
+          "accuracy_easy": 51.162790697674424,
+          "accuracy_hard": 40.476190476190474,
+          "accuracy_short": 44.09448818897638
+        }
+      },
+      {
+        "line": 370,
+        "run": 7,
+        "scores": {
+          "accuracy": 41.732283464566926,
+          "accuracy_easy": 44.18604651162791,
+          "accuracy_hard": 40.476190476190474,
+          "accuracy_short": 41.732283464566926
+        }
+      },
+      {
+        "line": 426,
+        "run": 8,
+        "scores": {
+          "accuracy": 44.09448818897638,
+          "accuracy_easy": 53.48837209302325,
+          "accuracy_hard": 39.285714285714285,
+          "accuracy_short": 44.09448818897638
+        }
+      },
+      {
+        "line": 482,
+        "run": 9,
+        "scores": {
+          "accuracy": 42.51968503937008,
+          "accuracy_easy": 41.86046511627907,
+          "accuracy_hard": 42.857142857142854,
+          "accuracy_short": 42.51968503937008
+        }
+      },
+      {
+        "line": 538,
+        "run": 10,
+        "scores": {
+          "accuracy": 46.45669291338583,
+          "accuracy_easy": 53.48837209302325,
+          "accuracy_hard": 42.857142857142854,
+          "accuracy_short": 46.45669291338583
+        }
+      }
+    ],
+    "top3_run_ids": [
+      5,
+      10,
+      6
+    ],
+    "top3_by_overall": {
+      "accuracy": 45.93175853018373,
+      "accuracy_easy": 50.3875968992248,
+      "accuracy_hard": 43.650793650793645,
+      "accuracy_short": 45.93175853018373
+    },
+    "top3_per_metric": {
+      "accuracy": 45.93175853018373,
+      "accuracy_easy": 53.48837209302325,
+      "accuracy_hard": 44.44444444444444,
+      "accuracy_short": 45.93175853018373
+    },
+    "mean_all10": {
+      "accuracy": 43.38582677165354,
+      "accuracy_easy": 48.83720930232558,
+      "accuracy_hard": 40.595238095238095,
+      "accuracy_short": 43.38582677165354
+    }
+  },
+  "new": {
+    "path": "logs/sink1024_recent2048_bench_9f29433f46aed58db2089127dcae50fa72f2402e.log",
+    "sha256": "43515344ec635a19165d31625593e99ac4ebc53e0d80448a1e4cf8d520cf4c4e",
+    "runs": [
+      {
+        "line": 34,
+        "run": 1,
+        "scores": {
+          "accuracy": 37.79527559055118,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 33.33333333333333,
+          "accuracy_short": 37.79527559055118
+        }
+      },
+      {
+        "line": 90,
+        "run": 2,
+        "scores": {
+          "accuracy": 40.15748031496063,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 36.904761904761905,
+          "accuracy_short": 40.15748031496063
+        }
+      },
+      {
+        "line": 146,
+        "run": 3,
+        "scores": {
+          "accuracy": 38.582677165354326,
+          "accuracy_easy": 44.18604651162791,
+          "accuracy_hard": 35.714285714285715,
+          "accuracy_short": 38.582677165354326
+        }
+      },
+      {
+        "line": 202,
+        "run": 4,
+        "scores": {
+          "accuracy": 43.30708661417323,
+          "accuracy_easy": 51.162790697674424,
+          "accuracy_hard": 39.285714285714285,
+          "accuracy_short": 43.30708661417323
+        }
+      },
+      {
+        "line": 258,
+        "run": 5,
+        "scores": {
+          "accuracy": 38.582677165354326,
+          "accuracy_easy": 44.18604651162791,
+          "accuracy_hard": 35.714285714285715,
+          "accuracy_short": 38.582677165354326
+        }
+      },
+      {
+        "line": 314,
+        "run": 6,
+        "scores": {
+          "accuracy": 44.09448818897638,
+          "accuracy_easy": 55.81395348837209,
+          "accuracy_hard": 38.095238095238095,
+          "accuracy_short": 44.09448818897638
+        }
+      },
+      {
+        "line": 370,
+        "run": 7,
+        "scores": {
+          "accuracy": 40.94488188976378,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 38.095238095238095,
+          "accuracy_short": 40.94488188976378
+        }
+      },
+      {
+        "line": 426,
+        "run": 8,
+        "scores": {
+          "accuracy": 43.30708661417323,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 41.66666666666667,
+          "accuracy_short": 43.30708661417323
+        }
+      },
+      {
+        "line": 482,
+        "run": 9,
+        "scores": {
+          "accuracy": 40.94488188976378,
+          "accuracy_easy": 46.51162790697674,
+          "accuracy_hard": 38.095238095238095,
+          "accuracy_short": 40.94488188976378
+        }
+      },
+      {
+        "line": 538,
+        "run": 10,
+        "scores": {
+          "accuracy": 40.94488188976378,
+          "accuracy_easy": 41.86046511627907,
+          "accuracy_hard": 40.476190476190474,
+          "accuracy_short": 40.94488188976378
+        }
+      }
+    ],
+    "top3_run_ids": [
+      6,
+      4,
+      8
+    ],
+    "top3_by_overall": {
+      "accuracy": 43.56955380577428,
+      "accuracy_easy": 51.16279069767442,
+      "accuracy_hard": 39.682539682539684,
+      "accuracy_short": 43.56955380577428
+    },
+    "top3_per_metric": {
+      "accuracy": 43.56955380577428,
+      "accuracy_easy": 51.16279069767442,
+      "accuracy_hard": 40.476190476190474,
+      "accuracy_short": 43.56955380577428
+    },
+    "mean_all10": {
+      "accuracy": 40.86614173228347,
+      "accuracy_easy": 46.97674418604651,
+      "accuracy_hard": 37.73809523809524,
+      "accuracy_short": 40.86614173228347
+    }
+  },
+  "delta_new_minus_old_pp": {
+    "accuracy": -2.3622047244094517,
+    "accuracy_easy": 0.7751937984496138,
+    "accuracy_hard": -3.9682539682539613,
+    "accuracy_short": -2.3622047244094517
+  },
+  "production_csrc_blob_identity": {
+    "csrc/CMakeLists.txt": "ca0551b9936bcf696554dab43273505ada879216",
+    "csrc/aligned_attention_bindings.cpp": "15295ceb99e7560e7797cbd028b0c9c8cb875cfa",
+    "csrc/aligned_store_bindings.cpp": "26007bad3a4bd7cb98039e780c334124b7c993d4",
+    "csrc/attention_bindings.cpp": "8d9bf98b3d57e2863a6c6d29130cec647e761a64",
+    "csrc/cpu/CMakeLists.txt": "8d03f4a1c5e522e25649f9d70d5d8d9b3e5b5f4f",
+    "csrc/cpu/cv_probe.cpp": "9df2158660a46670026258978a3dc9b00d47369b",
+    "csrc/cpu/fast_unpack_probe.cpp": "f69e3794beac15da90acad1a1a2cac63f139273d",
+    "csrc/cpu/prefix_q1_probe.cpp": "9df275463a61f3890a2a9d0e81533a251be6419f",
+    "csrc/cpu/primitive_probe.cpp": "9de608993ac6b61e0cf10407ebf3e12415d4db22",
+    "csrc/cpu/rotation_probe.cpp": "3589969d099a8712daef8a6323b1430ae5219ba7",
+    "csrc/current_only_bindings.cpp": "baf3af5b70107e66a66dd90b95c54454246b2342",
+    "csrc/include/oscar_aligned_cluster_launch.h": "55984bb52ea7e40b0cecb1c13a2b4feee192fb03",
+    "csrc/include/oscar_aligned_decode_launch.h": "fdcf64b3af13c4987ff12c60dd28d5e1340d3ccc",
+    "csrc/include/oscar_aligned_store_launch.h": "2a87753a586f4d1e5740a779099435a8ef53c49c",
+    "csrc/include/oscar_attention_launch.h": "133bdf15eb50443f13eb4c343da74e657b8ec115",
+    "csrc/include/oscar_bf16_cluster_launch.h": "782cd4feae705f1454756b03200d70fccfd5942e",
+    "csrc/include/oscar_bf16_decode_launch.h": "d9e7dc96697d9df75850fedae2ddba527fcd39e4",
+    "csrc/include/oscar_c16_l1_reuse_launch.h": "e8ea972bf977ce7600d97116de9ca22623793490",
+    "csrc/include/oscar_c16_member_pipeline_launch.h": "f0c3205fcfc0fd4273819372a57cdba05f465106",
+    "csrc/include/oscar_current_only_launch.h": "a9099f3537022f8a26f540c8927720af2b02b5a3",
+    "csrc/include/oscar_cv_schedule.h": "ff87289f32fdd074ec3bbf4d9a0742519d28a64c",
+    "csrc/include/oscar_hybrid_l1_decode_launch.h": "847d91c6df5e263964977a3ab8ec7b23af72f7fe",
+    "csrc/include/oscar_launch.h": "60c742df47a4461350348d57d8713b2db4b8452b",
+    "csrc/include/oscar_mdl_decode_launch.h": "3a744e0f542bc812ffaa707bc8bfcd3268727a6b",
+    "csrc/include/oscar_member_pipeline_launch.h": "96a16271735151159b1e89bb66d8358af33796a7",
+    "csrc/include/oscar_official_cluster_launch.h": "15edeb87dd3a4acac58d5b755e77128332318dba",
+    "csrc/include/oscar_official_decode_launch.h": "4886b388a31c4bb1c6d58f5924c2ef513677d938",
+    "csrc/include/oscar_official_tasks_launch.h": "ea056d3d0a1a8aae8534b91f7cb0d4255d171992",
+    "csrc/include/oscar_request_window_launch.h": "535bc3105e42967c8681b1f0069968a91f8ac30a",
+    "csrc/include/oscar_request_window_store_launch.h": "91860cdedca85362368446b8b54a063d2ad89945",
+    "csrc/include/oscar_rotation_launch.h": "fa3b099e5cda7f048acb788f790ee21130b16343",
+    "csrc/include/oscar_rotation_vector_init_launch.h": "719edc9dc4d72595b939b3c3fb6caf1a70646eda",
+    "csrc/kernels/attention_aligned_unpack.h": "ed1c5ef853e944d2f54463ddfebf918abb78b39f",
+    "csrc/kernels/attention_bf16_cast.h": "a1aead002c42b9e2e8b77ea6fbb78d7d2f20bb53",
+    "csrc/kernels/attention_c16_cast.h": "40e2c43ba03b543154fb25e9be456748d5f2bfe6",
+    "csrc/kernels/attention_c16_softmax_helpers.h": "317b6b0f4f2718a05bd904a3ec36236a1487a2e6",
+    "csrc/kernels/attention_cv.cpp": "7adf7827d731ce9a8e5604d97919f9ecf9e6e5cd",
+    "csrc/kernels/attention_cv_aligned_cluster16.cpp": "710dbbf7f55fa6f521129583ff0853454a2d09fe",
+    "csrc/kernels/attention_cv_aligned_cluster16_control.cpp": "c701a83d895e980fc0c9eeac2c1ca2089dab88ed",
+    "csrc/kernels/attention_cv_aligned_cluster4.cpp": "c74974865e75ee9054b7c2e1dbc3ace6423f1273",
+    "csrc/kernels/attention_cv_aligned_decode.cpp": "1aefdae59119cad895628961ee7720a145aacbfc",
+    "csrc/kernels/attention_cv_bf16_cluster16.cpp": "3af009b7a6af5f61a7074fb24f585db06decfd0a",
+    "csrc/kernels/attention_cv_bf16_cluster4.cpp": "37e8bff5aa34afc8a761425afdc1dcaf941cee06",
+    "csrc/kernels/attention_cv_bf16_decode.cpp": "4289c4edbeda4d7b56061b9a69351986e6f1a697",
+    "csrc/kernels/attention_cv_cluster.cpp": "58330144e673bac439cd35b82e35e8858aaf1841",
+    "csrc/kernels/attention_cv_decode_bundle.cpp": "b8896c1e68596fba855c96d65236c24fd13ccea0",
+    "csrc/kernels/attention_cv_fast.cpp": "74595679f15607e2329986f0c857a48e9d2986bc",
+    "csrc/kernels/attention_cv_fast_balanced.cpp": "84f51bccb059240e4cb03a098b2334ecbdc77b1f",
+    "csrc/kernels/attention_cv_fast_cluster16.cpp": "4f6b3399666e72799d59eb27a5eec66c4d231871",
+    "csrc/kernels/attention_cv_fast_cluster4.cpp": "2cc06c75a757b2f20897f50e2f173b785370fe40",
+    "csrc/kernels/attention_cv_fast_q1.cpp": "8c58532a693d0e8ee3e62aa6159adbdd15b44d8c",
+    "csrc/kernels/attention_cv_hybrid_l1_decode.cpp": "4b29cb3762d5ce17031aebb658123739277bb06d",
+    "csrc/kernels/attention_cv_l1_reuse_cluster16.cpp": "37e9d48e4b7d40be473ac1dbac95a6887fc209ee",
+    "csrc/kernels/attention_cv_mdl_decode.cpp": "e1fac6fdbb6743012af1ed0a925dfe26c32a4fe6",
+    "csrc/kernels/attention_cv_member_pipeline_cluster16.cpp": "e30bce89da932b5ca4faef044bffe82c6dead2c5",
+    "csrc/kernels/attention_cv_member_pipeline_cluster4.cpp": "02d4e8b9518b665f7b11e215459db7b2df92d3a9",
+    "csrc/kernels/attention_cv_official_cluster16.cpp": "eac90f97d565563cd7c4d3d1314c35cbe6249424",
+    "csrc/kernels/attention_cv_official_cluster4.cpp": "9ef575030ba41a4070e98eb5c988f8742cbda7aa",
+    "csrc/kernels/attention_cv_official_decode.cpp": "2fddf43326e140365106bb1d738830dcb84f2b9b",
+    "csrc/kernels/attention_cv_profile.cpp": "d34166d0f74fd4d765edb3af5484d4611b4437f6",
+    "csrc/kernels/attention_cv_q1.cpp": "793f0721fa1eb5c47a1c59eb4b81871dfe5fb7cf",
+    "csrc/kernels/attention_cv_striped.cpp": "a1ed5f1df5d550e5f8623b2d9ec2cfee770e7bd9",
+    "csrc/kernels/attention_cv_striped_balanced.cpp": "0cd8340f9b9575e9c53559a8c88cab0f236012c6",
+    "csrc/kernels/attention_cv_striped_cluster16.cpp": "b1746836142b8ebf41511ed9ef3fd315666d629f",
+    "csrc/kernels/attention_cv_striped_cluster4.cpp": "896d5b979a3b7da8bcf4545c83ab53aefa9eca59",
+    "csrc/kernels/attention_cv_striped_decode.cpp": "7cedd5acefd914296a991099095e8d25a7428e67",
+    "csrc/kernels/attention_cv_striped_decode_simd.cpp": "ceb9c0b2a9fb8139d5d1dd8b02348a9abb2b0bb1",
+    "csrc/kernels/attention_cv_window_range.cpp": "c2c9247071251f9b2bccbeaf8b07cf2cae802d05",
+    "csrc/kernels/attention_cv_window_range_balanced.cpp": "79a8aad566980b34a55838217d7fa1370131fe63",
+    "csrc/kernels/attention_cv_window_range_cluster16.cpp": "58a727f955b291df6f688b451414c597968d5f14",
+    "csrc/kernels/attention_cv_window_range_cluster4.cpp": "ff1d9777aeecf053d284ca4dd27cdac874a4e097",
+    "csrc/kernels/attention_fast_unpack.h": "192d86dd5846702755d9869b7f1210523786be2e",
+    "csrc/kernels/attention_hybrid_l1_unpack.h": "415ab70d1b2ab0b9d64c5dc2bd103f3133448280",
+    "csrc/kernels/attention_official_finite.h": "cd247041c9de68fe1395bf9637f76fe1f2605e92",
+    "csrc/kernels/attention_official_tasks.cpp": "07ecb5a1f2b75da353fee36e673ddf82053db757",
+    "csrc/kernels/attention_range_mask.h": "08e8f09ab41a6e3565de6e79b85248ee65db6299",
+    "csrc/kernels/attention_request_window.cpp": "dd6fa2f3d9a6feedbd062642816da2356a4f5948",
+    "csrc/kernels/attention_request_window_balanced.cpp": "da2ba990912add8f8a82c6a1801f243cb4bb99cf",
+    "csrc/kernels/attention_request_window_cluster16.cpp": "562271b1828210f2360beda6e29da68c62b4b8e6",
+    "csrc/kernels/attention_request_window_cluster4.cpp": "9d08be4d8ef2894723d08c4f151cc37cb8e20ee6",
+    "csrc/kernels/attention_request_window_decode.cpp": "e7cbcad3aa29f84b3e2f5dc6e5142b3c2dc29122",
+    "csrc/kernels/attention_request_window_member_pipeline_cluster4.cpp": "ad623290c11c642bb89409a3c2c8001cbee0a537",
+    "csrc/kernels/attention_striped_unpack.h": "c80d13c42480de9adc63b8f314a64dd408f383bf",
+    "csrc/kernels/attention_striped_unpack32.h": "8bfe91ce019c04e474f06e46b584ce08249f6c40",
+    "csrc/kernels/attention_striped_unpack_padded.h": "ccc932288df9b6f5d5f52ebbd3b0e3d688cbf87b",
+    "csrc/kernels/attention_striped_unpack_simd.h": "3b09ca32a2db8d5042bccb4d41ec1e19307247a6",
+    "csrc/kernels/attention_tasks.cpp": "a1f3dd9d6528ff12f54bc2bce8fe660581c297c9",
+    "csrc/kernels/current_only.cpp": "99da559729e23109bca0582c519852e1424d14f5",
+    "csrc/kernels/hadamard_indices.h": "a91f756c889ee8f97dd30b8cd60adf050594924f",
+    "csrc/kernels/merge_lse.cpp": "0e42488f8418aa9972e04975fcd5dd8ec8987073",
+    "csrc/kernels/oscar_common.h": "93474c1f77ee36985219484d14840485b9bbd470",
+    "csrc/kernels/rotate_clip_store.cpp": "a51f181ee294cace6e81b974ed2c456f460fe246",
+    "csrc/kernels/rotate_clip_store_request_packed.cpp": "2ec1ad9770fe6f2b7c61502b5b4435802697e349",
+    "csrc/kernels/rotate_clip_store_request_window.cpp": "ac462002f786659af8e6cb139e669bde1b00ef4e",
+    "csrc/kernels/rotate_clip_store_striped.cpp": "478e4c51709868bd6ec399109d9862b329d36f8d",
+    "csrc/kernels/rotate_vector_init.cpp": "8ca63e6867b5d7fc99e989bc823adee43a59ac8d",
+    "csrc/kernels/status_guard.cpp": "9618673ddd0aa834ee156070af3dc547346b10a3",
+    "csrc/kernels/store_aligned_int2.cpp": "ba32daddc606ea9d2622f434ff3d56886e36ac97",
+    "csrc/kernels/store_int2.cpp": "b629d0a85139a8db077a2e8685782afc7f1ce1f7",
+    "csrc/kernels/striped_store_pack.h": "fcac3eafb2b56ba84419f37f57f830b0864e323a",
+    "csrc/official_attention_bindings.cpp": "19f7b0e2dc665a95c0a663a0a15e52990438f3ba",
+    "csrc/request_window_attention_bindings.cpp": "cb9803b0388d19bbedbb83dc9e7c27c4c979f782",
+    "csrc/request_window_store_bindings.cpp": "710bbdc762d6d61313e9b7aab74ea99e46dc58fd",
+    "csrc/rotation_bindings.cpp": "f4842e646f579807743500d71a47722cef0898bb",
+    "csrc/status_bindings.cpp": "581989b5583922a9fc782665461f758cdb27a2bf",
+    "csrc/striped_attention_bindings.cpp": "d2ad83252ab506814230688dc69bfb6260e2b658",
+    "csrc/torch_bindings.cpp": "d69b13cc361f19c17d2802cf6a0aa520426b1cac"
+  },
+  "candidate_configs_equal": true,
+  "state_hook_bodies_identical_after_predicate_rename": true,
+  "apc_off_none_mtp_predicates": {
+    "c87127409da59b0d0b6e70ed3609095353905600": true,
+    "9f29433f46aed58db2089127dcae50fa72f2402e": true
+  },
+  "native_apc_off_resolution": {
+    "source": "references/vllm/vllm/model_executor/models/config.py",
+    "sha256": "05c011a4a4f913ae2ed5676346222453e5b431e0997bab6fb234ae06d44a0ea8",
+    "scope": "Pinned reference behavior; historical installed module identity not supplied",
+    "cases": [
+      {
+        "initial": "none",
+        "resolved": "none",
+        "block_size": 262144
+      },
+      {
+        "initial": "align",
+        "resolved": "none",
+        "block_size": 262144
+      },
+      {
+        "initial": "all",
+        "resolved": "none",
+        "block_size": 262144
+      }
+    ]
+  },
+  "source_changes": [
+    "M\toscar_ascend/integration/prefill_state_contract.py",
+    "M\toscar_ascend/plugin.py",
+    "A\tscripts/test_prefix_cache.sh",
+    "M\ttools/serving_variants.py",
+    "A\ttools/test_prefix_cache.py"
+  ],
+  "scope": "Client log statistics and committed source identity only; loaded runtime/PT identity and device arithmetic unverified."
+}
