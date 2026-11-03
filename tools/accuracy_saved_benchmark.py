@@ -1,4 +1,4 @@
-"""Archive #175/#176: authenticated saved answers, source-checked CPU rescoring.
+"""Archive #175/#176/#179/#180: source-checked CPU rescoring of saved answers.
 
 Never imports/executes benchmark configuration or benchmark Python. Recognizes
 the AISBench evaluator and first-option algorithm structurally, obtains regexes
@@ -21,12 +21,15 @@ from tools import collect_benchmark_regression as collector
 from tools.probe_model_regression import digest, save, sha
 
 ALGORITHMS = {
-    "first_option_postprocess": "ef5e0fa5fcc0e2ecd1e8f5edbad34f02055227d31d87795b8ad8e15292190636",
-    "first_option_postprocess_v1": "c6dd1d353c96911808e49a33d278085890960a413eba4b185cdd3baebb5c6bcf",
-    "score": "a6720ce5e35733c9a7d1a4a8fd593cb76b76521e698b284bb2c82315f9c507d1",
+    "first_option_postprocess": "2ba3c03300a3f31290abf4a18c10c603487cd0e4dd6af7b8d3ad8d27a36f6523",
+    "first_option_postprocess_v1": "4d2099cf317476defb4c7e3745db695ea499bbda2d298dcd22afb1dffd8fe19b",
+    "score": "a148cb89a796dd75b373d0a0aa2316b3e3ba74d42e0596572eb116555a886b93",
     # AISBench 5a63d936 (2026-10-13 release), also 160b73e4 and current master.
-    "extract_non_reasoning_content": "a2381d95ef4f13e76ada18894bea590743c9510560507438f513e248d3a24bbd",
+    "extract_non_reasoning_content": "6f6508e3c49b8fae865c895d994787052590e90135eb7e1b285fb4f6e73385ab",
 }
+LEGACY_MODEL_SHA = "47e0f1f6bb294b26ab7b6a90269b6b82f9aa5f0e4d8f5efdc66b7e16f6a278d0"
+LEGACY_LIST_SHA = "73a920f760b0b4d817ef0931c36f6d53d1aeeaba818cdf1be6b272072f0cebce"
+# Legacy scalar/list wrapper: AISBench 42bb6858 (2026-01-19 release).
 
 
 class Algorithm(ast.NodeTransformer):
@@ -48,7 +51,17 @@ class Algorithm(ast.NodeTransformer):
 def algorithm_digest(node):
     node = Algorithm().visit(copy.deepcopy(node))
     node.decorator_list = []
-    return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+    # #180: ast.dump omits empty optional fields on tested Python 3.14, unlike
+    # service Python 3.12. Serialize semantic fields ourselves across versions.
+    def canonical(value):
+        if isinstance(value, ast.AST):
+            return [type(value).__name__, {key: canonical(item) for key, item in ast.iter_fields(value)
+                                         if item is not None and item != []}]
+        if isinstance(value, list):
+            return [canonical(item) for item in value]
+        return value
+    return hashlib.sha256(json.dumps(canonical(node), sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
 
 def pattern_literal(node, options):
@@ -151,7 +164,8 @@ def scorer_profile(root, spec, model_spec=("identity", "", "")):
     definitions = {n.name: n for n in ast.parse(post.read_text()).body if isinstance(n, ast.FunctionDef)}
     for key in {name, "first_option_postprocess"}:
         if key not in definitions or algorithm_digest(definitions[key]) != ALGORITHMS.get(key):
-            raise ValueError("unrecognized local postprocessor: " + key)
+            actual = algorithm_digest(definitions[key]) if key in definitions else "missing"
+            raise ValueError(f"unrecognized local postprocessor: {key}; canonical_sha256={actual}; source={post}")
     klass = next(n for n in ast.parse(evaluator.read_text()).body
                  if isinstance(n, ast.ClassDef) and n.name == "LongBenchv2Evaluator")
     method = next(n for n in klass.body if isinstance(n, ast.FunctionDef) and n.name == "score")
@@ -172,10 +186,20 @@ def scorer_profile(root, spec, model_spec=("identity", "", "")):
     model_name, start, end = model_spec
     if model_name != "identity":
         model_source = root / "utils/postprocess/model_postprocessors.py"
-        function = next(n for n in ast.parse(model_source.read_text()).body
-                        if isinstance(n, ast.FunctionDef) and n.name == model_name)
-        if model_name != "extract_non_reasoning_content" or algorithm_digest(function) != ALGORITHMS[model_name]:
+        functions = {n.name: n for n in ast.parse(model_source.read_text()).body if isinstance(n, ast.FunctionDef)}
+        function = functions[model_name]
+        if model_name != "extract_non_reasoning_content" or algorithm_digest(function) not in {ALGORITHMS[model_name], LEGACY_MODEL_SHA}:
             raise ValueError("unrecognized local model postprocessor: " + model_name)
+        # January 2026 release uses a list wrapper; scalar-string semantics are
+        # the same, but verify the wrapper instead of silently dropping it.
+        for decorator in function.decorator_list:
+            if isinstance(decorator, ast.Name) and decorator.id == "list_decorator":
+                if "list_decorator" not in functions or algorithm_digest(functions["list_decorator"]) != LEGACY_LIST_SHA:
+                    raise ValueError("unrecognized local model list wrapper")
+            elif not (isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
+                      and decorator.func.attr == "register_module" and isinstance(decorator.func.value, ast.Name)
+                      and decorator.func.value.id == "TEXT_POSTPROCESSORS"):
+                raise ValueError("unrecognized local model decorator")
         source_files.append(model_source)
     return dict(name=name, options=options, cushion=cushion, patterns=patterns,
                 cushion_start=len(lists["patterns"]),
@@ -343,6 +367,8 @@ def collect(shared, output):
                   scoring_profiles=sorted({r["source_profile"] for r in usable.values()}),
                   note="Per-question claims require reproduced aggregate scores; source availability is namespace-dependent")
     result["by_side"] = {}
+    result["local_issues"] = {}
+    result["namespace_missing_runs"] = {}
     for side, names in collector.RUNS.items():
         local = [usable[n] for n in names if n in usable]
         result["by_side"][side] = dict(reproduced_runs=len(local),
@@ -350,6 +376,13 @@ def collect(shared, output):
             cushion_answers=sum(r["cushion_answers"] for r in local),
             missing_answers=sum(r["missing_answers"] for r in local),
             unfinished_think_markers=sum(r["unfinished_think_markers"] for r in local))
+        issues = [r for r in scored if r["side"] == side and r["status"] != "reproduced"]
+        missing = [r for r in issues if r.get("error", "").startswith("FileNotFoundError:")]
+        result["namespace_missing_runs"][side] = len(missing)
+        result["local_issues"][side] = [{k: r.get(k) for k in
+            ("run", "status", "error", "accuracy", "historical_accuracy")} for r in result["runs"]
+            if r["side"] == side and r["status"] != "reproduced"
+            and not r.get("error", "").startswith("FileNotFoundError:")][:2]
     save(output / "benchmark.json", result)
     save(output / "retained-prompts.json", all_cases)
     return result, all_cases

@@ -28953,3 +28953,15 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **修法**：项目路径前置，其余搜索顺序保留；相对/空项在更改cwd前转为绝对路径。新增有界同环境子进程ACL/torch/torch_npu/vllm/vllm_ascend/transformers/numpy导入门，保存模块origin、全部失败、退出码和cleanup；失败则不启动六臂模型，无安装/重编/猜SDK路径。归档解析分离model与dataset，支持简单静态别名，验证model去思考函数AST后先处理原prediction，再执行dataset答案提取；未知处理器、动态覆盖、分数不符不签正确性。识别依据AISBench已发布5a63d936源码，真实归档哈希与总体分数重现门不变。
 
 **验证与交付**：74项主机检查通过；另直接读取AISBench 2026-10-13 release的完整model/dataset配置及三类处理源码，解析、AST识别及先去思考后提取答案烟测通过。不执行外部benchmark代码，不连接真机，无新NPU/质量结论。继续同一`git pull --ff-only && bash scripts/diagnose_accuracy.sh`，已有运行需先完成所属服务清理。生产源码、CANN、PT常量、sink/recent、clip、冻结容差均未改。
+
+## [180] 六臂批量诊断回传及离线评分指纹跨Python不一致（2026-11-03 用户回传）
+
+**现场事实**：用户给出`oscar-accuracy-diagnosis-20261103T111118.227362Z`（c871、0–3卡、build dbb823ca）及`20261103T111104.377777Z`（9f、4–7卡、build 6a4ab92e）。两侧DIAG_DONE partial/error=null，rc=1、cleanup_complete=true；六臂均形成9条请求的比较，retained_cases=0。原生依赖torch_npu/vllm/vllm_ascend源hash两侧相同。DIAG_BENCHMARK复算0轮；旧namespace报`unrecognized local postprocessor: first_option_postprocess`，新namespace前三条显示另一容器旧预测文件不存在，掩盖本地new评分问题。不是原benchmark新增故障，也不是文件已被删除的证明。
+
+**数值边界**：全部已报告比较生成token字符串不变，logprob不同。native restart chosen最大差旧0.0549603403/新0.0722066462，OLD restart旧0.0859588981/新0.1286941767，PT first旧0.0555206239/新0.1053655446；54对同臂跨环境chosen最大差0.0841597617。最大值可来自不同位置，不能相减或据native变化认定OSCAR/PT无错。实际质量题未回放，原accuracy根因仍未定；torch版本+cpu不能单独否定torch_npu设备执行。32例生产pipeline输出跨build相同、32例clip-off失败仍保留。
+
+**本地定位**：旧scorer用ast.dump字符串SHA作为算法身份；同一真实AISBench源码在Python3.12.3和3.14.7因空可选字段表示差异产生不同hash，复现诊断拒绝。改为语义字段规范JSON，并核实2026-01-19发布42bb6858的scalar reasoning processor/list wrapper，与已有10月5a63d936实现同范围支持；源受限门及历史aggregate分数复现门保持，不选择能凑分的parser。
+
+**修复与下一步**：单入口--saved-only合并CPU原预测评分、既有六臂raw HTTP/payload/prompt身份验证、同token位置的两PT/原生复测范围、真实prompt拒绝原因/结构及本地tokenizer默认与显式ID返回值。两namespace缺文件按side计数，本地评分错误单列；原失败/partial报告不写回、不启动模型、不连接真机。当前真实prompt全部被拒原因尚未取到，不能提前断言是shape或tokenizer问题。
+
+**验证**：85项主机测试通过；另对两个已发布AISBench版本的真实三类处理源码，在3.12.3/3.14.7四组合进行AST识别及去思考后答案提取烟测，全部通过，不导入/执行benchmark代码。新saved-only现场结果未回传，不升级模型质量、设备数值或性能验收。生产/CANN/PT/clip/sink-recent/容差未改。详见docs/accuracy_regression_20261031.md。

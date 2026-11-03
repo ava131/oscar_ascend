@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -45,6 +46,21 @@ EVAL = '''class LongBenchv2Evaluator:
 '''
 CONFIG = "eval_cfg=dict(evaluator=dict(type=LongBenchv2Evaluator), pred_postprocessor=dict(type=first_option_postprocess, options='ABCD'))"
 MODEL_CONFIG = "models=[dict(abbr='vllm-api-stream-chat', type=VLLMCustomAPIChat, pred_postprocessor=dict(type=extract_non_reasoning_content))]"
+
+
+def test_algorithm_fingerprint_is_stable_in_real_python_312_and_current():
+    python312 = shutil.which('python3.12')
+    if not python312:
+        pytest.skip('Python 3.12 not installed; current interpreter is covered by scorer fixtures')
+    code = ('import ast,json,sys; from tools.accuracy_saved_benchmark import algorithm_digest; '
+            'source=sys.stdin.read(); print(json.dumps([algorithm_digest(ast.parse(source).body[0]),'
+            'algorithm_digest(ast.parse(source.replace("return i", "return text")).body[0])]))')
+    results = [subprocess.run([python, '-c', code], input=POST, capture_output=True, text=True, check=True)
+               for python in (python312, sys.executable)]
+    fingerprints = [json.loads(r.stdout) for r in results]
+    assert fingerprints[0] == fingerprints[1]
+    assert fingerprints[0][0] == saved.ALGORITHMS['first_option_postprocess']
+    assert fingerprints[0][0] != fingerprints[0][1]
 
 
 @pytest.fixture
@@ -152,6 +168,23 @@ def test_all_twenty_saved_scores_reproduce_without_model_and_unknown_remains_unk
     probe.save(fresh / 'oscar-benchmark-evidence-fixture.json', dict(schema=1, plan_sha256=collect.PLAN, runs=runs))
     result, _ = saved.collect(fresh, fresh_out)
     assert result['runs'][0]['status'] == 'score_mismatch' and result['reproduced_runs'] == 19
+
+
+def test_missing_other_namespace_files_do_not_hide_local_scoring_errors(benchmark, tmp_path):
+    shared = tmp_path / 'shared'; shared.mkdir()
+    output = tmp_path / 'output'; output.mkdir()
+    runs = [make_archive(benchmark, name, round(score * 127 / 100))
+            for side in collect.RUNS.values() for name, score in side.items()]
+    probe.save(shared / 'oscar-benchmark-evidence-fixture.json', dict(schema=1, plan_sha256=collect.PLAN, runs=runs))
+    for row in runs[:10]:
+        (Path(row['folder']) / 'predictions/vllm-api-stream-chat/LongBenchv2.jsonl').unlink()
+    post = benchmark / 'utils/postprocess/text_postprocessors.py'
+    post.write_text(POST.replace("return ''", "return 'B'"))
+    result, cases = saved.collect(shared, output)
+    assert result['namespace_missing_runs'] == {'old': 10, 'new': 0}
+    assert result['local_issues']['old'] == [] and len(result['local_issues']['new']) == 2
+    assert all('canonical_sha256=' in r['error'] for r in result['local_issues']['new'])
+    assert len(cases) == 127 and result['reproduced_runs'] == 0
 
 
 def record(ids=(1,), values=(-.1, -.2), tokens=('A', 'B')):

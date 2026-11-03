@@ -1,8 +1,72 @@
 # c8712740 → 9f29433 accuracy investigation
 
-Archive #163/#174/#175/#176/#177/#178. Source/host investigation and subsequently
+Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and subsequently
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
+
+## Six-arm return and CPU-only follow-up (2026-11-03, archive #180)
+
+The user returned runs `20261103T111118.227362Z` (c871, cards 0–3) and
+`20261103T111104.377777Z` (9f, cards 4–7). Each supplied nine requests for
+each of six arms, but **zero retained benchmark prompts**. All reported
+comparisons kept the same generated token strings. Native restart controls
+also varied: maximum chosen-logprob difference was 0.05496034 / 0.07220665,
+versus OLD restart 0.08595890 / 0.12869418 and first PT swap
+0.05552062 / 0.10536554 (old/new environments respectively). These maxima
+can concern different positions. They cannot be subtracted to estimate a PT
+effect; native variation neither clears OSCAR nor explains LongBench accuracy.
+The 54 same-arm cross-environment pairs had maximum chosen difference
+0.08415976, again with unchanged token strings. Native package hashes match
+between containers; this is current-file evidence. The torch `+cpu` version
+label alone does not establish CPU inference when torch_npu is present.
+
+Offline rescoring still failed with `unrecognized local postprocessor`.
+The diagnostic's old `ast.dump` fingerprint was version dependent: Python
+3.12 includes empty optional fields which the tested Python 3.14 omits.
+The same source now uses a canonical semantic-field JSON digest. Source
+recognition also includes the January 2026 scalar reasoning processor and
+its verified list wrapper, alongside the October implementation. The original
+score-reproduction gate is unchanged; unknown algorithms remain unsupported.
+Actual published source from AISBench revisions
+`42bb685850704e4e1f4e6173d41f4895ad07e7ac` and
+`5a63d936e40dd04addfcffb2401f84cd0e53bb46` passed AST admission and
+reasoning-removal/answer-extraction checks under Python 3.12.3 and 3.14.7.
+No benchmark Python or configuration was imported/executed.
+
+Run **only the saved-analysis mode now**, in each original service container:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --saved-only
+```
+
+This starts no model service and needs no idle cards. It batches:
+
+- Rescoring both available namespaces, merging shared results; separate local
+  scorer failures from counts of unavailable files in the other namespace.
+- Validation of retained six-arm request payloads, prompt identities and raw
+  HTTP responses against saved score records. At each matching chosen-token
+  position, report OLD/NEW/native restart differences, signed PT changes and
+  separation of the two observed PT ranges. This is descriptive, not a
+  significance test or new route/quality acceptance.
+- Exact saved prompt-rejection reasons, structural prompt summaries, and
+  CPU-only local tokenizer checks with both default return type and explicit
+  `return_dict=False`. No prompt truncation, model forward or tokenizer
+  download. The actual reason all 127 were rejected still needs this evidence;
+  no unsupported prompt structure is silently flattened or guessed.
+- Existing saved pipeline and dependency checks. The original clip-off writer
+  failures and original partial model-run statuses remain preserved.
+
+Paste the final `DIAG_BENCHMARK`, `DIAG_SAVED_CONTROLS`, `DIAG_PROMPTS`, and
+`DIAG_DONE` lines. Complete details are in `benchmark.json`,
+`saved-controls.json`, and `prompt-audit.json` under the new output directory;
+`summary.txt` retains the terminal summary. The first container can remain
+partial until the other namespace's score collection is merged.
+
+Validation: 85 focused host tests passed, including a real Python 3.12/current
+cross-version fingerprint check, HTTP/payload/prompt/PT tampering rejection,
+prefix divergence, broken-run isolation, namespace summaries, prompt return
+types, and the real shell saved-only entry. No agent NPU run, production or
+CANN change, PT change, clipping change or model-quality conclusion.
 
 ## Diagnostic startup/parser repair (2026-11-03, archive #179)
 

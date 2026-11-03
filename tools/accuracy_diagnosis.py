@@ -1,4 +1,4 @@
-"""Archive #175–#178: one-command saved evidence + repeated native/PT controls.
+"""Archive #175–#180: one-command saved evidence + repeated native/PT controls.
 
 No production edits or rebuild. Both containers use this repository entry after
 git pull; shared reports merge automatically. Model runs are diagnostics only,
@@ -240,9 +240,9 @@ def make_prompts(tokenizer, cases):
     for key, case in sorted(cases.items()):
         try:
             messages = prompt_messages(case["prompt"])
-            ids = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True)
+            ids = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True, return_dict=False)
             if not isinstance(ids, list) or not all(type(n) is int and n >= 0 for n in ids):
-                raise ValueError("tokenizer did not return token IDs")
+                raise ValueError("tokenizer did not return token IDs: " + type(ids).__name__)
             if not 1024 <= len(ids) <= 32768:
                 rejected.append(dict(prompt_sha256=key, reason="outside diagnostic 1024..32768 token selection", tokens=len(ids)))
                 continue
@@ -448,6 +448,7 @@ def model_controls(args, cases):
 
 def worker(args):
     from tools.accuracy_saved_benchmark import collect
+    from tools import accuracy_saved_controls
     result = dict(status="running", output=str(args.output), phases={})
     try:
         try:
@@ -457,6 +458,10 @@ def worker(args):
             probe.save(args.output / "saved-model-error.json", dict(error=str(error)))
             result["phases"]["saved_models"] = dict(status="partial", error=str(error)[:600])
         print("DIAG_SAVED", json.dumps(result["phases"]["saved_models"]), flush=True)
+        try:
+            result["phases"]["saved_controls"] = accuracy_saved_controls.inspect(args.shared_dir, args.output)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+            result["phases"]["saved_controls"] = dict(status="partial", error=str(error)[:600])
         packages = dependency_identity(args.output)
         result["phases"]["dependencies"] = dict(status="completed" if all(r["status"] == "recorded" for r in packages.values()) else "partial",
                                                 packages=packages)
@@ -466,13 +471,18 @@ def worker(args):
             result["phases"]["benchmark"] = dict(status="completed" if benchmark["reproduced_runs"] == 20 else "partial",
                 reproduced_runs=benchmark["reproduced_runs"], retained_questions=len(cases),
                 by_side=benchmark["by_side"], scoring_profiles=benchmark["scoring_profiles"],
-                local_issues=[{k: r.get(k) for k in ("run", "status", "error", "accuracy", "historical_accuracy")}
-                        for r in benchmark["runs"] if r["status"] not in ("reproduced",)][:3],
+                local_issues=benchmark["local_issues"],
+                namespace_missing_runs=benchmark["namespace_missing_runs"],
                 largest_drops=sorted(benchmark["per_question"], key=lambda r: (r["change"], r["prompt_sha256"]))[:5])
         except (OSError, ValueError, KeyError, TypeError) as error:
             probe.save(args.output / "benchmark-error.json", dict(error=str(error)))
             result["phases"]["benchmark"] = dict(status="partial", error=str(error)[:600])
         print("DIAG_BENCH", json.dumps(result["phases"]["benchmark"]), flush=True)
+        try:
+            with probe.environment({"TORCH_DEVICE_BACKEND_AUTOLOAD": "0"}):
+                result["phases"]["prompts"] = accuracy_saved_controls.audit_prompts(cases, args.shared_dir, args.output)
+        except (OSError, ValueError, KeyError, TypeError, ImportError, RuntimeError) as error:
+            result["phases"]["prompts"] = dict(status="partial", error=str(error)[:600])
         try:
             with probe.environment({"TORCH_DEVICE_BACKEND_AUTOLOAD": "0"}):
                 import torch
