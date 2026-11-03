@@ -44,6 +44,7 @@ EVAL = '''class LongBenchv2Evaluator:
         return {'accuracy': 100 * sum(a == b for a, b in zip(predictions, references)) / len(predictions)}
 '''
 CONFIG = "eval_cfg=dict(evaluator=dict(type=LongBenchv2Evaluator), pred_postprocessor=dict(type=first_option_postprocess, options='ABCD'))"
+MODEL_CONFIG = "models=[dict(abbr='vllm-api-stream-chat', type=VLLMCustomAPIChat, pred_postprocessor=dict(type=extract_non_reasoning_content))]"
 
 
 @pytest.fixture
@@ -55,10 +56,16 @@ def benchmark(tmp_path, monkeypatch):
     evaluator = root / 'datasets/longbenchv2.py'
     evaluator.parent.mkdir(parents=True)
     evaluator.write_text(EVAL)
+    model_post = root / 'utils/postprocess/model_postprocessors.py'
+    model_post.write_text("raise RuntimeError('MUST NOT EXECUTE')\ndef extract_non_reasoning_content(text):\n    return text\n")
     # The pattern-independent postprocessor control flow is the real supported
     # algorithm. Evaluator fixture is reduced; its admission is test-local.
     assert saved.algorithm_digest(ast.parse(POST).body[0]) == saved.ALGORITHMS['first_option_postprocess']
     monkeypatch.setitem(saved.ALGORITHMS, 'score', saved.algorithm_digest(ast.parse(EVAL).body[0].body[0]))
+    # The model postprocessor fixture is also source-admission-only. The local
+    # reconstruction is tested independently on closed/open/repeated markers.
+    monkeypatch.setitem(saved.ALGORITHMS, 'extract_non_reasoning_content',
+                        saved.algorithm_digest(ast.parse(model_post.read_text()).body[1]))
     return root
 
 
@@ -91,12 +98,36 @@ def test_archived_config_contract_and_no_execution(tmp_path):
             saved.config_spec(text)
 
 
+def test_full_model_and_dataset_config_resolves_aliases_without_conflating_processors(benchmark):
+    text = MODEL_CONFIG + '\n' + CONFIG
+    specs, models = saved.config_contract(text)
+    assert specs == {('first_option_postprocess', 'ABCD', True)}
+    assert models == {('extract_non_reasoning_content', '<think>', '</think>')}
+    aliased = "model_post=dict(type='ais_bench.benchmark.utils.postprocess.model_postprocessors.extract_non_reasoning_content')\n" + text.replace('dict(type=extract_non_reasoning_content)', 'model_post')
+    assert saved.config_contract(aliased) == (specs, models)
+    profile = saved.scorer_profile(benchmark, next(iter(specs)), next(iter(models)))
+    assert saved.extract('<think>answer is B</think>answer is A', profile)['answer'] == 'A'
+    assert saved.extract('answer is B</think>answer is C', profile)['answer'] == 'C'
+    assert saved.extract('<think>answer is B</think><think>answer is C</think>answer is D', profile)['answer'] == 'D'
+    # The historical processor does NOT discard an unfinished reasoning block.
+    assert saved.extract('<think>answer is B', profile)['answer'] == 'B'
+    assert len(profile['source_sha256']) == 3
+    for bad in (text.replace('extract_non_reasoning_content', 'unknown_processor'),
+                text.replace('type=extract_non_reasoning_content', "type=extract_non_reasoning_content, think_end_token='END'"),
+                text.replace('type=extract_non_reasoning_content', 'type=extract_non_reasoning_content, **unknown'),
+                text.replace('type=LongBenchv2Evaluator', 'type=LongBenchv2Evaluator, **unknown')):
+        with pytest.raises(ValueError): saved.config_contract(bad)
+    (benchmark / 'utils/postprocess/model_postprocessors.py').write_text('def extract_non_reasoning_content(text): return "A"')
+    with pytest.raises(ValueError, match='unrecognized local model'):
+        saved.scorer_profile(benchmark, next(iter(specs)), next(iter(models)))
+
+
 def make_archive(root, name, right):
     folder = root.parents[1] / 'outputs/default' / name
     pred = folder / 'predictions/vllm-api-stream-chat/LongBenchv2.jsonl'
     pred.parent.mkdir(parents=True)
-    pred.write_text(''.join(json.dumps(dict(origin_prompt='问题 ' + str(i), gold='A', prediction='answer is ' + ('A' if i < right else 'B'))) + '\n' for i in range(127)))
-    (folder / 'config.py').write_text(CONFIG)
+    pred.write_text(''.join(json.dumps(dict(origin_prompt='问题 ' + str(i), gold='A', prediction='<think>answer is D</think>answer is ' + ('A' if i < right else 'B'))) + '\n' for i in range(127)))
+    (folder / 'config.py').write_text(MODEL_CONFIG + '\n' + CONFIG)
     return collect.collect_run(folder)
 
 
@@ -214,6 +245,34 @@ def test_git_worktree_preserves_historical_source_and_current_checkout(tmp_path)
         diagnosis.service_checkout(repo, output, manifest, (old, new))
 
 
+def test_historical_child_keeps_sdk_paths_and_preflight_reports_all_missing_modules(tmp_path, monkeypatch):
+    root = tmp_path / 'historical'; root.mkdir()
+    (root / 'oscar_ascend').mkdir(); (root / 'oscar_ascend/__init__.py').write_text('')
+    original = tmp_path / 'original'; original.mkdir()
+    sdk = original / 'sdk'; sdk.mkdir()
+    (sdk / 'diagnostic_acl_fixture.py').write_text('AVAILABLE=True')
+    monkeypatch.chdir(original)
+    monkeypatch.setenv('PYTHONPATH', 'sdk' + os.pathsep + '')
+    inherited = os.environ['PYTHONPATH']
+    checkout = dict(root=str(root))
+    pythonpath = diagnosis.service_pythonpath(checkout)
+    assert pythonpath.split(os.pathsep) == [str(root), str(sdk), str(original)]
+    output = tmp_path / 'check'; output.mkdir()
+    # Old replacement loses the SDK; new environment prepends project while
+    # preserving SDK resolution in a real fresh process with the changed cwd.
+    with pytest.raises(RuntimeError, match='before model startup'):
+        diagnosis.check_service_imports(checkout, output, dict(os.environ, PYTHONPATH=str(root)),
+                                       required=('diagnostic_acl_fixture', 'diagnostic_missing_second'))
+    failure = json.loads((output / 'service-imports.json').read_text())
+    assert set(failure['modules']) == {'diagnostic_acl_fixture', 'diagnostic_missing_second'}
+    assert all(v['status'] == 'failed' for v in failure['modules'].values())
+    result = diagnosis.check_service_imports(checkout, output, dict(os.environ, PYTHONPATH=pythonpath),
+                                            required=('diagnostic_acl_fixture',))
+    assert result['status'] == 'passed' and result['phase']['cleanup_complete']
+    assert result['modules']['diagnostic_acl_fixture']['origin'] == str(sdk / 'diagnostic_acl_fixture.py')
+    assert os.environ['PYTHONPATH'] == inherited
+
+
 def test_service_wrapper_uses_isolated_package_and_checks_argv(tmp_path):
     root = tmp_path / 'historical'; root.mkdir()
     for package in ('tools', 'oscar_ascend'):
@@ -253,7 +312,7 @@ def test_real_entry_saved_only_keeps_missing_evidence_partial_and_starts_no_serv
     assert len(result.stdout.encode()) < 16384
 
 
-@pytest.mark.parametrize('fail_arm', [None, 'new_first'])
+@pytest.mark.parametrize('fail_arm', [None, 'new_first', 'imports'])
 def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tmp_path, fail_arm):
     from tools import service_probe, npu_resources, target_cli
     from oscar_ascend import rotations
@@ -265,6 +324,10 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
     manifest.with_name('oscar_build_signature.json').write_text('{}')
     monkeypatch.setenv('OSCAR_BUILD_MANIFEST', str(manifest))
     monkeypatch.setattr(diagnosis, 'service_checkout', lambda *a: dict(root=str(tmp_path), revision='test'))
+    def import_check(*a):
+        if fail_arm == 'imports': raise RuntimeError('service import check failed before model startup')
+        return dict(status='passed')
+    monkeypatch.setattr(diagnosis, 'check_service_imports', import_check)
     for matrix in (probe.OLD, probe.NEW): (shared / f'oscar-{matrix}.pt').write_text(matrix)
     config = dict(model='m', devices=[0,1,2,3], port=1)
     monkeypatch.setattr(probe, 'diagnostic_config', lambda args: (target, config, {}))
@@ -307,6 +370,11 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
     monkeypatch.setattr(service_probe, 'request_with_deadline', request)
     monkeypatch.setattr(probe, 'response_record', lambda body, ids: record(ids))
     args = SimpleNamespace(output=output, shared_dir=shared, repo=Path(__file__).parents[1])
+    if fail_arm == 'imports':
+        with pytest.raises(RuntimeError, match='before model startup'):
+            diagnosis.model_controls(args, {})
+        assert not launched and not requests and not released
+        return
     result = diagnosis.model_controls(args, {})
     assert launched == [(a, p is None) for a, p in diagnosis.ARMS]
     assert ended == released == [a for a,p in diagnosis.ARMS]

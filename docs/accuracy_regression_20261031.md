@@ -4,6 +4,43 @@ Archive #163/#174/#175/#176/#177/#178. Source/host investigation and subsequentl
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
+## Diagnostic startup/parser repair (2026-11-03, archive #179)
+
+The user's `oscar-accuracy-diagnosis-20261103T093918.114918Z` retained 127
+questions but reconstructed zero scores (`nonliteral archived scoring type`).
+Its native-first service then failed during worker initialization with
+`ModuleNotFoundError: No module named 'acl'`. These are diagnostic failures;
+this output supplies no new model comparison or accuracy evidence.
+
+The historical-launch wrapper replaced `PYTHONPATH` with the detached
+checkout, discarding inherited SDK directories. It now prepends the checkout
+and preserves the original search paths, making relative/empty entries
+absolute before changing cwd. A bounded fresh-process check imports ACL and
+the native Python stack in that exact environment before any model service
+starts. Failures retain module errors, origins and process cleanup evidence in
+`service-imports.json`; later model arms are withheld. Nothing is installed,
+rebuilt or added using a guessed CANN path.
+
+The archived-config scanner also incorrectly required an evaluator beside
+every `pred_postprocessor`, including the model-level processor. This valid
+configuration reproduces the reported parser error locally. Model and dataset
+processors are now parsed separately, with simple static aliases supported.
+The model's reasoning-text processing runs before dataset answer extraction,
+matching the primary [AISBench evaluation flow](https://github.com/AISBench/benchmark/blob/5a63d936e40dd04addfcffb2401f84cd0e53bb46/ais_bench/benchmark/tasks/openicl_eval.py).
+Its local implementation must match the recognized AST from the published
+2026-10-13 release. Unknown processors, ambiguous configs and mismatched saved
+scores still remain unavailable; no original score is manufactured. Parsing
+errors now name the archived file. The user's exact archived configuration
+has not been read on this host.
+
+Validation: 74 focused host tests passed, including a real child process with
+an SDK module available only through an inherited relative path, missing
+imports stopping all model arms, combined model/dataset configurations, and
+20-run fixtures requiring reasoning removal before answer extraction. A
+separate smoke check against the actual published AISBench release configs
+and source passed. No new NPU run was performed. Update and rerun the same
+single command below after any previous batch has finished its cleanup.
+
 ## One Git-delivered investigation entry (2026-11-03)
 
 The user authorized a larger, batched diagnostic and requested one script

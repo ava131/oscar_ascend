@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-03 诊断入口修复（#179）：用户093918运行的离线评分报nonliteral type、native启动报缺acl。历史worktree只前置到PYTHONPATH，保留并绝对化原SDK路径；启动任何模型前在同一子进程环境检查ACL及原生依赖，失败不再轮流启动六臂。配置解析区分model与dataset后处理，验证模型去思考处理后再提取答案，原分数复算门保留。74项主机回归及AISBench已发布源码/config烟测通过；真机复验与质量根因仍待确认，生产/CANN/PT/clip/容差未改。见[修复记录](accuracy_regression_20261031.md)。
+
 2026-11-03 单入口诊断交付：用户授权扩大批量检查并用git pull下载。新增scripts/diagnose_accuracy.sh，合并已有模型逐位置比较、原benchmark源受限离线评分、native依赖身份、已存pipeline检查和native/OLD/NEW各两次服务控制；含两条保留的真实prompt、两遍串行及混合并发。按签名完整源码匹配历史detached worktree，保留原binary及服务Python，避免git pull后旧loader拒绝/历史代码被替换；生产、CANN、PT常量、clip和容差均未改。71项主机检查通过；新六臂NPU尚未执行，根因未确认。见[单入口说明](accuracy_regression_20261031.md)。
 
 2026-11-03 三臂完整模型诊断回传（#178）：新build060232及旧build075738两侧均completed/error=null，old_first/new/old_repeat各6条合成请求完成。全部PT/restart/serial-mixed及18对同PT跨环境比较生成token字符串相同，完整score记录不同。chosen logprob最大差restart为旧0.06644839/新0.03852910，PT swap为旧0.02295115/新0.07957816，跨环境0.09625134；不同位置的最大值不能相减归因，16-token合成输出一致不等于LongBench质量通过。下一步一次CPU读取已存逐token分数及benchmark评分schema，无新模型重跑/生产/CANN/配置/容差改动，根因仍未确认。见[排查记录](accuracy_regression_20261031.md)。

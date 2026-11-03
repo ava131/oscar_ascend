@@ -590,6 +590,8 @@ M_runtime_extra_peak = 旋转常量 + 算子 workspace + MTP 必要暂存
 
 ### 8.2 将历史错误转化为回归检查
 
+2026-11-03档案#179：隔离历史源码时只能前置项目路径，不可覆盖SDK所需PYTHONPATH；改变cwd前固定相对/空路径含义，并以真实子进程导入测试覆盖启动环境。归档配置中的model postprocessor与dataset evaluator不是同一结构，须按实际顺序重建，不能因忽略model处理而碰巧复现aggregate分数。74项主机检查通过，修复后NPU未验收。
+
 2026-11-03档案#178：snapshot独立存储不能用native page容量上限否决；须按实际storage mode、PID/owner、组件stride和分配字节账验证，保留其余TP/MTP/graph门。诊断失败后先复核保存的HTTP/trace，不重复请求；原失败与复核结论分列，终端摘要有界、完整错误落盘。
 
 2026-11-03档案#177：模型诊断在服务启动前失败。离线CPU验证须显式启用CPU测试通道，同时独立拒绝test-only常量；测试必须走worker相同默认调用。窗口差异须打印实际值和全部不符项，显式诊断副本与原配置分开，早期失败也保存report/真实退出码；不能当成历史窗口变化或模型质量证据。见[诊断修复](docs/accuracy_regression_20261031.md)。

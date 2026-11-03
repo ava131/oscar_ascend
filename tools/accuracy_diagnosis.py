@@ -31,6 +31,62 @@ HISTORICAL_REVISIONS = ("c87127409da59b0d0b6e70ed3609095353905600",
                         "9f29433f46aed58db2089127dcae50fa72f2402e")
 
 
+def service_pythonpath(checkout):
+    """#179: put historical Python first without losing the CANN/ACL paths.
+
+    Relative and empty inherited entries refer to the original working
+    directory, so freeze that meaning before the service changes directory.
+    """
+    paths = [str(Path(checkout["root"]).absolute())]
+    inherited = os.environ.get("PYTHONPATH")
+    if inherited is not None:
+        paths.extend(str(Path(p or ".").absolute()) for p in inherited.split(os.pathsep))
+    return os.pathsep.join(dict.fromkeys(paths))
+
+
+def check_service_imports(checkout, output, environment,
+                          required=("acl", "torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy")):
+    """Check the actual child environment before six costly model starts."""
+    from tools.phase import run_phase
+    path = output / "service-imports.json"
+    code = '''import importlib, importlib.util, json, pathlib, sys, traceback
+root, destination = sys.argv[1:3]
+sys.path.insert(0, root)
+record = dict(status="passed", modules={}, service_root=root)
+spec = importlib.util.find_spec("oscar_ascend")
+if spec is None or not spec.origin or not spec.origin.startswith(root + "/"):
+    record.update(status="failed", error="wrong historical service package")
+for name in sys.argv[3:]:
+    try:
+        module = importlib.import_module(name)
+        record["modules"][name] = dict(status="passed", origin=getattr(module, "__file__", None))
+    except Exception as error:
+        record["status"] = "failed"
+        record["modules"][name] = dict(status="failed", error=f"{type(error).__name__}: {error}")
+        traceback.print_exc()
+pathlib.Path(destination).write_text(json.dumps(record, indent=2) + "\\n")
+raise SystemExit(0 if record["status"] == "passed" else 1)
+'''
+    phase = run_phase("service_imports", [sys.executable, "-c", code, checkout["root"], str(path), *required],
+                      cwd=Path(checkout["root"]), log_dir=output, env=environment, timeout=90, grace=10, heartbeat=30)
+    record = json.loads(path.read_text()) if path.is_file() else dict(status="failed", modules={})
+    record["phase"] = dict(returncode=phase.returncode, timed_out=phase.timed_out,
+                           cleanup_complete=phase.cleanup_complete, log=phase.log)
+    passed = (record["status"] == "passed" and phase.returncode == 0
+              and not phase.timed_out and phase.cleanup_complete)
+    if not passed:
+        record["status"] = "failed"
+    probe.save(path, record)
+    print("[oscar] PERF_ACCURACY IMPORTS", json.dumps(dict(status=record["status"],
+        failed_modules=[n for n, r in record["modules"].items() if r["status"] != "passed"], report=str(path))), flush=True)
+    if not passed:
+        errors = [name + ": " + row.get("error", "failed")[:160]
+                  for name, row in record["modules"].items() if row["status"] != "passed"]
+        reason = "; ".join(errors) or record.get("error", "import process failed or timed out")
+        raise RuntimeError("service import check failed before model startup: " + reason + "; see " + str(path))
+    return record
+
+
 def dependency_identity(output):
     """Current on-disk native stack identity, not historical loaded-map proof."""
     packages = {}
@@ -67,7 +123,8 @@ def dependency_identity(output):
         except (OSError, ValueError, ImportError) as error:
             packages[name] = dict(status="unavailable", error=str(error))
     record = dict(scope="current on-disk identities; not historical or loaded-process proof", packages=packages,
-                  environment={k: os.environ.get(k) for k in ("LD_PRELOAD", "ASCEND_RT_VISIBLE_DEVICES",
+                  environment={k: os.environ.get(k) for k in ("LD_PRELOAD", "LD_LIBRARY_PATH", "PYTHONPATH",
+                      "ASCEND_TOOLKIT_HOME", "ASCEND_HOME_PATH", "ASCEND_CANN_PACKAGE_PATH", "ASCEND_RT_VISIBLE_DEVICES",
                       "ASCEND_LAUNCH_BLOCKING", "HCCL_DETERMINISTIC", "OMP_NUM_THREADS", "MKL_NUM_THREADS")})
     probe.save(output / "dependencies.json", record)
     return {k: {f: v for f, v in row.items() if f not in ("root", "files")} for k, row in packages.items()}
@@ -251,7 +308,7 @@ def model_controls(args, cases):
     import torch
     from oscar_ascend.ops.loader import validate_build_artifacts
     from oscar_ascend.rotations import rotation_matrix_digest, checkpoint_identity
-    from tools.target_cli import serve_argv
+    from tools.target_cli import serve_argv, target_env
     from tools.service_probe import (managed_server, load_tokenizer, request_with_deadline,
         read_telemetry, _http, parse_mtp_metrics, evaluate_mtp_metrics)
     from tools.npu_resources import read_npu_resources, wait_for_release
@@ -268,6 +325,9 @@ def model_controls(args, cases):
     build = validate_build_artifacts()
     manifest = Path(os.environ.get("OSCAR_BUILD_MANIFEST", args.repo / "build/ascendc/build_manifest.json")).resolve()
     checkout = service_checkout(args.repo, args.output, manifest)
+    pythonpath = service_pythonpath(checkout)
+    imports = check_service_imports(checkout, args.output,
+        target_env(config, dict(os.environ, PYTHONPATH=pythonpath, OSCAR_BUILD_MANIFEST=str(manifest))))
     source_paths = [args.shared_dir / f"oscar-{matrix}.pt" for matrix in (probe.OLD, probe.NEW)]
     protected = {str(p): probe.sha(p) for p in [target, *source_paths, manifest,
                                               manifest.with_name("oscar_build_signature.json")]}
@@ -286,6 +346,7 @@ def model_controls(args, cases):
     report = dict(status="running", run_id=args.output.name, source_revision=revision,
                   devices=config["devices"], artifact_signature=build["signature"],
                   service_checkout=checkout,
+                  service_imports=imports, service_pythonpath=pythonpath,
                   config=config, prompts={k: dict(tokens=len(v), sha256=probe.digest(v)) for k, v in prompts.items()},
                   retained_provenance=provenance, rejected_prompts=rejected, arms=[],
                   comparison_identity=dict(model=fingerprint, config=identity_config,
@@ -320,7 +381,7 @@ def model_controls(args, cases):
             executor = None
             try:
                 with probe.environment({"VLLM_CACHE_ROOT": str(directory / "compile-cache"),
-                        "OSCAR_BUILD_MANIFEST": str(manifest), "PYTHONPATH": checkout["root"]},
+                        "OSCAR_BUILD_MANIFEST": str(manifest), "PYTHONPATH": pythonpath},
                         remove=("OSCAR_COMPILE_CACHE_ROOT", "OSCAR_COMPILE_CACHE_BASE")):
                     try:
                         with managed_server(arm_config, config_path, log_dir=directory,

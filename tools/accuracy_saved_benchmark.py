@@ -24,6 +24,8 @@ ALGORITHMS = {
     "first_option_postprocess": "ef5e0fa5fcc0e2ecd1e8f5edbad34f02055227d31d87795b8ad8e15292190636",
     "first_option_postprocess_v1": "c6dd1d353c96911808e49a33d278085890960a413eba4b185cdd3baebb5c6bcf",
     "score": "a6720ce5e35733c9a7d1a4a8fd593cb76b76521e698b284bb2c82315f9c507d1",
+    # AISBench 5a63d936 (2026-10-13 release), also 160b73e4 and current master.
+    "extract_non_reasoning_content": "a2381d95ef4f13e76ada18894bea590743c9510560507438f513e248d3a24bbd",
 }
 
 
@@ -60,43 +62,89 @@ def pattern_literal(node, options):
     raise ValueError("unsupported pattern expression; benchmark code was not executed")
 
 
-def config_spec(text):
-    """Extract literal archived postprocessor settings without executing config."""
+def config_contract(text):
+    """#179: model and dataset postprocessors have different schemas/order.
+
+    The old scanner treated every pred_postprocessor container as an eval_cfg,
+    then tried to parse the missing evaluator on a perfectly valid model dict.
+    Resolve simple top-level aliases without executing any archived statement.
+    """
+    tree = ast.parse(text)
+    bindings = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign)
+                for t in n.targets if isinstance(t, ast.Name)}
+    def resolve(node, seen=()):
+        if isinstance(node, ast.Name) and node.id in bindings:
+            if node.id in seen:
+                raise ValueError("cyclic archived configuration alias: " + node.id)
+            return resolve(bindings[node.id], (*seen, node.id))
+        return node
     def mapping(node):
+        node = resolve(node)
         if isinstance(node, ast.Dict):
-            return {k.value: v for k, v in zip(node.keys, node.values)
-                    if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+            return {k.value if isinstance(k, ast.Constant) and isinstance(k.value, str) else None: v
+                    for k, v in zip(node.keys, node.values)}
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "dict":
             return {k.arg: k.value for k in node.keywords}
         return {}
-    specs = set()
+    specs, model_specs = set(), set()
     def type_name(node):
+        node = resolve(node)
         if isinstance(node, ast.Name):
             return node.id
         if isinstance(node, ast.Attribute):
             return node.attr
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return node.value.rsplit(".", 1)[-1]
-        raise ValueError("nonliteral archived scoring type")
-    for node in ast.walk(ast.parse(text)):
+        raise ValueError("nonliteral archived scoring type: " + (ast.dump(node)[:180] if node else "missing type"))
+    def literal(node):
+        return ast.literal_eval(resolve(node))
+    for node in ast.walk(tree):
         fields = mapping(node)
-        if "pred_postprocessor" not in fields:
+        # Model processing is applied BEFORE dataset answer extraction. Do not
+        # silently skip it, and never mistake its missing evaluator for a type.
+        abbr = resolve(fields.get("abbr"))
+        if isinstance(abbr, ast.Constant) and abbr.value == "vllm-api-stream-chat":
+            if None in fields:
+                raise ValueError("dynamic archived model mapping")
+            post_node = fields.get("pred_postprocessor")
+            if post_node is None:
+                model_specs.add(("identity", "", ""))
+                continue
+            post = mapping(post_node)
+            name = type_name(post.get("type"))
+            if name != "extract_non_reasoning_content" or set(post) - {"type", "think_start_token", "think_end_token"}:
+                raise ValueError("unsupported archived model postprocessor: " + name)
+            start = literal(post["think_start_token"]) if "think_start_token" in post else "<think>"
+            end = literal(post["think_end_token"]) if "think_end_token" in post else "</think>"
+            if (start, end) != ("<think>", "</think>"):
+                raise ValueError("unsupported archived reasoning delimiters")
+            model_specs.add((name, start, end))
             continue
-        if type_name(mapping(fields.get("evaluator")).get("type")) != "LongBenchv2Evaluator":
+        if "pred_postprocessor" not in fields or "evaluator" not in fields:
+            continue
+        evaluator = mapping(fields["evaluator"])
+        if None in fields or set(evaluator) != {"type"}:
+            raise ValueError("unsupported archived evaluator mapping")
+        if type_name(evaluator.get("type")) != "LongBenchv2Evaluator":
             raise ValueError("archived evaluator is not LongBenchv2Evaluator")
         post = mapping(fields["pred_postprocessor"])
         name = type_name(post.get("type"))
         if set(post) - {"type", "options", "cushion"}:
             raise ValueError("unrecognized postprocessor options")
-        options = ast.literal_eval(post["options"]) if "options" in post else None
-        cushion = ast.literal_eval(post["cushion"]) if "cushion" in post else True
+        options = literal(post["options"]) if "options" in post else None
+        cushion = literal(post["cushion"]) if "cushion" in post else True
         if options != "ABCD" or type(cushion) is not bool:
             raise ValueError("unsupported archived option contract")
         specs.add((name, options, cushion))
-    return specs
+    return specs, model_specs
 
 
-def scorer_profile(root, spec):
+def config_spec(text):
+    """Compatibility helper returning only the explicitly scoped dataset spec."""
+    return config_contract(text)[0]
+
+
+def scorer_profile(root, spec, model_spec=("identity", "", "")):
     name, options, cushion = spec
     post = root / "utils/postprocess/text_postprocessors.py"
     evaluator = root / "datasets/longbenchv2.py"
@@ -120,13 +168,32 @@ def scorer_profile(root, spec):
         raise ValueError("unexpected regex size")
     for pattern in patterns:
         re.compile(pattern)
+    source_files = [post, evaluator]
+    model_name, start, end = model_spec
+    if model_name != "identity":
+        model_source = root / "utils/postprocess/model_postprocessors.py"
+        function = next(n for n in ast.parse(model_source.read_text()).body
+                        if isinstance(n, ast.FunctionDef) and n.name == model_name)
+        if model_name != "extract_non_reasoning_content" or algorithm_digest(function) != ALGORITHMS[model_name]:
+            raise ValueError("unrecognized local model postprocessor: " + model_name)
+        source_files.append(model_source)
     return dict(name=name, options=options, cushion=cushion, patterns=patterns,
                 cushion_start=len(lists["patterns"]),
-                source_sha256={str(p): sha(p) for p in (post, evaluator)},
+                model_postprocessor=dict(name=model_name, think_start_token=start, think_end_token=end),
+                source_sha256={str(p): sha(p) for p in source_files},
                 source_scope="currently retained benchmark source, not historical loaded-process proof")
 
 
 def extract(text, profile):
+    model = profile.get("model_postprocessor", {"name": "identity"})
+    if model["name"] == "extract_non_reasoning_content":
+        start, end = model["think_start_token"], model["think_end_token"]
+        if start not in text and end in text:
+            text = text.split(end)[-1].strip()
+        else:
+            text = re.sub(rf'{start}(.*?){end}', '', text, flags=re.DOTALL).strip()
+    elif model["name"] != "identity":
+        raise ValueError("unsupported model postprocessor")
     if profile["name"] == "first_option_postprocess_v1":
         text = text[-200:]
     text = text.strip()
@@ -200,24 +267,31 @@ def collect(shared, output):
                         raise ValueError("conflicting prompt/gold")
                     cases[identity] = case
                     parsed.append((text, gold, identity))
-                specs = set()
+                specs, model_specs = set(), set()
                 configs = {}
                 for item in run["files"]:
                     if item["path"].endswith(".py"):
                         file = folder / item["path"]
                         raw = checked_read(file, item["sha256"])
-                        specs.update(config_spec(raw.decode()))
+                        try:
+                            dataset_specs, file_model_specs = config_contract(raw.decode())
+                        except (ValueError, TypeError, SyntaxError) as error:
+                            raise ValueError(f"{item['path']}: {error}") from error
+                        specs.update(dataset_specs)
+                        model_specs.update(file_model_specs)
                         configs[str(file)] = item["sha256"]
                 if len(specs) != 1:
                     raise ValueError("no unique supported archived scoring configuration")
+                if len(model_specs) != 1:
+                    raise ValueError("no unique archived vllm-api-stream-chat model postprocessor")
                 roots = [p / "ais_bench/benchmark" for p in folder.parents
                          if (p / "ais_bench/benchmark").is_dir()]
                 if not roots:
                     roots = sorted(Path("/workspace").glob("*/ais_bench/benchmark"))
                 if len(roots) != 1:
                     raise ValueError("cannot bind unique benchmark source root to run folder")
-                profile = scorer_profile(roots[0], next(iter(specs)))
-                identity = digest({k: profile[k] for k in ("name", "options", "cushion", "patterns", "cushion_start")})
+                profile = scorer_profile(roots[0], next(iter(specs)), next(iter(model_specs)))
+                identity = digest({k: profile[k] for k in ("name", "options", "cushion", "patterns", "cushion_start", "model_postprocessor")})
                 sources[identity] = profile
                 details = [dict(prompt_sha256=key, gold=gold, **extract(text, profile),
                                 chars=len(text), open_think="<think>" in text and "</think>" not in text)

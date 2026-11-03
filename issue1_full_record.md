@@ -28943,3 +28943,13 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **#178 逐位置回传与后续授权**：用户返回8192/step11，在新环境serial的OLD/NEW/OLD-repeat概率为99.762148/97.996715/99.652430%，mixed为99.701606/98.866104/99.676396%；旧环境相同位置分别99.645091/99.561702/99.727469%、99.688431/99.803738/99.754248%。这是PT/执行环境交互线索，不是commit因果；NEW尚无重启复测。128/step1的OLD重启概率变化也达到旧70.165039→65.654213%、新63.726394→61.317773%，该请求不消费INT2历史，不能仅归因历史clip。两侧127份gold均存在，结果文件仅aggregate，无逐题正确标记。
 
 用户随后授权单次检查更多位置/多项修改，但必须单脚本、git pull交付。新增六臂native/OLD/NEW各两次控制，合并已有证据/离线评分/真实prompt/依赖身份；只在诊断入口启用。根据现有build完整source-map选择c871或9f的独立worktree，保留历史Python与原binary，严格loader不豁免且不重编。71项主机检查通过，包含真实worktree/入口/独立失败清理及20轮离线复算fixture；新六臂真机未跑，质量根因未确认，生产/冻结容差未改。详见docs/accuracy_regression_20261031.md。
+
+## [179] 批量诊断native首臂缺ACL与归档评分配置误判（2026-11-03 用户回传）
+
+**原始症状**：`oscar-accuracy-diagnosis-20261103T093918.114918Z`的DIAG_BENCH为partial、reproduced_runs=0、retained_questions=127，三个示例old run均`ValueError: nonliteral archived scoring type`。native_first启动后09:42:50 worker报`ModuleNotFoundError: No module named 'acl'`；09:42:54 EngineCore退出。用户片段没有成功HTTP或模型数值；此失败不能用于解释原accuracy回归。
+
+**代码定位与边界**：`tools/accuracy_diagnosis.py`为绑定历史worktree而用其root覆盖整个PYTHONPATH，确会丢失继承的SDK目录。主机用仅存在于相对SDK路径的模块，在真实新进程复现覆盖后import失败、保留后成功；用户原ACL目录尚未提供，不猜固定安装位置。`config_spec`遍历全部pred_postprocessor，把合法model字典也当作带evaluator的eval_cfg；用AISBench公开完整model+dataset配置可复现同类缺失type，用户实际归档内容仍未在本机读取。
+
+**修法**：项目路径前置，其余搜索顺序保留；相对/空项在更改cwd前转为绝对路径。新增有界同环境子进程ACL/torch/torch_npu/vllm/vllm_ascend/transformers/numpy导入门，保存模块origin、全部失败、退出码和cleanup；失败则不启动六臂模型，无安装/重编/猜SDK路径。归档解析分离model与dataset，支持简单静态别名，验证model去思考函数AST后先处理原prediction，再执行dataset答案提取；未知处理器、动态覆盖、分数不符不签正确性。识别依据AISBench已发布5a63d936源码，真实归档哈希与总体分数重现门不变。
+
+**验证与交付**：74项主机检查通过；另直接读取AISBench 2026-10-13 release的完整model/dataset配置及三类处理源码，解析、AST识别及先去思考后提取答案烟测通过。不执行外部benchmark代码，不连接真机，无新NPU/质量结论。继续同一`git pull --ff-only && bash scripts/diagnose_accuracy.sh`，已有运行需先完成所属服务清理。生产源码、CANN、PT常量、sink/recent、clip、冻结容差均未改。
