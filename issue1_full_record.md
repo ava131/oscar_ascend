@@ -28965,3 +28965,9 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **修复与下一步**：单入口--saved-only合并CPU原预测评分、既有六臂raw HTTP/payload/prompt身份验证、同token位置的两PT/原生复测范围、真实prompt拒绝原因/结构及本地tokenizer默认与显式ID返回值。两namespace缺文件按side计数，本地评分错误单列；原失败/partial报告不写回、不启动模型、不连接真机。当前真实prompt全部被拒原因尚未取到，不能提前断言是shape或tokenizer问题。
 
 **验证**：85项主机测试通过；另对两个已发布AISBench版本的真实三类处理源码，在3.12.3/3.14.7四组合进行AST识别及去思考后答案提取烟测，全部通过，不导入/执行benchmark代码。新saved-only现场结果未回传，不升级模型质量、设备数值或性能验收。生产/CANN/PT/clip/sink-recent/容差未改。详见docs/accuracy_regression_20261031.md。
+
+**#180 CPU回传成功与真实prompt接口定位（用户122311/122257报告）**：后完成的122311已复现20轮原分数，profile统一10474ac312f260a2edf9daacbf1f8f105dd28af8a0632197fc9849642077cd23；旧551/1270=43.38582677%、新519/1270=40.86614173%，净少32正确。cushion225/244、missing10/18、未闭合think标记0/0，不据此单独归因净损失或排除截断。122257因采集时共享旧侧尚未形成，仅新10轮而partial；后续合并解决，不索要重复CPU收集。
+
+两历史六臂各54份HTTP对照验证通过，route/cleanup/release存证均passed。共同位置144/环境，128/step2的PT均值效应在新环境+0.03630265、旧环境−0.01244929；不是一致“新PT更差”或commit根因证明。真实prompt拒绝原因已确认：127条默认返回BatchEncoding，旧probe仅接受list；显式return_dict=False后127条可解析，111条在1024..32768范围。该故障仅在诊断输入准备，不是历史benchmark故障。
+
+**后续本地交付，不新增真机验收**：同一脚本新增--question-controls，复用20轮已认证score快照，按下降/改善/稳定选4题、无截断，六臂每题串行+混合共48请求/容器；保留原生服务/窗口/clip与历史Python/binary。输出上限1024、temperature=.01、EOS启用与历史设置一致，显式seed175和诊断调度不冒称历史wire重现。完整回答、原scorer答案、finish_reason、共同前缀数值、route/cleanup分别保存；原16-token脚本及已有失败保持。98项主机回归通过，包括选择/评分身份、EOS/长度/非有限拒绝、真实CLI转发、六服务双模式与失败清理；新题目NPU控制尚未执行，根因未确认。

@@ -4,6 +4,79 @@ Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and s
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
+## Historical scores reproduced; selected-question controls (2026-11-03)
+
+User return `20261103T122311.106316Z` completed the merged CPU inspection:
+all 20 original scores reproduced under one scoring profile. Across ten runs
+per side, OLD has 551/1270 correct (43.38582677%), NEW 519/1270
+(40.86614173%), a mean difference of −2.51968504 percentage points. The
+previously recorded top-three difference remains −2.36220472 points. This
+confirms the saved score difference, not its causal origin. Cushion-pattern
+answers total 225/244 and missing extracted answers 10/18; these counts alone
+do not attribute the 32 net lost correct answers. No unfinished-think marker
+was detected; absence of that marker does not rule out output truncation.
+
+The earlier `122257.558243Z` report had only the NEW namespace's ten scores
+when it collected shared evidence. Its partial status is expected; the later
+20-run merge supersedes that availability limitation. No saved-only rerun is
+needed for that partial report.
+
+Both historical six-arm runs passed raw HTTP consistency checks: nine
+requests per arm, six arms per environment, with route/cleanup/release
+receipts passed. Each yielded 144 common chosen-token positions across all
+six arms. The selected 128-token step-2 PT effect changes sign across
+environments (NEW-minus-OLD observed mean +0.03630265 logprob on 4–7,
+−0.01244929 on 0–3). Neither this small selected sample nor the repeated
+native score variation establishes PT or commit causality.
+
+The missing real prompts were a diagnostic interface error: all 127 default
+tokenizer results were `BatchEncoding`; the old probe expected lists. The
+already-delivered explicit `return_dict=False` produces valid IDs for all
+127, of which 111 meet the diagnostic 1024..32768-token bound. No original
+benchmark request was affected by that diagnostic check.
+
+The next mode uses the **same single entry**, in each original service
+container from `/workspace/new_oscar_ascend`, with its configured cards idle:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-controls
+```
+
+It validates the existing 20 reproduced score receipts and selects four
+eligible questions deterministically: the two largest historical drops,
+largest improvement, and highest-correctness tie. Overlength questions are
+recorded and skipped, never truncated. Both containers must use identical
+prompt hashes/protocol before cross-environment comparisons are admitted.
+Selection is diagnostic and biased by observed outcomes, not a new unbiased
+quality sample or dataset-dependent production route.
+
+Native / OLD PT / NEW PT each run twice in the same six-arm order. Each
+service handles the four questions serially, then as a concurrent batch:
+**48 requests per container**, with up to 1024 output tokens, temperature
+0.01, EOS enabled, and an explicit common diagnostic seed 175. This seed and
+serial/mixed schedule are controls, not a claim to reproduce historical
+request scheduling or exact wire tokenization. Normal service argv,
+TP4/MTP/graph, sink1024/recent2048, PT constants, clipping, CANN sources,
+build artifacts and the deployment entry remain unchanged. Historical
+service Python stays bound to the retained build.
+
+The batch also retains existing CPU evidence checks and reports historical
+correct/wrong counts by primary/cushion/missing answer extraction. New
+answers use that same source-verified scorer. `DIAG_QUESTIONS` contains the
+four per-question answer tables, output lengths/finish reasons, routes and
+cleanup, common-prefix score/token comparisons, and cross-environment
+comparisons. Raw request/response JSON and full outputs are retained in
+`question-controls.json` and each arm's `requests/` directory. This separate
+filename prevents old fixed-16-token inspectors from rejecting the new
+variable-length observations.
+
+Validation: 98 host tests passed, including all 20 score identities, category
+accounting, deterministic selection/length rejection, explicit tokenizer
+return contract, EOS and length validation, finite logprobs, source and
+HTTP checks, CLI forwarding, and both six-arm modes with failure cleanup.
+The selected-question NPU run has not been executed by the agent. Model
+accuracy cause and quality acceptance remain unresolved.
+
 ## Six-arm return and CPU-only follow-up (2026-11-03, archive #180)
 
 The user returned runs `20261103T111118.227362Z` (c871, cards 0–3) and

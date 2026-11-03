@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-03 #180续证：用户122311 CPU合并报告20轮原分数全部复现，同一scorer，旧551/1270、新519/1270；先完成的122257仅有新侧10轮，partial不需重跑。两环境各54份HTTP一致性通过；所有127条真实prompt原被BatchEncoding/list接口不匹配拒绝，显式return_dict=False后111条满足诊断长度范围。新增同入口--question-controls，按已存分数选择2下降/1改善/1稳定题，native/旧PT/新PT各两服务、串行与混合、最多1024输出，共48请求/容器；仍保留原生服务argv/窗口/clip/生产源码。98项主机检查通过，新真机题目回放未执行，不把选择样本正确率或旧合成分数变化当作回归根因。见[排查记录](accuracy_regression_20261031.md)。
+
 2026-11-03 六臂回传与CPU续查（#180）：用户111118/111104两环境各54个合成请求，native/OLD/NEW复测均有score变化、token字符串不变，真实保留prompt为0。当前原生依赖hash相同；不能由native也变化排除OSCAR或归因PT。诊断scorer指纹确认跨Python 3.12/3.14不稳定，改语义字段规范化并识别已核实的1月model wrapper；85项主机检查及两发布版×两解释器源识别烟测通过。单入口--saved-only一次复核已有六臂HTTP逐位置对照、scoring和prompt拒绝原因/CPU tokenizer；不重启模型、不改原失败/partial、生产/CANN/PT/clip/容差。现场重算结果与模型根因未确认。见[续查记录](accuracy_regression_20261031.md)。
 
 2026-11-03 诊断入口修复（#179）：用户093918运行的离线评分报nonliteral type、native启动报缺acl。历史worktree只前置到PYTHONPATH，保留并绝对化原SDK路径；启动任何模型前在同一子进程环境检查ACL及原生依赖，失败不再轮流启动六臂。配置解析区分model与dataset后处理，验证模型去思考处理后再提取答案，原分数复算门保留。74项主机回归及AISBench已发布源码/config烟测通过；真机复验与质量根因仍待确认，生产/CANN/PT/clip/容差未改。见[修复记录](accuracy_regression_20261031.md)。

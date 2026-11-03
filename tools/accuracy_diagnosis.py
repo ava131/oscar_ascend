@@ -283,7 +283,8 @@ def comparison_rows(report):
 
 def cross_controls(shared, report):
     pairs = []
-    for path in sorted(shared.glob("oscar-accuracy-diagnosis-*/model-controls.json")):
+    filename = "question-controls.json" if report.get("question_protocol") else "model-controls.json"
+    for path in sorted(shared.glob("oscar-accuracy-diagnosis-*/" + filename)):
         other = json.loads(path.read_text())
         if other.get("run_id") == report["run_id"]:
             continue
@@ -312,8 +313,20 @@ def model_controls(args, cases):
     from tools.service_probe import (managed_server, load_tokenizer, request_with_deadline,
         read_telemetry, _http, parse_mtp_metrics, evaluate_mtp_metrics)
     from tools.npu_resources import read_npu_resources, wait_for_release
+    from tools import accuracy_question_controls as questions
 
     target, config, _ = probe.diagnostic_config(args)
+    question_mode = getattr(args, "question_controls", False)
+    question_evidence = questions.historical(args.shared_dir) if question_mode else None
+    tokenizer = load_tokenizer(config["model"])
+    if question_mode:
+        prompts, provenance, rejected = questions.prepare(tokenizer, question_evidence, args.output)
+        print("[oscar] PERF_ACCURACY QUESTIONS", json.dumps(dict(
+            selected=provenance, historical_categories=question_evidence["categories"],
+            net_correct_change=question_evidence["net_correct_change"],
+            question_changes=question_evidence["question_changes"], protocol=questions.PROTOCOL)), flush=True)
+    else:
+        prompts, provenance, rejected = make_prompts(tokenizer, cases)
     for key in ("OSCAR_GUARD_HOST_SYNC", "OSCAR_DEBUG_SYNC", "OSCAR_TIMER_CONTROL", "OSCAR_PASSIVE_TIMING_CONTROL",
                 "OSCAR_C16_BREAKDOWN_DIR", "OSCAR_DEVICE_TIMING_CONTROL"):
         if os.environ.get(key, "0").lower() not in {"0", "false", ""}:
@@ -332,6 +345,8 @@ def model_controls(args, cases):
     protected = {str(p): probe.sha(p) for p in [target, *source_paths, manifest,
                                               manifest.with_name("oscar_build_signature.json")]}
     protected.update({str(Path(p).resolve()): probe.sha(Path(p)) for p in build["sha256"] if Path(p).is_file()})
+    if question_mode:
+        protected.update(question_evidence["sources"])
     bundles = {}
     for matrix, path in zip((probe.OLD, probe.NEW), source_paths):
         artifact = torch.load(path, map_location="cpu", weights_only=True)
@@ -339,7 +354,6 @@ def model_controls(args, cases):
             raise ValueError("PT identity mismatch: " + str(path))
         bundles[matrix] = probe.repackage(artifact, args.output / ("bundle-" + matrix), config)
     layers, _, fingerprint = checkpoint_identity(config["model"])
-    prompts, provenance, rejected = make_prompts(load_tokenizer(config["model"]), cases)
     probe.save(args.output / "prompt-token-ids.json", prompts)
     identity_config = {k: v for k, v in config.items() if k not in {"devices", "port", "host", "device_policy", "rotation_artifact", "model"}}
     revision = subprocess.run(["git", "-C", str(args.repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -350,14 +364,21 @@ def model_controls(args, cases):
                   config=config, prompts={k: dict(tokens=len(v), sha256=probe.digest(v)) for k, v in prompts.items()},
                   retained_provenance=provenance, rejected_prompts=rejected, arms=[],
                   comparison_identity=dict(model=fingerprint, config=identity_config,
-                      prompts={k: probe.digest(v) for k, v in prompts.items()}, output_tokens=probe.OUTPUT_TOKENS,
+                      prompts={k: probe.digest(v) for k, v in prompts.items()},
+                      output_tokens=questions.PROTOCOL if question_mode else probe.OUTPUT_TOKENS,
                       scripts={p.name: probe.sha(p) for p in (Path(__file__), Path(probe.__file__),
                                Path(__file__).with_name("accuracy_saved_benchmark.py"))}),
                   model_accuracy="not_measured", performance="not_measured",
-                  protected_sha256=protected, limitations=["Only 16 generated tokens per request",
+                  protected_sha256=protected, limitations=["Selected questions, up to 1024 output tokens" if question_mode else "Only 16 generated tokens per request",
                       "Raw token IDs/logits/per-layer activations not collected", "Native graph replay has no OSCAR telemetry",
                       "Real-prompt replay uses the current local chat template", "Build and physical devices are confounded across containers"])
-    path = args.output / "model-controls.json"
+    if question_mode:
+        report["question_protocol"] = questions.PROTOCOL
+        report["question_history"] = {k: question_evidence[k] for k in
+            ("profile", "profile_id", "categories", "net_correct_change", "question_changes")}
+        report["comparison_identity"]["question_profile"] = question_evidence["profile_id"]
+        report["comparison_identity"]["scripts"]["accuracy_question_controls.py"] = probe.sha(Path(questions.__file__))
+    path = args.output / ("question-controls.json" if question_mode else "model-controls.json")
     probe.save(path, report)
     try:
         for name, matrix in ARMS:
@@ -392,10 +413,13 @@ def model_controls(args, cases):
                                 if barrier is not None:
                                     barrier.wait(timeout=30)
                                 ids = prompts[case]
-                                body = request_with_deadline(server, probe.payload(config, ids),
-                                    label=f"{mode}_{case}", timeout=600, quiet=True)
-                                return f"{mode}_{case}", probe.response_record(body, ids)
-                            for mode in ("serial_a", "serial_b"):
+                                request_payload = questions.payload(config, ids) if question_mode else probe.payload(config, ids)
+                                body = request_with_deadline(server, request_payload,
+                                    label=f"{mode}_{case}", timeout=1200 if question_mode else 600, quiet=True)
+                                value = (questions.response_record(body, ids, provenance[case]["gold"], question_evidence["profile"])
+                                         if question_mode else probe.response_record(body, ids))
+                                return f"{mode}_{case}", value
+                            for mode in (("serial_a",) if question_mode else ("serial_a", "serial_b")):
                                 for case in prompts:
                                     key, result = request(mode, case)
                                     arm["responses"][key] = result
@@ -421,7 +445,7 @@ def model_controls(args, cases):
                             executor.shutdown(wait=True, cancel_futures=True)
                         arm["release"] = wait_for_release(config, before, log_dir=directory, timeout=30)
                 if arm["route_evidence"]["status"] != "passed" or arm["mtp"]["status"] != "passed":
-                    raise RuntimeError("route/MTP evidence failed; see full model-controls.json")
+                    raise RuntimeError("route/MTP evidence failed; see " + str(path))
                 arm["status"] = "completed"
             except Exception as error:
                 arm.update(status="failed", error=f"{type(error).__name__}: {error}")
@@ -433,7 +457,7 @@ def model_controls(args, cases):
             if any(probe.sha(Path(p)) != h for p, h in protected.items()):
                 raise RuntimeError("protected PT/config/build changed; later arms withheld")
             print("[oscar] PERF_ACCURACY ARM_DONE", json.dumps(dict(arm=name, status=arm["status"], responses=len(arm["responses"]), cleanup=True)), flush=True)
-        report["status"] = "completed" if all(a["status"] == "completed" for a in report["arms"]) and len(provenance) == 2 else "partial"
+        report["status"] = "completed" if all(a["status"] == "completed" for a in report["arms"]) and len(provenance) == (4 if question_mode else 2) else "partial"
     except BaseException as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise
@@ -497,12 +521,23 @@ def worker(args):
             result["phases"]["pipeline"] = dict(status="partial", error=str(error)[:600])
         if not args.saved_only:
             model = model_controls(args, cases)
-            result["phases"]["model"] = dict(status=model["status"], devices=model["devices"],
-                build=model["artifact_signature"], retained_cases=len(model["retained_provenance"]),
-                service_revision=model["service_checkout"]["revision"],
-                contrasts=probe.compact(model["comparisons"]),
-                cross_environment=[{k: v for k, v in p.items() if k != "details"} for p in model["cross_environment"]])
-            print("DIAG_MODEL", json.dumps(result["phases"]["model"]), flush=True)
+            if getattr(args, "question_controls", False):
+                from tools.accuracy_question_controls import summary
+                result["phases"]["questions"] = dict(**summary(model), build=model["artifact_signature"],
+                    historical_categories=model["question_history"]["categories"],
+                    question_changes=model["question_history"]["question_changes"],
+                    net_correct_change=model["question_history"]["net_correct_change"],
+                    contrasts=probe.compact(model["comparisons"]),
+                    cross_environment=[{k: v for k, v in p.items() if k != "details"} for p in model["cross_environment"]],
+                    report=str(args.output / "question-controls.json"))
+                print("DIAG_QUESTIONS", json.dumps(result["phases"]["questions"]), flush=True)
+            else:
+                result["phases"]["model"] = dict(status=model["status"], devices=model["devices"],
+                    build=model["artifact_signature"], retained_cases=len(model["retained_provenance"]),
+                    service_revision=model["service_checkout"]["revision"],
+                    contrasts=probe.compact(model["comparisons"]),
+                    cross_environment=[{k: v for k, v in p.items() if k != "details"} for p in model["cross_environment"]])
+                print("DIAG_MODEL", json.dumps(result["phases"]["model"]), flush=True)
         result["status"] = "completed" if all(p["status"] == "completed" for p in result["phases"].values()) else "partial"
     except BaseException as error:
         result.update(status="failed", error=f"{type(error).__name__}: {error}")
@@ -517,7 +552,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shared-dir", type=Path, default=Path("/softwarePlatform/l00918739"))
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--saved-only", action="store_true", help="CPU-only saved analysis; no model services")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--saved-only", action="store_true", help="CPU-only saved analysis; no model services")
+    mode.add_argument("--question-controls", action="store_true",
+                      help="six historical services; four selected real questions, serial/mixed, up to 1024 output tokens")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
@@ -546,6 +584,8 @@ def main(argv=None):
     command = [python, "-m", "tools.accuracy_diagnosis", "--shared-dir", str(args.shared_dir), "--output", str(args.output), "--worker"]
     if args.saved_only:
         command.append("--saved-only")
+    if args.question_controls:
+        command.append("--question-controls")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
         timeout=600 if args.saved_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)

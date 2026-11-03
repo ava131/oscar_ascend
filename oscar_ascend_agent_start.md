@@ -590,6 +590,8 @@ M_runtime_extra_peak = 旋转常量 + 算子 workspace + MTP 必要暂存
 
 ### 8.2 将历史错误转化为回归检查
 
+2026-11-03 #180续证：tokenizer默认BatchEncoding不是ID list；诊断须显式return_dict=False并检查，不把真实prompt全部拒绝后的合成请求冒称质量题。源受限scorer已复现20轮原分数，下一步仅4条选定问题native/两PT重复控制，原生参数/生产路由不按数据集选择。variable-length/EOS响应须单独记录，不套旧16-token强制长度门；98项主机回归通过，NPU题目控制未执行。
+
 2026-11-03档案#180：AST指纹不能依赖跨Python版本不稳定的ast.dump文本；规范化语义字段并用真实3.12/当前解释器测试。六臂返回后先复核已有HTTP与同位置分数，native复测也变化不等于PT/模型根因已定。真实prompt为0必须显示保存的拒绝原因与形状/CPU tokenizer检查，不以合成输出不变签质量；本轮只交付--saved-only，无模型重跑。
 
 2026-11-03档案#179：隔离历史源码时只能前置项目路径，不可覆盖SDK所需PYTHONPATH；改变cwd前固定相对/空路径含义，并以真实子进程导入测试覆盖启动环境。归档配置中的model postprocessor与dataset evaluator不是同一结构，须按实际顺序重建，不能因忽略model处理而碰巧复现aggregate分数。74项主机检查通过，修复后NPU未验收。
