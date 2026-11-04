@@ -89,9 +89,10 @@ Follow-up implementation (2026-11-04): the user subsequently requested a run
 command for the next check. The saved-question `--inspect-questions` mode now
 batches CPU evidence inspection with an affinity/quota-sized process pool
 and bounded copy-back summary. Its original omitted-argument prompt is
-superseded by the latest delivery requirement above. Explicit `--shared-dir`
-already bypasses that prompt; removing the omitted-argument interactive
-branch is pending a later code change. This update changes documentation only.
+superseded by the latest delivery requirement above. The initial clarification
+was documentation only; the subsequent `--score-breakdown` delivery removes
+the omitted-argument interactive branch. `--shared-dir` is now required and
+omission fails without reading stdin.
 See the
 [run command and scope](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04).
 This does not implement or measure further startup/warm-up acceleration.

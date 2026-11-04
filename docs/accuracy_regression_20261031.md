@@ -31,9 +31,81 @@ The command examples below use `'<confirmed-shared-dir>'` as a documentation
 template only: the agent must replace it with the confirmed path visible in
 that container before giving the user a command. Historical commands further
 below retain their original paths as evidence, not defaults for another user.
-The current shell already bypasses its prompt when `--shared-dir` is supplied.
-Removing the omitted-argument prompt and rejecting missing arguments is a
-next-round implementation task; this update changes documentation only.
+The initial clarification changed documentation only. The subsequent saved
+score-breakdown delivery below removes the shell prompt: `--shared-dir` is
+required, and omission fails without reading stdin.
+
+## Historical score audit returned; marker and question breakdown (2026-11-04)
+
+User reports `054026.435433Z` and `054050.395722Z` completed with rc=0,
+cleanup complete and unchanged inputs. The first contains the local old ten
+runs; the second merges both containers into **20 runs / 2,540 responses**,
+with no missing runs, errors or ignored receipts. The earlier partial result
+does not require a rerun. The audit used 22 CPU jobs on a 192-CPU environment;
+these reports do not measure startup/warm-up acceleration.
+
+| Historical observation (1,270 responses per side) | Old | New |
+| --- | ---: | ---: |
+| Original correct | 551 | 519 |
+| Embedded-letter matches | 461 | 458 |
+| Multi-option captures (overlaps embedded-letter flag) | 513 | 501 |
+| No closing reasoning marker | 918 | 912 |
+| Terminal-format line present | 346 | 353 |
+| Terminal-format disagreement with original extractor | 0 | 0 |
+| Missing extracted answer | 10 | 18 |
+
+The historical mean remains **43.38582677% → 40.86614173%**, a loss of 32
+correct responses / 2.51968504 percentage points. Disjoint match-class
+accounting is embedded-letter −2, additional multi-option captures −2,
+other matches −28, and missing matches 0. Missing counts still rise by eight;
+zero correct in that class does not mean missing answers have no effect.
+Class populations change across sides, so these are accounting partitions,
+not causal attribution or matched-run transitions. Pattern contributions are
+39: −17, 48: −14, 50: −8, 51: +8, 26: −1, 36: 0, and missing: 0.
+
+Word examples verify that the extraction issue is widespread in historical
+responses, with similar prevalence on both sides. New has seven more
+terminal-format observations and six fewer responses without an end marker.
+This does not support a simple aggregate claim that new produces more
+unfinished outputs. Historical finish reasons remain unknown for all 2,540
+responses; only separate selected controls establish 94/96 length finishes.
+`other_match` includes quoted plans and discussed choices; pattern 39 is not
+automatically a final answer. No replacement score or acceptance metric is
+introduced, and OSCAR/PT/numerical causes remain unresolved.
+
+Run the next combined check **once in either container** with the shared
+reports, using the confirmed path in place of this documentation placeholder:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-breakdown --shared-dir '<confirmed-shared-dir>'
+```
+
+The same script groups original counts by closing-marker/terminal-format
+state, pattern × state, and match class × state; reports per-question
+distributions over ten runs on each side; and separates questions with all,
+none or mixed coverage of end-marker plus terminal-format observations.
+Largest losses, gains and terminal-coverage changes are returned together.
+Every partition must sum to −32. Output-conditioned groups are not unbiased
+cohorts or proof of final-answer quality; run indices/seeds are not paired.
+
+The latest audit must be complete; an incomplete latest report cannot fall
+back silently to an older one. Rows must match hash-bound shared receipts,
+profile, question/gold identity and original scores. Receipt paths are rebased
+to the explicit shared root with hash checks; original prediction files need
+not be visible. Source hashes are recorded and checked again after reading.
+This reuses the earlier audit, without re-auditing raw HTTP/predictions or
+starting models. No scorer, PT, production code, native request threading or
+startup/warm-up policy changes are included. The shell's runtime directory
+prompt is removed; a missing `--shared-dir` fails immediately.
+
+Local validation: 39 host tests passed across breakdown, score audit and
+orchestration. A real shell/worker fixture preserved 551/519 after moving the
+shared mount and deleting original predictions. Checks cover immutable inputs,
+receipt/report mutation rejection, refusal of an incomplete latest audit,
+text-state distinctions, partition sums, bounded two-line copy-back and missing
+argument failure without reading stdin. The real-data breakdown remains
+pending. Paste `DIAG_SCORE_BREAKDOWN` and `DIAG_DONE`; all 127 question
+distributions and per-run counts remain in `score-breakdown.json`.
 
 ## Confirmed lexical scoring artifacts; historical audit (2026-11-04)
 
@@ -104,8 +176,8 @@ conflicting evidence is rejected. No model rerun is needed for this audit.
 Local validation: 78 host tests passed, including a real shell/worker run
 over two simulated namespaces merging 20 historical runs and 96 controls,
 original-score preservation, prediction mutation rejection, actual regex
-counterexamples and Unicode copy-back limits. The new historical audit has
-not yet run on the user's original predictions.
+counterexamples and Unicode copy-back limits. The subsequent historical audit
+return is recorded above.
 
 ## Saved-question audit returned; bounded excerpt export (2026-11-04)
 

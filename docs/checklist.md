@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 历史score审计回传054026/054050：后者合并20轮2540条、错误/缺失0、输入未变；551→519净少32保持。互斥类别净差词内−2、多option−2、other−28；other仍含思考引文/选项讨论，不能当干净最终答案。新terminal格式353>346、无闭合marker912<918，未支持“新整体更易未完成”的简单归因，历史finish仍全未知。下一轮同入口--score-breakdown一次CPU读已有合并报告，按marker/terminal×pattern/类别及逐题十轮分布分解，保留原分数、无模型启动；移除shell运行时目录输入，必传--shared-dir。39项主机检查通过，含挂载路径变化、原预测删除后真实CLI复核及篡改拒绝；新分解待用户回传。见[证据与命令](accuracy_regression_20261031.md#historical-score-audit-returned-marker-and-question-breakdown-2026-11-04)。
+
 2026-11-04 共享目录命令交付澄清（仅文档）：共享路径/挂载映射未知或环境变化时，agent在对话中询问，交付命令前确认；同环境已给路径复用。agent把实际路径以正确shell引用的`--shared-dir`参数拼进完整命令，用户无需运行时输入或替换占位符。下一轮脚本缺失/无效参数直接报错，不交互询问、不硬编码默认；本次未改代码，当前显式传参已避开询问，省略参数交互分支仍待后续移除。见[交付要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
 
 2026-11-04 051956上下文回传：证实原scorer会从Article/Actually/Answer/Against提取A、从TPB:提取B；pattern48跨长段后按ABCD成员顺序选择，pattern39也可命中思考中的拟输出引文。此前四题“正确/稳定”只能指原提取器计数，不能视作最终答案质量。新--score-audit同入口并行检查20轮原预测及96份已审HTTP控制，保留原分数，按pattern/互斥匹配类别分解计数，跨容器共享审计receipt合并；不改scorer/PT/生产路由或请求线程。78项主机测试通过，含真实shell双namespace、原分数保持及篡改拒绝。历史净少32正确中受此机制影响的规模仍待回传，不认定OSCAR数值已无错。见[证据与命令](accuracy_regression_20261031.md#confirmed-lexical-scoring-artifacts-historical-audit-2026-11-04)。

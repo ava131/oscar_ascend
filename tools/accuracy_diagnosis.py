@@ -471,11 +471,14 @@ def model_controls(args, cases):
 
 
 def worker(args):
-    if any(getattr(args, mode, False) for mode in ("inspect_questions", "question_details", "score_audit")):
+    if any(getattr(args, mode, False) for mode in ("inspect_questions", "question_details", "score_audit", "score_breakdown")):
         from tools.accuracy_saved_questions import inspect, details
         result = dict(status="failed", phases={})
         try:
-            if getattr(args, "score_audit", False):
+            if getattr(args, "score_breakdown", False):
+                from tools.accuracy_score_breakdown import breakdown
+                key, handler = "score_breakdown", breakdown
+            elif getattr(args, "score_audit", False):
                 from tools.accuracy_score_audit import audit
                 key, handler = "score_audit", audit
             elif getattr(args, "question_details", False):
@@ -568,7 +571,7 @@ def worker(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shared-dir", type=Path, required=True,
-                        help="explicit shared path in this container; shell entry prompts when omitted")
+                        help="required shared path visible in this container; no runtime prompt")
     parser.add_argument("--output", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--saved-only", action="store_true", help="CPU-only saved analysis; no model services")
@@ -580,6 +583,8 @@ def main(argv=None):
                       help="export answer contexts/tails for all responses from the latest completed saved inspection")
     mode.add_argument("--score-audit", action="store_true",
                       help="CPU audit of historical scorer matches and saved controls; collect local runs and merge shared receipts")
+    mode.add_argument("--score-breakdown", action="store_true",
+                      help="CPU marker/pattern/question breakdown of the latest complete shared score audit; no model startup")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
@@ -599,7 +604,7 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=False)
     from tools.discover_python import discover
     from tools.phase import run_phase
-    cpu_only = args.saved_only or args.inspect_questions or args.question_details or args.score_audit
+    cpu_only = args.saved_only or args.inspect_questions or args.question_details or args.score_audit or args.score_breakdown
     required = ["json"] if cpu_only else ["torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy"]
     try:
         python = discover(args.repo, required, os.environ.get("OSCAR_PYTHON"))["executable"]
@@ -619,6 +624,8 @@ def main(argv=None):
         command.append("--question-details")
     if args.score_audit:
         command.append("--score-audit")
+    if args.score_breakdown:
+        command.append("--score-breakdown")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
         timeout=600 if cpu_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)
