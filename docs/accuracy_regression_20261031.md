@@ -25,6 +25,73 @@ explicitly for the current user's shared path in each container and its mount
 mapping; accept it as an explicit parameter, never a hard-coded historical path.
 This round records the requirement only; no diagnostic script is changed.
 
+## Selected-question results returned (2026-11-04)
+
+User reports `20261104T011634.656049Z` (service c871, build dbb823ca) and
+`20261104T021542.029355Z` (service 9f, build 6a4ab92e) both completed with
+48 requests each. All six arms in each report have route, cleanup and release
+passed. The pasted current reports both list devices `[0,1,2,3]`; do not carry
+forward the earlier assumption that the new environment uses cards 4–7, or
+infer identical physical hardware across containers from these lists alone.
+OLD arms used the higher-historical-accuracy PT `9aaebb27…dc3b511`; NEW arms
+used `dcc7720d…7ef530a`, with full digests in the returned receipts.
+
+The following counts are computed from the pasted per-question observations,
+not newly executed model tests. Each entry is correct answers out of four
+(two service starts × serial/mixed), shown as c871 / 9f.
+
+| Selected question | Native | OLD PT | NEW PT |
+| --- | --- | --- | --- |
+| drop_883c73a3bb73b6c5 (gold B) | 2 / 3 | 1 / 2 | 1 / 0 |
+| drop_be69b6524a571bd7 (gold D) | 2 / 2 | 3 / 3 | 1 / 1 |
+| gain_1b27ad8c412379e6 (gold B) | 3 / 2 | 0 / 0 | 4 / 3 |
+| stable_07272ae0f088d332 (gold A) | 4 / 4 | 4 / 4 | 4 / 4 |
+
+Across both builds, the two selected drops have OLD 9/16 versus NEW 3/16;
+the selected gain has OLD 0/8 versus NEW 7/8. This is a PT-associated,
+question-dependent signal under both builds, with improvement as well as
+degradation. It does not establish the cause or size of the full benchmark
+regression: selection deliberately uses historical extremes, repetitions are
+few, and request/restart effects remain. Across all four selected questions,
+OLD totals 17/32 and NEW 18/32; that selected total is not a quality estimate.
+
+Native restart controls change generated token strings on all eight paired
+requests in each build and change extracted answers too. Thus fixed seed 175
+does not establish observed repeatability here. Common-prefix logprob maxima
+remain descriptive, can refer to different positions, and cannot be subtracted
+to assign a cause. Current comparisons stop at the first token-string
+divergence; raw token IDs are unavailable.
+
+**94/96 responses finish at the 1024-token limit**; the two others are native
+responses stopping at 895 and 955 tokens. Code inspection confirms that
+`cushion` denotes a fallback regex match in the verified scorer, not completion
+of a final answer. The second dropped question uses that fallback in 23/24
+observations. Primary-pattern matches also do not prove an answer is final.
+This makes the saved match spans, answer context and response tails important
+next evidence; the identical configured output cap does not by itself explain
+the historical score difference, and it is not changed.
+
+Historical category accounting is consistent: primary-pattern correct counts
+fall 490→458 while fallback-pattern correct counts stay 61→61. Wrong counts
+increase by 5 primary, 19 fallback and 8 missing, totaling the 32 net lost
+correct answers. These are aggregate categories, not paired per-question
+transitions or proof that fallback extraction caused the loss.
+
+The empty cross-environment summaries for earlier `005311`/`005331` reports
+are not equality evidence: the comparison code can emit `{}` when no completed
+matching-arm response pairs exist. The later report explicitly compares 48
+matching-arm requests against `011634`, with all token strings changed.
+
+Next evidence pass should reuse both saved question reports and raw HTTP
+records: verify input/protocol/PT identities, inspect scorer pattern/span and
+response tails, pair historical extraction-category transitions, and compare
+the first divergent token/candidate margin with same-PT/native restart
+controls. Batch these CPU checks through one maintained script with bounded
+copy-back output; no fresh model run is needed to inspect retained responses.
+No execution code, scoring rules, PT, clipping, sink/recent or request budget
+was changed for this analysis. Layout/alignment corruption and the full
+accuracy-regression cause remain unproven.
+
 ## Historical scores reproduced; selected-question controls (2026-11-03)
 
 User return `20261103T122311.106316Z` completed the merged CPU inspection:
