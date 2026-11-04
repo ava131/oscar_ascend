@@ -14,6 +14,14 @@ vLLM's native default thread policy. See the
 Implementation and verification are pending; the current diagnostic code,
 request protocol and ongoing execution are unchanged.
 
+Also batch multiple relevant checks, including both sides of comparisons,
+behind one maintained script entry point. Commit and push all supporting
+scripts for `git pull` delivery. The user can only hand-copy up to **65,535
+characters** from the real machine: keep the whole requested return summary
+within that limit and on few lines, with full evidence retained on disk. See
+the [delivery and copy-back requirements](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back).
+This round records the requirement only; no diagnostic script is changed.
+
 ## Historical scores reproduced; selected-question controls (2026-11-03)
 
 User return `20261103T122311.106316Z` completed the merged CPU inspection:

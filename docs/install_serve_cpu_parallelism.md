@@ -41,6 +41,32 @@ The implementation pass should:
    startup/warm-up and total-round savings; do not claim a speedup before it is
    measured. Keep the one-script, Git-delivered diagnostic workflow.
 
+### Batched checks, Git delivery and manual copy-back
+
+In the next round, check multiple relevant areas and their interactions in one
+invocation. For comparisons, collect both revisions/environments through the
+same entry point. Plan the batch before asking the user to run it, minimizing
+one-check-at-a-time commands and repeated manual exchanges.
+
+Provide one maintained script entry point with a short run command. Commit
+and push that script and its supporting scripts to this repository so the user
+can obtain them with `git pull`. Do not require hand-copying temporary Python
+programs or disguising multiline programs as a one-line command.
+
+The real machine's outbound transfer is manual copy/paste, limited to
+**65,535 characters**. Budget the entire requested copy-back block, including
+labels, newlines and results from both environments when requested together,
+within that limit. Use few lines, such as one compact summary per phase;
+deduplicate repeated failures and keep full arrays/logs/tracebacks on disk.
+Include run/revision/artifact identities, check coverage, failure or missing
+evidence status, key comparisons and report paths. Summarize overflow with
+counts and representative examples rather than silently truncating failures
+or asking for many separate pastes. Save the compact summary as well as full
+reports so it can be recovered without rerunning the checks.
+
+These are next-round delivery requirements only. This round changes no
+scripts, executable code or current execution.
+
 The following sections describe the earlier direct-launch implementation and
 its evidence, not completion of this broader next-round requirement.
 
