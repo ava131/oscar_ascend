@@ -1,6 +1,8 @@
 # 完成状态与证据
 
-2026-11-04 单命令已存题目复核交付：用户要求每次提供执行命令；同入口新增--inspect-questions，CPU并行检查两侧已存HTTP/prompt/PT/scorer身份、答案匹配及尾部、首分歧与类别分布，不启动模型。共享目录显式询问/传参，无硬编码默认；跨容器摘要总量上限48,000字符、完整细节落盘。59项主机测试通过，含真实shell+子进程96份HTTP fixture及不改输入检查；真实已存数据尚待用户执行，生产/模型/线程策略未改。见[命令](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04)。
+2026-11-04 已存题目CPU复核回传033851：两完整run共96份HTTP验证、同cohort、输入不变；两失败run仍跳过。首分歧index7–16，常见API领先候选差0/.125/.25，native亦复现，不能据此确定BF16/RNG根因。摘要因完整regex上下文过长把例子留盘；同入口新增--question-details，沿用已通过复核与源报告SHA、并行提取全部96条选项字母附近及回答尾部，按列压缩且只缩短上下文、不丢记录；不重启模型、不重跑HTTP审计。66项主机测试通过，包括真实shell/worker导出旧inspection格式、篡改拒绝、Unicode长度门；新增导出未获现场回传。见[回传与命令](accuracy_regression_20261031.md#saved-question-audit-returned-bounded-excerpt-export-2026-11-04)。
+
+2026-11-04 单命令已存题目复核交付：用户要求每次提供执行命令；同入口新增--inspect-questions，CPU并行检查两侧已存HTTP/prompt/PT/scorer身份、答案匹配及尾部、首分歧与类别分布，不启动模型。共享目录显式询问/传参，无硬编码默认；跨容器摘要总量上限48,000字符、完整细节落盘。59项主机测试通过，含真实shell+子进程96份HTTP fixture及不改输入检查；现场回传见上条，生产/模型/线程策略未改。见[命令](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04)。
 
 2026-11-04 四题六臂回传（用户011634/021542）：c871/9f各48请求完成，route/cleanup/release通过；两报告当前设备均列0–3，不沿用旧4–7假设。合并两下降题OLD 9/16、NEW 3/16，改善题OLD 0/8、NEW 7/8，稳定题两PT均8/8；选择性样本不能作整体精度。94/96条达到1024输出上限，第二下降题23/24为cushion regex提取；native重启亦改答案，根因仍未确认。下一步一次CPU复核两侧已存HTTP、匹配位置/尾部、历史类别迁移与首分歧，不需为读取已有证据重启模型。本次仅分析/记录，执行代码未改。见[结果与边界](accuracy_regression_20261031.md#selected-question-results-returned-2026-11-04)。
 

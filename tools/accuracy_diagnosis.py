@@ -471,12 +471,13 @@ def model_controls(args, cases):
 
 
 def worker(args):
-    if getattr(args, "inspect_questions", False):
-        from tools.accuracy_saved_questions import inspect
+    if getattr(args, "inspect_questions", False) or getattr(args, "question_details", False):
+        from tools.accuracy_saved_questions import inspect, details
         result = dict(status="failed", phases={})
         try:
-            summary = inspect(args.shared_dir, args.output)
-            result.update(status=summary["status"], phases=dict(question_inspection=summary))
+            show_details = getattr(args, "question_details", False)
+            summary = (details if show_details else inspect)(args.shared_dir, args.output)
+            result.update(status=summary["status"], phases={"question_details" if show_details else "question_inspection": summary})
         except Exception as error:
             result["error"] = f"{type(error).__name__}: {error}"
         probe.save(args.output / "report.json", result)
@@ -569,6 +570,8 @@ def main(argv=None):
                       help="six historical services; four selected real questions, serial/mixed, up to 1024 output tokens")
     mode.add_argument("--inspect-questions", action="store_true",
                       help="CPU-only audit of both saved question runs and HTTP/scoring evidence; no model startup")
+    mode.add_argument("--question-details", action="store_true",
+                      help="export answer contexts/tails for all responses from the latest completed saved inspection")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
@@ -588,7 +591,7 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=False)
     from tools.discover_python import discover
     from tools.phase import run_phase
-    cpu_only = args.saved_only or args.inspect_questions
+    cpu_only = args.saved_only or args.inspect_questions or args.question_details
     required = ["json"] if cpu_only else ["torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy"]
     try:
         python = discover(args.repo, required, os.environ.get("OSCAR_PYTHON"))["executable"]
@@ -604,6 +607,8 @@ def main(argv=None):
         command.append("--question-controls")
     if args.inspect_questions:
         command.append("--inspect-questions")
+    if args.question_details:
+        command.append("--question-details")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
         timeout=600 if cpu_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)

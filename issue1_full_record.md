@@ -28971,3 +28971,7 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 两历史六臂各54份HTTP对照验证通过，route/cleanup/release存证均passed。共同位置144/环境，128/step2的PT均值效应在新环境+0.03630265、旧环境−0.01244929；不是一致“新PT更差”或commit根因证明。真实prompt拒绝原因已确认：127条默认返回BatchEncoding，旧probe仅接受list；显式return_dict=False后127条可解析，111条在1024..32768范围。该故障仅在诊断输入准备，不是历史benchmark故障。
 
 **后续本地交付，不新增真机验收**：同一脚本新增--question-controls，复用20轮已认证score快照，按下降/改善/稳定选4题、无截断，六臂每题串行+混合共48请求/容器；保留原生服务/窗口/clip与历史Python/binary。输出上限1024、temperature=.01、EOS启用与历史设置一致，显式seed175和诊断调度不冒称历史wire重现。完整回答、原scorer答案、finish_reason、共同前缀数值、route/cleanup分别保存；原16-token脚本及已有失败保持。98项主机回归通过，包括选择/评分身份、EOS/长度/非有限拒绝、真实CLI转发、六服务双模式与失败清理；新题目NPU控制尚未执行，根因未确认。
+
+**#180 后续题目与CPU复核回传（2026-11-04）**：用户011634/021542两报告各48题目请求完成；033851 CPU检查验证96份原HTTP、同一cohort及输入未改，早期两失败run仍跳过，route/cleanup只报告存证。两下降题合并OLD 9/16、NEW 3/16，改善题OLD 0/8、NEW 7/8，稳定题两侧8/8；选择样本不是总体精度。94/96达到1024输出上限，第二下降题23/24由cushion匹配。首token字符串分歧index7–16，API领先候选差常为0/.125/.25，native重启亦出现；这些观察不能确定算术dtype、采样概率、RNG或内核根因。
+
+**回传展示缺口与本地修补**：033851摘要标记examples_on_disk=true，完整regex匹配上下文可能覆盖回答大部，预算裁剪把所需例子留盘。同脚本新增--question-details，基于已通过HTTP审计的源报告SHA重构选项字母坐标，导出全部96条局部上下文/回答尾部，按预算缩短文本而不删除记录；原始长上下文保留磁盘。不重跑HTTP/NPU、不改scorer/生产数学或线程策略。66项主机测试通过，含旧inspection格式、真实shell/worker全96条、输入保持与篡改拒绝、Unicode字符预算；新导出尚待用户回传，质量根因继续未定。命令及边界见docs/accuracy_regression_20261031.md。

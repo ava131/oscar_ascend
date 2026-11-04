@@ -48,11 +48,24 @@ def answer_context(record, profile):
     # Match span is in POSTPROCESSED text, not raw text or token coordinates.
     context = text[max(0, span[0]-100):min(len(text), span[1]+160)] if span else None
     index = answer["pattern_index"]
+    option_span = option_context = None
+    if index is not None:
+        match = re.search(profile["patterns"][index], text, re.DOTALL)
+        if match is None or list(match.span()) != span:
+            raise ValueError("stored regex span differs")
+        group = 1 if match.group(1) is not None and match.group(1) != "" else 0
+        offset = match.group(group).find(answer["answer"])
+        if offset < 0:
+            raise ValueError("extracted option absent from matched group")
+        start = match.start(group) + offset
+        option_span = [start, start + len(answer["answer"])]
+        option_context = text[max(0, start-90):option_span[1]+90]
     return dict(answer=answer["answer"], correct=record["correct"], cushion=answer["cushion"],
         finish=record["finish_reason"], completion_tokens=record["completion_tokens"],
         raw_chars=len(raw), scoring_chars=len(text), pattern_index=index,
         pattern=profile["patterns"][index] if index is not None else None,
         match_span=span, match_context=context, scoring_tail=text[-240:], raw_tail=raw[-240:],
+        option_span=option_span, option_context=option_context,
         open_think_marker=record["open_think"],
         interpretation="regex observation; final-answer completeness not established")
 
@@ -185,7 +198,7 @@ def compact_run(row):
                           for key, r in records.items() if key.endswith("_"+case)]
             name, key, r = min(candidates, key=lambda v: (v[2]["correct"], not v[2]["cushion"], v[0], v[1]))
             examples.append(dict(arm=name, request=key, **{k: r[k] for k in (
-                "answer", "correct", "finish", "cushion", "pattern_index", "match_span", "match_context", "raw_tail")}))
+                "answer", "correct", "finish", "cushion", "pattern_index", "match_span", "option_span", "option_context", "raw_tail")}))
     contrasts = {}
     for label in sorted({r["contrast"] for r in row["comparisons"]}):
         rows = [r for r in row["comparisons"] if r["contrast"] == label]
@@ -282,3 +295,108 @@ def inspect(shared, output):
     if len(json.dumps(summary, ensure_ascii=True)) > 48000:
         raise ValueError("copy-back summary exceeds character budget; full report saved")
     return summary
+
+
+def _detail_run(job):
+    """Reuse a successful audit, but bind excerpts to its unchanged source report."""
+    shared, row = job
+    if Path(row["run"]).name != row["run"]:
+        raise ValueError("invalid saved run directory")
+    source = Path(shared) / row["run"] / "question-controls.json"
+    expected = row["input_sha256"][row["report"]]
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError("question report changed since HTTP audit: " + row["run"])
+    report = json.loads(raw)
+    if report["status"] != "completed" or report["question_protocol"] != questions.PROTOCOL:
+        raise ValueError("source question report is not completed under this protocol")
+    profile = report["question_history"]["profile"]
+    arms = {a["name"]: a for a in report["arms"]}
+    if set(arms) != set(ARMS) or len(report["arms"]) != len(ARMS):
+        raise ValueError("source arm set differs")
+    cases = []
+    for case, provenance in row["provenance"].items():
+        records = []
+        for name in ARMS:
+            if arms[name]["matrix_sha256"] != ARMS[name]:
+                raise ValueError("source PT assignment differs")
+            for mode in questions.PROTOCOL["modes"]:
+                key = mode + "_" + case
+                record = arms[name]["responses"][key]
+                detail = answer_context(record, profile)
+                previous = row["details"][name][key]
+                if any(detail[k] != v for k, v in previous.items()):
+                    raise ValueError("answer reconstruction differs from saved audit: " + key)
+                records.append(dict(arm=name, mode=mode, **detail))
+        cases.append(dict(case=case, gold=provenance["gold"], records=records))
+    if probe.sha(source) != expected:
+        raise ValueError("source changed during excerpt extraction")
+    return dict(run=row["run"], revision=row["revision"], cases=cases,
+        profile=profile, source=str(source), source_sha256=expected)
+
+
+def detail_summary(full, report_path):
+    """Keep every response; shrink excerpt lengths instead of dropping examples."""
+    columns = ["arm", "mode", "answer", "correct", "cushion", "finish", "pattern_index",
+               "option_span_in_scoring_text", "option_context", "raw_tail", "scoring_tail_if_different"]
+    for radius, tail_chars in ((90, 200), (70, 140), (45, 90), (25, 50), (12, 24)):
+        runs = []
+        for run in full["runs"]:
+            cases = []
+            used_patterns = {}
+            for case in run["cases"]:
+                records = []
+                for r in case["records"]:
+                    index = r["pattern_index"]
+                    if index is not None:
+                        used_patterns[str(index)] = r["pattern"]
+                    context = r["option_context"]
+                    if context is not None:
+                        pos = min(90, r["option_span"][0])
+                        context = context[max(0, pos-radius):pos+len(r["answer"])+radius]
+                    raw_tail, scoring_tail = r["raw_tail"][-tail_chars:], r["scoring_tail"][-tail_chars:]
+                    records.append([r["arm"], r["mode"], r["answer"], r["correct"], r["cushion"], r["finish"],
+                        index, r["option_span"], context, raw_tail, scoring_tail if scoring_tail != raw_tail else None])
+                cases.append(dict(case=case["case"], gold=case["gold"], rows=records))
+            runs.append(dict(run=run["run"], revision=run["revision"], cases=cases,
+                patterns=used_patterns, model_postprocessor=run["profile"].get("model_postprocessor")))
+        summary = dict(status="completed", source_inspection=full["source_inspection"],
+            source_inspection_sha256=full["source_inspection_sha256"],
+            source_reports_unchanged=True, rows=sum(len(c["rows"]) for r in runs for c in r["cases"]),
+            columns=columns, runs=runs, excerpt_radius=radius, tail_chars=tail_chars,
+            full_context_on_disk=True, report=str(report_path),
+            scope="excerpts bound to reports verified by previous HTTP audit; no HTTP re-audit or model run; no final-answer classification")
+        if len(json.dumps(summary, ensure_ascii=True)) <= 48000:
+            return summary
+    raise ValueError("all-response excerpt summary exceeds budget; full details saved")
+
+
+def details(shared, output):
+    paths = sorted(shared.glob("oscar-accuracy-diagnosis-*/question-inspection.json"))
+    if not paths:
+        raise ValueError("no saved question-inspection.json; run --inspect-questions first")
+    # Never silently fall back past a failed latest inspection.
+    source = paths[-1]
+    raw = source.read_bytes()
+    source_sha = hashlib.sha256(raw).hexdigest()
+    inspection = json.loads(raw)
+    if inspection["status"] != "completed" or inspection["inputs_unchanged"] is not True:
+        raise ValueError("latest saved question inspection is incomplete")
+    verified = [r for r in inspection["runs"] if r["status"] == "verified"]
+    from tools.accuracy_diagnosis import HISTORICAL_REVISIONS
+    if not set(HISTORICAL_REVISIONS) <= {r["revision"] for r in verified}:
+        raise ValueError("saved inspection lacks both revisions")
+    workers = min(available_cpus(), len(verified))
+    jobs = [(str(shared), row) for row in verified]
+    if workers > 1:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            runs = list(pool.map(_detail_run, jobs))
+    else:
+        runs = [_detail_run(job) for job in jobs]
+    if probe.sha(source) != source_sha:
+        raise ValueError("inspection changed during excerpt extraction")
+    full = dict(source_inspection=str(source), source_inspection_sha256=source_sha, runs=runs,
+                parallelism=dict(workers=workers, available_cpus=available_cpus()))
+    destination = output / "question-details.json"
+    probe.save(destination, full)
+    return detail_summary(full, destination)

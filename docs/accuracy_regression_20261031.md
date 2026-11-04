@@ -25,6 +25,66 @@ explicitly for the current user's shared path in each container and its mount
 mapping; accept it as an explicit parameter, never a hard-coded historical path.
 This round records the requirement only; no diagnostic script is changed.
 
+## Saved-question audit returned; bounded excerpt export (2026-11-04)
+
+User return `20261104T033851.010534Z` completed the CPU audit, verifying all
+96 saved HTTP responses in the two completed question runs without changing
+inputs. Both belong to the same comparison cohort. The two earlier incomplete
+runs remain skipped. Route/cleanup results are saved receipts, not re-executed.
+
+The earliest reported token-string divergences occur at indices 7–16, often
+between ` based`/` question`, ` analyze`/` read`, or ` parse`/` analyze`, with
+reported leading-candidate gaps of 0, 0.125 or 0.25. Native restart controls
+also show these ties and changes. Extracted answers change on 4/8 and 3/8
+native restart pairs, 2/8 and 3/8 OLD restart pairs, and 2/8 NEW restart pairs
+in both environments. PT first/repeat contrasts change 5/8 in c871 and 4/8
+in 9f; serial/mixed changes 9/24 and 6/24. These are selected observations,
+not independent estimates of a causal effect. API strings/logprobs do not
+identify raw token IDs, sampling probabilities, arithmetic dtype or an RNG bug.
+
+The previous summary reported `examples_on_disk=true`: whole-pattern regex
+contexts could span most of a response and exceeded the copy-back budget.
+The next command exports the selected option letter's bounded context and
+response tails for **every one of the 96 responses**, along with the used
+patterns, postprocessor, answer, correctness, fallback flag and finish reason:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-details
+```
+
+Run once in a container with the retained reports; enter that container's
+shared directory when prompted. The exporter reuses the latest completed
+`question-inspection.json`, verifies its source report hashes and reconstructs
+the saved scorer matches. It rejects a failed latest inspection or changed
+source report. It does not rerun the HTTP audit, model or benchmark. Independent
+source reports are processed in parallel. Cross-container source reports are
+resolved relative to the supplied shared directory.
+
+The two-line `summary.txt` contains `DIAG_QUESTION_DETAILS` and `DIAG_DONE`.
+The detail block uses a declared column list and retains all response rows;
+if necessary it reduces excerpt lengths to stay within 48,000 serialized
+characters rather than dropping rows. Full details remain in
+`question-details.json`. Match locations refer to postprocessed scoring text,
+not raw response/token offsets. Excerpts do not automatically classify an
+answer as final. No scoring, PT, clipping, sink/recent, production kernel,
+request protocol or startup thread policy changes are included.
+
+Working hypothesis remains an interaction of PT-dependent changes, sensitivity
+of early token choices to execution/restart/batch conditions, and scoring of
+length-limited responses. The observed regression is real under the reproduced
+historical scorer; its root cause is not established. Layout/alignment and
+sink/recent lifecycle faults are not demonstrated or ruled out globally by
+these HTTP observations. The next export supplies the missing textual evidence
+before any further model experiment is designed.
+
+Local validation: 66 host tests passed across saved-question inspection,
+question controls, saved controls and diagnosis orchestration. This includes
+the real shell/parent/worker export of all 96 fixture responses from the older
+inspection format, unchanged input hashes, changed-source rejection, refusal
+to bypass an incomplete latest inspection, whole-response regex matches, and
+non-ASCII output within the character budget. Shell syntax and diff checks
+passed. The new excerpt export has not yet run on the user's retained data.
+
 ## One-command saved-question audit (2026-11-04)
 
 After the user requested an executable command with every diagnostic handoff,
@@ -64,7 +124,7 @@ Validation: 59 host tests passed, including a real shell/subprocess invocation
 over two synthetic saved runs (96 HTTP records), spawned parallel workers,
 input immutability, evidence tampering, scorer coordinates, bounded two-line
 summary and explicit path handling. This is host diagnostic validation only;
-the new saved-question batch has not yet been run on the user's retained data.
+the subsequent user execution and its limits are recorded above.
 
 ## Selected-question results returned (2026-11-04)
 

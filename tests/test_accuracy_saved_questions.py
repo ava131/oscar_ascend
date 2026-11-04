@@ -124,6 +124,24 @@ def test_spans_are_in_postprocessed_text_not_raw_text(v1):
     assert result["scoring_chars"] == (200 if v1 else 312)
 
 
+def test_selected_letter_context_stays_bounded_when_regex_covers_entire_answer():
+    profile = dict(PROFILE, patterns=[r".*answer is ([ABCD]).*", r"([ABCD])"])
+    text = "B " + "reasoning "*500 + "answer is D" + " ending"*100
+    record = questions.response_record(body(text), [1, 2, 3], "D", profile)
+    result = saved.answer_context(record, profile)
+    start = text.index("answer is D") + len("answer is ")
+    assert result["match_span"] == [0, len(text)]
+    assert result["option_span"] == [start, start+1]
+    assert result["option_context"] == text[start-90:start+91]
+    assert len(result["option_context"]) == 181
+
+
+def test_missing_option_has_no_invented_span_or_context():
+    record = questions.response_record(body("no answer yet"), [1, 2, 3], "D", PROFILE)
+    result = saved.answer_context(record, PROFILE)
+    assert result["option_span"] is None and result["option_context"] is None
+
+
 def test_end_of_sequence_divergence_and_no_postdivergence_comparison():
     left = questions.response_record(body(tokens=["A", "A"]), [1, 2, 3], "A", PROFILE)
     right = questions.response_record(body(tokens=["A"]), [1, 2, 3], "A", PROFILE)
@@ -159,7 +177,8 @@ def test_historical_categories_are_distributions_not_arbitrary_run_pairs(tmp_pat
         "q": {"old": {"primary_correct": 10}, "new": {"cushion_wrong": 10}}}
 
 
-def test_new_cli_forwards_cpu_mode_without_model_imports(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["--inspect-questions", "--question-details"])
+def test_new_cli_forwards_cpu_mode_without_model_imports(tmp_path, monkeypatch, mode):
     from tools import discover_python, phase
     required, commands = [], []
     def discover(root, imports, explicit):
@@ -171,19 +190,20 @@ def test_new_cli_forwards_cpu_mode_without_model_imports(tmp_path, monkeypatch):
         assert kwargs["timeout"] == 600
         return SimpleNamespace(returncode=0, timed_out=False, cleanup_complete=True)
     monkeypatch.setattr(phase, "run_phase", run)
-    assert diagnosis.main(["--shared-dir", str(tmp_path), "--inspect-questions"]) == 0
-    assert required == ["json"] and "--inspect-questions" in commands[0]
+    assert diagnosis.main(["--shared-dir", str(tmp_path), mode]) == 0
+    assert required == ["json"] and mode in commands[0]
     with pytest.raises(SystemExit): diagnosis.main(["--inspect-questions"])
     file = tmp_path / "not-a-directory"; file.write_text("x")
     with pytest.raises(SystemExit): diagnosis.main(["--shared-dir", str(file), "--inspect-questions"])
 
 
-def test_worker_mode_does_not_reenter_old_scans_or_model_controls(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode,handler", [("inspect_questions", "inspect"), ("question_details", "details")])
+def test_worker_mode_does_not_reenter_old_scans_or_model_controls(tmp_path, monkeypatch, mode, handler):
     def forbidden(*args): raise AssertionError("must not run model/old scans")
     monkeypatch.setattr(diagnosis, "model_controls", forbidden)
     monkeypatch.setattr(diagnosis, "saved_models", forbidden)
-    monkeypatch.setattr(saved, "inspect", lambda *a: dict(status="completed"))
-    assert diagnosis.worker(SimpleNamespace(inspect_questions=True, shared_dir=tmp_path, output=tmp_path)) == 0
+    monkeypatch.setattr(saved, handler, lambda *a: dict(status="completed"))
+    assert diagnosis.worker(SimpleNamespace(**{mode: True}, shared_dir=tmp_path, output=tmp_path)) == 0
 
 
 def test_shell_requires_explicit_path_noninteractively_and_help_never_prompts():
@@ -211,7 +231,7 @@ def test_real_shell_cpu_run_checks_both_archives_and_preserves_sources(tmp_path)
     probe.save(shared / "oscar-scored-evidence-fixture.json", dict(schema=1, plan_sha256=collector.PLAN,
         tool_sha256=probe.sha(scorer.__file__), cases=cases, profiles={probe.digest(PROFILE): PROFILE}, runs=runs))
     protected = {str(p): probe.sha(p) for p in shared.rglob("*.json")}
-    output = tmp_path / "new report"
+    output = shared / "oscar-accuracy-diagnosis-z-inspection"
     completed = subprocess.run(["bash", "scripts/diagnose_accuracy.sh", "--inspect-questions", "--shared-dir", str(shared),
                                "--output", str(output)], cwd=root,
         env=dict(os.environ, OSCAR_PYTHON=sys.executable, TORCH_DEVICE_BACKEND_AUTOLOAD="0"),
@@ -225,3 +245,68 @@ def test_real_shell_cpu_run_checks_both_archives_and_preserves_sources(tmp_path)
     result = json.loads((output / "question-inspection.json").read_text())
     assert result["status"] == "completed" and result["historical"]["net_correct_change"] == -32
     assert len(result["historical"]["per_question_categories"]) == 127
+    # The deployed previous inspection has no option-span fields. Verify its
+    # backward-compatible export through the real parent/worker shell path.
+    for run in result["runs"]:
+        for records in run["details"].values():
+            for record in records.values():
+                record.pop("option_span")
+                record.pop("option_context")
+    probe.save(output / "question-inspection.json", result)
+    inspection_sha = probe.sha(output / "question-inspection.json")
+    detail_output = tmp_path / "details output"
+    exported = subprocess.run(["bash", "scripts/diagnose_accuracy.sh", "--question-details", "--shared-dir", str(shared),
+                              "--output", str(detail_output)], cwd=root,
+        env=dict(os.environ, OSCAR_PYTHON=sys.executable, TORCH_DEVICE_BACKEND_AUTOLOAD="0"),
+        input="", capture_output=True, text=True, timeout=60)
+    assert exported.returncode == 0, exported.stdout + exported.stderr
+    lines = (detail_output / "summary.txt").read_text().splitlines()
+    assert len(lines) == 2 and len("\n".join(lines)) < 65535
+    assert exported.stdout.count("DIAG_QUESTION_DETAILS ") == 1
+    summary = json.loads(lines[0].split(" ", 1)[1])
+    assert summary["rows"] == 96 and summary["source_reports_unchanged"]
+    for run in summary["runs"]:
+        assert len(run["cases"]) == 4
+        for case in run["cases"]:
+            assert len(case["rows"]) == 12
+            for row in case["rows"]:
+                assert row[summary["columns"].index("answer")] in row[summary["columns"].index("option_context")]
+    assert probe.sha(output / "question-inspection.json") == inspection_sha
+    assert all(probe.sha(p) == h for p, h in protected.items())
+
+
+def test_export_rejects_report_changed_since_http_audit(archive):
+    path = archive / "question-controls.json"
+    row = saved.inspect_run(path)
+    path.write_text(path.read_text() + "\n")
+    with pytest.raises(ValueError, match="changed since HTTP audit"):
+        saved._detail_run((str(archive.parent), row))
+
+
+def test_latest_incomplete_inspection_is_not_silently_skipped(tmp_path):
+    for name, status in (("a", "completed"), ("z", "failed")):
+        folder = tmp_path / ("oscar-accuracy-diagnosis-"+name)
+        folder.mkdir()
+        probe.save(folder / "question-inspection.json",
+                   dict(status=status, inputs_unchanged=True, runs=[]))
+    with pytest.raises(ValueError, match="latest saved question inspection is incomplete"):
+        saved.details(tmp_path, tmp_path)
+
+
+def test_budget_shrinks_unicode_excerpts_without_dropping_any_response(tmp_path):
+    text = "文"*1000 + "answer is A" + "尾"*1000
+    record = questions.response_record(body(text), [1, 2, 3], "A", PROFILE)
+    detail = saved.answer_context(record, PROFILE)
+    cases = [dict(case=f"case{i}", gold="A", records=[dict(arm=arm, mode=mode, **detail)
+             for arm in ARMS for mode in questions.PROTOCOL["modes"]]) for i in range(4)]
+    full = dict(source_inspection="source", source_inspection_sha256="sha", runs=[
+        dict(run=str(i), revision=revision, cases=cases, profile=PROFILE)
+        for i, revision in enumerate(diagnosis.HISTORICAL_REVISIONS)])
+    summary = saved.detail_summary(full, tmp_path / "report.json")
+    assert len(json.dumps(summary, ensure_ascii=True)) <= 48000 and summary["rows"] == 96
+    assert summary["excerpt_radius"] < 90
+    for run in summary["runs"]:
+        for case in run["cases"]:
+            assert len(case["rows"]) == 12
+            for row in case["rows"]:
+                assert "answer is A" in row[summary["columns"].index("option_context")]
