@@ -77,6 +77,17 @@ after it finishes cleanup, run the other.” This resource constraint does not
 impose an old-before-new ordering. A later run may see more shared results;
 that changes available comparison coverage, not environment identity.
 
+Both physical NPU groups **0,1,2,3 and 4,5,6,7 were used in historical runs**.
+Device IDs do not identify an old/new container, service revision, build or PT
+arm, and must not determine evidence pairing, comparison eligibility or
+container execution order. A different device group alone does not invalidate
+otherwise comparable evidence; verify the recorded revision/build/PT/config
+and protocol instead. Retain actual device IDs for provenance, resource checks
+and cleanup. Decide resource conflicts from current physical allocations, not
+historical old/new labels. This records historical usage, not a numerical
+equivalence result for the two groups; explicit device configuration and
+validation still apply. This clarification changes documentation only.
+
 Use a shared directory to copy data and logs between containers. Its location
 varies by user and container; the same shared storage may have different mount
 paths in different containers. If a path or mount mapping is unknown, or the

@@ -35,6 +35,14 @@ old/new containers or run them in a particular order: pair evidence by its
 recorded identities. Reproduction commands follow the same rule; inspecting
 saved NPU reports alone is CPU-only.
 
+Both NPU groups **0,1,2,3 and 4,5,6,7 were used historically**. Device IDs are
+not old/new environment or PT-arm labels and do not determine pairing,
+comparison eligibility or container order. Match revision/build/PT/config
+and protocol evidence; retain the actual device list for provenance and
+resource management. Different card IDs alone are not an identity mismatch.
+This clarification does not establish hardware numerical equivalence or
+change configured devices and resource validation.
+
 The command examples below use `'<confirmed-shared-dir>'` as a documentation
 template only: the agent must replace it with the confirmed path visible in
 that container before giving the user a command. Historical commands further
@@ -54,8 +62,10 @@ no need to repeat that CPU breakdown.
 
 **CPU + NPU: run once in each of the two service containers, sequentially,
 in either order.** There is no need to identify which container is old or new.
-Both latest question-control reports list devices 0–3, so choose either
-container first and finish its cleanup before starting the other.
+Both latest question-control reports list devices 0–3; this is a recorded
+allocation, not a fixed assignment of either environment to that group.
+For this handoff, choose either container first and finish its cleanup before
+starting the other. Resource conflicts depend on current physical allocations.
 The configured four cards must be idle; the script checks resources and does
 not stop other jobs. Use the confirmed shared mount visible in each container.
 
