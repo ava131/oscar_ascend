@@ -1,5 +1,12 @@
 # 当前工程约束
 
+## 2026-11-04 下一轮调试与测试的CPU并行要求（本轮仅记录）
+
+- 用户反馈当前执行及单轮测试耗时过长。下一轮应尽可能用多线程并行调试、测试、分析及独立证据处理；CPU密集且受GIL限制的工作可用多进程，充分利用实际可用核心，尤其优先改进warm-up与vLLM启动阶段。
+- 按CPU affinity/cgroup配额及内存余量发现可用资源，协调多容器、TP worker和嵌套线程池的总预算；目标是有效利用可用核心，不是每个rank重复占满整机。不得把临时单线程排障设置无条件扩展到全部阶段。
+- 请求处理阶段遵循同环境下vLLM原生默认线程策略；不为缩短诊断轮次改请求期线程、调度、batch/token预算或请求协议。启动/预热线程提升须在请求前恢复，包括异常路径；图编译/捕获须兼容恢复后的原生请求线程设置。
+- **现在只更新文档，不改代码、脚本、配置、环境或正在执行的测试；下一轮实施并验证。** 保持单脚本批量检查、git pull交付；详情及待办见[CPU并行要求](docs/install_serve_cpu_parallelism.md#next-round-requirement-2026-11-04-documentation-only)。
+
 > 2026-10-29 window分支续合并：合入上游fdb8eba的none/align GDN prefill修复及退役policy清理；保留bc245ff全部窗口/内核/预算/启动优化。plugin仅接受上游日志及注释差分，逆变换核旧SHA；CANN树保持窗口基底，不套用上游614c整树身份。769项主机测试及16个subtests通过、8个既有skip；未新增设备/性能验收。见 `docs/window_preserving_merge_20261029.md`。
 
 > 2026-10-28 window分支合并：用户要求保留全部sink1024/recent2048修改；本分支仅撤销decode批量Cast，保留原窗口源码与C4/C16组合。上游232b/34bc整文件身份要求仅适用于上游分支，本分支使用1e1665e保留门和decode逆变换逐字节证明。详见 `docs/window_preserving_merge_20261028.md`；不继承上游设备或性能验收结论。

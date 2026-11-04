@@ -4,6 +4,16 @@ Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and s
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
+## Next-round execution-time requirement (2026-11-04)
+
+The user requests documentation only for now: next round, use multithreading
+and as many available CPU cores as practical for debugging, testing and
+analysis, especially warm-up and vLLM startup. Request processing must follow
+vLLM's native default thread policy. See the
+[phase-specific requirements and implementation checklist](install_serve_cpu_parallelism.md#next-round-requirement-2026-11-04-documentation-only).
+Implementation and verification are pending; the current diagnostic code,
+request protocol and ongoing execution are unchanged.
+
 ## Historical scores reproduced; selected-question controls (2026-11-03)
 
 User return `20261103T122311.106316Z` completed the merged CPU inspection:

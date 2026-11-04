@@ -1,5 +1,51 @@
 # Direct-launch CPU parallelism
 
+## Next-round requirement (2026-11-04; documentation only)
+
+The user reports that execution and each diagnostic/test round take too long.
+For the **next round**, use multithreading wherever independent debugging,
+testing and analysis work can run concurrently, and use as many available CPU
+cores as practical. Prioritize **warm-up and vLLM startup**. CPU-bound Python
+work may use processes when threads cannot exploit multiple cores.
+
+This instruction is recorded now; implementation is deferred to the next
+round. No executable code, launch configuration, environment variables,
+running services or tests are changed by this documentation update.
+
+| Stage | Required policy for the next round |
+| --- | --- |
+| Debugging, testing, analysis, saved-evidence processing | Parallelize independent tasks and use the effective available CPU budget. Avoid repeated scans, parsing or hashing of identical inputs within a round. |
+| Build, model loading, worker initialization, startup and warm-up | Aggressively use available cores for work that can safely run concurrently. Audit the diagnostic entry as well as direct launch; do not assume the existing direct-launch hook covers every path. |
+| Request processing, including diagnostic requests | Follow vLLM's native default thread policy under the same environment. Restore startup-only boosts before requests; keep request scheduling, batch/token budgets and the diagnostic request protocol intact. |
+
+Discover usable cores from affinity and container quotas, rather than a
+hard-coded count or the host's total CPU count alone. Coordinate the total
+budget across TP workers, simultaneous containers and nested OMP/BLAS/PyTorch
+pools so parallel work uses the cores effectively without multiplying the
+same whole-machine allocation per worker. Account for memory pressure.
+
+The implementation pass should:
+
+1. Inspect existing phase logs to locate repeated startup, warm-up and CPU
+   analysis costs, then parallelize independent work and reuse valid saved
+   inputs/results. Preserve fresh restarts where repeatability controls need
+   them and serialize conflicting NPU resource ownership.
+2. Scope thread increases to preparation/startup/warm-up, restoring the native
+   request settings on success and failure. Audit blanket single-thread
+   debugging settings rather than carrying them across the entire workflow.
+3. Keep graph compilation/capture compatible with the thread settings used
+   for request execution. Parallelize surrounding work; do not retain an
+   incompatible warmed graph or keep a startup thread override during requests.
+4. Validate parallel/serial result consistency, thread restoration, graph
+   reuse, cleanup and resource limits. Use existing phase timestamps to assess
+   startup/warm-up and total-round savings; do not claim a speedup before it is
+   measured. Keep the one-script, Git-delivered diagnostic workflow.
+
+The following sections describe the earlier direct-launch implementation and
+its evidence, not completion of this broader next-round requirement.
+
+## Existing direct-launch behavior
+
 `bash scripts/install_serve.sh --variant candidate` automatically selects:
 
 - **CANN build:** one compilation job per available logical CPU, replacing
