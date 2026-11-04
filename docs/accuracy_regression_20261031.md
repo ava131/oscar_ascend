@@ -35,6 +35,103 @@ The initial clarification changed documentation only. The subsequent saved
 score-breakdown delivery below removes the shell prompt: `--shared-dir` is
 required, and omission fails without reading stdin.
 
+## Score breakdown returned: evidence and next-round plan (2026-11-04)
+
+User report `oscar-accuracy-diagnosis-20261104T055358.703766Z/score-breakdown.json`
+completed with rc=0, cleanup complete and unchanged inputs. It reads the
+complete `054050.395722Z/score-audit.json`, SHA256
+`2182d9f2ca3cb6a01a255eed6a01c5b871c9ff848e72803ccb9afac02bd61512`.
+Coverage is **20 historical runs / 2,540 responses / 127 questions**. This is
+a CPU breakdown of previously verified observations, not a fresh prediction
+or HTTP audit, model run, corrected score, or quality acceptance.
+
+| Response text state | Old responses / original correct | New responses / original correct | Net correct change |
+| --- | ---: | ---: | ---: |
+| Closing reasoning marker and terminal answer format | 346 / 278 | 353 / 274 | −4 |
+| Neither closing marker nor terminal format | 918 / 273 | 912 / 245 | −28 |
+| Closing marker without terminal format | 6 / 0 | 5 / 0 | 0 |
+| Total | 1,270 / 551 | 1,270 / 519 | −32 |
+
+The original metric remains **43.38582677% → 40.86614173%**, down
+**2.51968504 percentage points**. The −28/−4 partition describes where
+counts differ; it does **not** establish that the scorer caused 28 of the
+32 losses. These groups contain different observations on each side, and
+the ten runs are not seed-paired. In particular, new has seven more terminal
+formats and six fewer no-end observations, so a simple overall increase in
+unfinished responses is not supported. All historical finish reasons are
+unknown: missing markers alone cannot prove length truncation.
+
+The per-question grouping also isolates the observed gap:
+
+| Coverage across all twenty observations of a question | Questions | Old original correct / responses | New original correct / responses | Net |
+| --- | ---: | ---: | ---: | ---: |
+| Every observation has closing marker plus terminal format | 17 | 140 / 170 | 140 / 170 | 0 |
+| Mixed coverage | 42 | 240 / 420 | 233 / 420 | −7 |
+| No observation has closing marker plus terminal format | 68 | 171 / 680 | 146 / 680 | −25 |
+
+Equal totals in the first group do not establish identical per-question
+answers or absence of regressions. The groups were selected using observed
+outputs, so their conditional accuracies are not unbiased model-quality
+estimates. Closing markers and format matches alone do not prove finality.
+
+The leading working hypothesis is an interaction between variable generated
+text, incomplete answer delivery in the selected controls, and the confirmed
+overbroad extractor. Earlier examples establish letters taken from `Article`,
+`Answer`, `But`, and `TPB:`, as well as tentative quoted answer plans. Earlier
+native and PT controls also establish token-string changes on restart and
+between serial and mixed requests. Their numerical/sampling cause and the
+share of the historical gap attributable to each mechanism remain unresolved.
+The no-end `other_match` group alone contributes −24; that label still includes
+discussed choices and quoted plans, not just demonstrated final answers.
+
+A useful counterexample is question `de088cea3e3f8805…` (gold A): old has
+8/10 correct and no terminal formats; new has 2/10 correct and **seven
+terminal formats, all scored wrong**. Longer completion cannot be assumed to
+recover the baseline. Conversely, `6d77501f481c1ad5…` (gold D) changes from
+ten correct terminal-format observations to five, with the other five scored
+A. These two cases require different checks. The two previously inspected
+no-terminal drops and the `1b27ad8c412379e6…` gain remain diagnostic examples,
+not a representative accuracy sample. Tested pipeline equality is limited to
+its recorded cases; it does not clear all OSCAR/PT/numerical behavior.
+
+For the next implementation round, a focused completion diagnostic should
+cover five categories together: a no-terminal drop, a lost-terminal drop, a
+gained-terminal-but-wrong drop, a gain, and a control from the always-terminal
+group. A proposed budget is native/OLD PT/NEW PT, each with two mixed batches
+of five requests: **three startups and thirty requests per container**.
+Let each response generate up to 4,096 tokens and audit its first 1,024 tokens
+and full text with the unchanged historical scorer. The prefix is from the
+same trajectory, **not** an independently executed 1,024-cap request or a
+historical replay. Preserve finish reasons, raw text, marker observations,
+scorer match spans, exact identities, and cleanup results. If API token strings
+cannot reconstruct the cutoff reliably, mark that comparison unavailable.
+An output may still hit 4,096; neither a larger budget nor a format match is
+an automatic quality pass. No new independent restart comparison is supplied
+by this reduced-startup design; existing restart evidence remains separate.
+
+This proposal is **not implemented or run in this documentation update**.
+Keep request processing at native vLLM thread defaults, and apply any future
+startup/warm-up parallelism equally to native and PT arms before restoring
+those defaults. Reuse verified CPU evidence and batch independent checks;
+coordinate CPU/memory and NPU ownership across containers. Do not change the
+production budget, scoring contract, PT, kernels or launch policy to perform
+this isolated diagnostic. Any supporting scripts must be tested and pushed
+before an executable command for the new mode is handed off.
+
+No repeat of the successful CPU breakdown is required. For reproduction
+only, the existing supported command is:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-breakdown --shared-dir '<confirmed-shared-dir>'
+```
+
+The agent replaces the documentation placeholder with the already confirmed
+path in its complete handoff command; ask in conversation only if that path
+or container mapping is unknown. There is no runtime path prompt. If this
+check is repeated, return only `DIAG_SCORE_BREAKDOWN` and `DIAG_DONE` within
+the existing 65,535-character total copy-back limit. This update changes
+documentation only and adds no device, quality or performance acceptance.
+
 ## Historical score audit returned; marker and question breakdown (2026-11-04)
 
 User reports `054026.435433Z` and `054050.395722Z` completed with rc=0,
@@ -103,8 +200,9 @@ orchestration. A real shell/worker fixture preserved 551/519 after moving the
 shared mount and deleting original predictions. Checks cover immutable inputs,
 receipt/report mutation rejection, refusal of an incomplete latest audit,
 text-state distinctions, partition sums, bounded two-line copy-back and missing
-argument failure without reading stdin. The real-data breakdown remains
-pending. Paste `DIAG_SCORE_BREAKDOWN` and `DIAG_DONE`; all 127 question
+argument failure without reading stdin. The real-data breakdown has now
+returned as `055358.703766Z`, recorded above. For reproduction, paste only
+`DIAG_SCORE_BREAKDOWN` and `DIAG_DONE`; all 127 question
 distributions and per-run counts remain in `score-breakdown.json`.
 
 ## Confirmed lexical scoring artifacts; historical audit (2026-11-04)

@@ -97,6 +97,19 @@ See the
 [run command and scope](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04).
 This does not implement or measure further startup/warm-up acceleration.
 
+The returned `055358.703766Z` score breakdown used 20 workers on a machine
+reporting 192 available CPUs, processing the twenty historical runs. A worker
+count alone does not establish wasted capacity or startup performance; useful
+concurrency depends on the independent work and its memory/I/O cost. The
+next-round [completion diagnostic proposal](accuracy_regression_20261031.md#score-breakdown-returned-evidence-and-next-round-plan-2026-11-04)
+would reuse the verified CPU audit, combine five question categories, and
+reduce model startups to three per container. It remains a documented plan,
+not an implemented speedup or a replacement for independent restart controls.
+No new mode or startup/warm-up thread change is delivered in this update.
+Before a future delivery, verify native and PT arms receive the same startup
+policy and restore native request settings, then provide the supported mode
+and confirmed shared-directory argument together in one executable command.
+
 The following sections describe the earlier direct-launch implementation and
 its evidence, not completion of this broader next-round requirement.
 

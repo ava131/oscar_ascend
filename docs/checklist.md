@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 score分解回传055358（本轮仅文档）：20轮2540条、rc0/清理完成/输入未变；原551→519净少32，其中无end且无terminal组−28、有end且terminal组−4。17题全20条均有end+terminal，双方140/170；42题mixed净−7、68题从无该组合净−25。以上是条件分组计数，不能称87.5%由scorer导致，17题总数相同不保证逐题相同；历史finish仍未知。de088题新侧新增7条terminal但全部错，不能假设加长输出必修复。记录下一轮五类题、三服务、同轨迹1024前缀/至4096全文的批量完成性诊断方案，尚未实现/运行；本轮不改执行代码/请求线程或启动预热策略、不新增验收。已有CPU分解无需重复，保留支持命令用于复现。见[最新证据与后续方案](accuracy_regression_20261031.md#score-breakdown-returned-evidence-and-next-round-plan-2026-11-04)。
+
 2026-11-04 历史score审计回传054026/054050：后者合并20轮2540条、错误/缺失0、输入未变；551→519净少32保持。互斥类别净差词内−2、多option−2、other−28；other仍含思考引文/选项讨论，不能当干净最终答案。新terminal格式353>346、无闭合marker912<918，未支持“新整体更易未完成”的简单归因，历史finish仍全未知。下一轮同入口--score-breakdown一次CPU读已有合并报告，按marker/terminal×pattern/类别及逐题十轮分布分解，保留原分数、无模型启动；移除shell运行时目录输入，必传--shared-dir。39项主机检查通过，含挂载路径变化、原预测删除后真实CLI复核及篡改拒绝；新分解待用户回传。见[证据与命令](accuracy_regression_20261031.md#historical-score-audit-returned-marker-and-question-breakdown-2026-11-04)。
 
 2026-11-04 共享目录命令交付澄清（仅文档）：共享路径/挂载映射未知或环境变化时，agent在对话中询问，交付命令前确认；同环境已给路径复用。agent把实际路径以正确shell引用的`--shared-dir`参数拼进完整命令，用户无需运行时输入或替换占位符。下一轮脚本缺失/无效参数直接报错，不交互询问、不硬编码默认；本次未改代码，当前显式传参已避开询问，省略参数交互分支仍待后续移除。见[交付要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
