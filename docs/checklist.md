@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 共享目录命令交付澄清（仅文档）：共享路径/挂载映射未知或环境变化时，agent在对话中询问，交付命令前确认；同环境已给路径复用。agent把实际路径以正确shell引用的`--shared-dir`参数拼进完整命令，用户无需运行时输入或替换占位符。下一轮脚本缺失/无效参数直接报错，不交互询问、不硬编码默认；本次未改代码，当前显式传参已避开询问，省略参数交互分支仍待后续移除。见[交付要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
+
 2026-11-04 051956上下文回传：证实原scorer会从Article/Actually/Answer/Against提取A、从TPB:提取B；pattern48跨长段后按ABCD成员顺序选择，pattern39也可命中思考中的拟输出引文。此前四题“正确/稳定”只能指原提取器计数，不能视作最终答案质量。新--score-audit同入口并行检查20轮原预测及96份已审HTTP控制，保留原分数，按pattern/互斥匹配类别分解计数，跨容器共享审计receipt合并；不改scorer/PT/生产路由或请求线程。78项主机测试通过，含真实shell双namespace、原分数保持及篡改拒绝。历史净少32正确中受此机制影响的规模仍待回传，不认定OSCAR数值已无错。见[证据与命令](accuracy_regression_20261031.md#confirmed-lexical-scoring-artifacts-historical-audit-2026-11-04)。
 
 2026-11-04 已存题目CPU复核回传033851：两完整run共96份HTTP验证、同cohort、输入不变；两失败run仍跳过。首分歧index7–16，常见API领先候选差0/.125/.25，native亦复现，不能据此确定BF16/RNG根因。摘要因完整regex上下文过长把例子留盘；同入口新增--question-details，沿用已通过复核与源报告SHA、并行提取全部96条选项字母附近及回答尾部，按列压缩且只缩短上下文、不丢记录；不重启模型、不重跑HTTP审计。66项主机测试通过，包括真实shell/worker导出旧inspection格式、篡改拒绝、Unicode长度门；新增导出未获现场回传。见[回传与命令](accuracy_regression_20261031.md#saved-question-audit-returned-bounded-excerpt-export-2026-11-04)。

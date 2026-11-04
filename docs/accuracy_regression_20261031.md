@@ -20,10 +20,20 @@ scripts for `git pull` delivery. The user can only hand-copy up to **65,535
 characters** from the real machine: keep the whole requested return summary
 within that limit and on few lines, with full evidence retained on disk. See
 the [delivery and copy-back requirements](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back).
-Data and logs may be copied between containers through shared storage. Ask
-explicitly for the current user's shared path in each container and its mount
-mapping; accept it as an explicit parameter, never a hard-coded historical path.
-This round records the requirement only; no diagnostic script is changed.
+Data and logs may be copied between containers through shared storage. If the
+current path or mount mapping is unknown or has changed, the agent asks in
+conversation before handing off a command; reuse an established path for the
+same environment. The agent supplies the full command with the actual path
+as a shell-quoted `--shared-dir` argument. No runtime directory input is part
+of the handoff. Never hard-code a historical path as a script default.
+
+The command examples below use `'<confirmed-shared-dir>'` as a documentation
+template only: the agent must replace it with the confirmed path visible in
+that container before giving the user a command. Historical commands further
+below retain their original paths as evidence, not defaults for another user.
+The current shell already bypasses its prompt when `--shared-dir` is supplied.
+Removing the omitted-argument prompt and rejecting missing arguments is a
+next-round implementation task; this update changes documentation only.
 
 ## Confirmed lexical scoring artifacts; historical audit (2026-11-04)
 
@@ -59,13 +69,13 @@ accuracy.
 The same entry now checks **all 20 historical runs and the 96 saved controls**:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-audit
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-audit --shared-dir '<confirmed-shared-dir>'
 ```
 
-Run once in each historical container, preferably sequentially. Enter the
-shared path visible in that container when prompted; both paths must refer to
-the shared evidence storage. Each execution reads local original predictions,
-checks their collected hashes and row identities, reuses the verified scorer
+Run once in each historical container, preferably sequentially, using the
+complete command supplied by the agent with that container's shared path;
+both paths must refer to the shared evidence storage. Each execution reads
+local original predictions, checks their collected hashes and row identities, reuses the verified scorer
 profile, and reproduces every saved answer/span and aggregate score before
 counting structural flags. It publishes a new audit receipt to shared storage
 and merges matching receipts from the other container. No prediction files,
@@ -121,11 +131,11 @@ response tails for **every one of the 96 responses**, along with the used
 patterns, postprocessor, answer, correctness, fallback flag and finish reason:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-details
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-details --shared-dir '<confirmed-shared-dir>'
 ```
 
-Run once in a container with the retained reports; enter that container's
-shared directory when prompted. The exporter reuses the latest completed
+Run once in a container with the retained reports, using its confirmed shared
+directory in the command argument. The exporter reuses the latest completed
 `question-inspection.json`, verifies its source report hashes and reconstructs
 the saved scorer matches. It rejects a failed latest inspection or changed
 source report. It does not rerun the HTTP audit, model or benchmark. Independent
@@ -163,12 +173,12 @@ After the user requested an executable command with every diagnostic handoff,
 the existing entry now supports this CPU-only batch:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh --inspect-questions
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --inspect-questions --shared-dir '<confirmed-shared-dir>'
 ```
 
 Run once from the repository in a container that can see both retained question
-runs. The shell explicitly asks for that container's shared-directory path;
-there is no hard-coded default. Noninteractive use requires `--shared-dir`.
+runs. The agent confirms any unknown path in conversation and includes that
+container's shared-directory path as `--shared-dir` in the complete command.
 Different mount paths are handled by reading raw HTTP files relative to the
 discovered run directory, not by assuming another container's absolute paths.
 Missing evidence is reported and never substituted with a model rerun.
@@ -300,7 +310,7 @@ The next mode uses the **same single entry**, in each original service
 container from `/workspace/new_oscar_ascend`, with its configured cards idle:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-controls
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --question-controls --shared-dir '<confirmed-shared-dir>'
 ```
 
 It validates the existing 20 reproduced score receipts and selects four
@@ -370,7 +380,7 @@ No benchmark Python or configuration was imported/executed.
 Run **only the saved-analysis mode now**, in each original service container:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh --saved-only
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --saved-only --shared-dir '<confirmed-shared-dir>'
 ```
 
 This starts no model service and needs no idle cards. It batches:
@@ -446,12 +456,12 @@ delivered through Git instead of manually copying Python files. Run in each
 original service container, with its configured four cards idle and port free:
 
 ```bash
-git pull --ff-only && bash scripts/diagnose_accuracy.sh
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --shared-dir '<confirmed-shared-dir>'
 ```
 
-The shared directory defaults to the user's `/softwarePlatform/l00918739`;
-`--shared-dir` overrides it. `--saved-only` collects CPU evidence without
-starting model services. The existing shared PT snapshots, benchmark evidence,
+Pass the confirmed shared directory explicitly through `--shared-dir`, as
+required by the updated handoff policy above. `--saved-only` collects CPU
+evidence without starting model services. The existing shared PT snapshots, benchmark evidence,
 and saved model/pipeline reports are reused. Missing evidence stays partial;
 unsupported scoring implementations are not guessed. No production source,
 target.json, native library, PT tensor, clipping policy or tolerance is edited.

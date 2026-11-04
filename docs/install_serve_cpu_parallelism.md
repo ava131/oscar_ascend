@@ -55,12 +55,19 @@ programs or disguising multiline programs as a one-line command.
 
 Use a shared directory to copy data and logs between containers. Its location
 varies by user and container; the same shared storage may have different mount
-paths in different containers. Explicitly ask the user for the shared-directory
-path in each participating container and which paths refer to the same storage
-before using it. Reuse an answer only for the confirmed environment; ask again
-when that environment changes or the mapping is unknown. Scripts must accept
-the paths through explicit arguments/configuration and report invalid paths.
-Never hard-code, guess, or default to a historical user's shared directory.
+paths in different containers. If a path or mount mapping is unknown, or the
+environment changes, the agent must ask the user **in conversation before
+delivering the run command**. Reuse paths already supplied for the same
+confirmed environment without asking again. The agent must insert each
+container's actual path as a correctly shell-quoted `--shared-dir` argument
+in the complete copy-paste command, including `git pull --ff-only` when
+delivering repository updates. Do not hand off a placeholder for the user to
+fill in or ask for directory input after the script starts.
+
+Scripts must receive the path as an explicit command-line argument. The next
+implementation must reject missing or invalid paths with a clear error and
+nonzero exit code, without an interactive fallback. Never hard-code, guess,
+or default to a historical user's shared directory.
 Sharing files between containers does not imply access from outside the real
 machine; the manual copy-back limit below still applies.
 
@@ -80,8 +87,12 @@ scripts, executable code or current execution.
 
 Follow-up implementation (2026-11-04): the user subsequently requested a run
 command for the next check. The saved-question `--inspect-questions` mode now
-batches CPU evidence inspection with an affinity/quota-sized process pool,
-explicit shared-path prompt and bounded copy-back summary. See the
+batches CPU evidence inspection with an affinity/quota-sized process pool
+and bounded copy-back summary. Its original omitted-argument prompt is
+superseded by the latest delivery requirement above. Explicit `--shared-dir`
+already bypasses that prompt; removing the omitted-argument interactive
+branch is pending a later code change. This update changes documentation only.
+See the
 [run command and scope](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04).
 This does not implement or measure further startup/warm-up acceleration.
 
