@@ -27,6 +27,12 @@ same environment. The agent supplies the full command with the actual path
 as a shell-quoted `--shared-dir` argument. No runtime directory input is part
 of the handoff. Never hard-code a historical path as a script default.
 
+Every command handoff must explicitly label CPU-only/NPU/CPU + NPU and
+one-container/multiple-container execution beside the command. Name the
+container roles, runs per container, and sequential or concurrent execution
+when more than one container is required. Reproduction commands follow the
+same rule; inspecting saved NPU reports alone is CPU-only.
+
 The command examples below use `'<confirmed-shared-dir>'` as a documentation
 template only: the agent must replace it with the confirmed path visible in
 that container before giving the user a command. Historical commands further
@@ -119,7 +125,9 @@ this isolated diagnostic. Any supporting scripts must be tested and pushed
 before an executable command for the new mode is handed off.
 
 No repeat of the successful CPU breakdown is required. For reproduction
-only, the existing supported command is:
+only: **CPU-only; run once in one container, either container with access to
+the complete shared reports and receipts. Do not run it in both containers;
+no NPU is used.** The existing supported command is:
 
 ```bash
 git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-breakdown --shared-dir '<confirmed-shared-dir>'

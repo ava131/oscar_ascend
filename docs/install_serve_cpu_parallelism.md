@@ -53,6 +53,18 @@ and push that script and its supporting scripts to this repository so the user
 can obtain them with `git pull`. Do not require hand-copying temporary Python
 programs or disguising multiline programs as a one-line command.
 
+Every test or diagnostic command handoff, including reproduction commands,
+must explicitly state **CPU-only, NPU, or CPU + NPU** and **one container or
+multiple containers** immediately beside the command. Identify the container
+or its role and how many times to run the command in each. For multiple
+containers, state whether to run sequentially or concurrently, accounting for
+shared physical devices and CPU resources. Do not leave the user to infer
+these instructions from the script name or earlier messages. Reading saved
+NPU evidence on CPU is CPU-only; starting or invoking an NPU model must be
+labeled as requiring NPU. If complete shared evidence makes one execution
+sufficient, say explicitly that either eligible container can run it once
+and that running it in both is unnecessary.
+
 Use a shared directory to copy data and logs between containers. Its location
 varies by user and container; the same shared storage may have different mount
 paths in different containers. If a path or mount mapping is unknown, or the
