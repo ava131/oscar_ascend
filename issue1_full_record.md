@@ -28991,3 +28991,9 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **#180 用户061559重复回传与completion实施授权（2026-11-04）**：061559分解沿用054050相同SHA，20轮2540条、−32及−28/−4分账均不变，rc0/清理完成；不是新增模型样本。用户随后明确“yes, continue”批准实施下一轮。新增同入口--completion-controls，CPU+NPU，在两历史服务容器顺序各一次；native/OLD/NEW三服务，每服务两混合batch×五类题，共30请求/容器、最多4096输出，保留同轨迹1024前缀及全文的原scorer结果/匹配坐标/marker/finish。不能重构前缀时不评分并标partial；不把stop或terminal格式当最终答案证明，不替代质量验收或独立1024-cap实验。
 
 **本地实施与验证范围**：复用已认证score receipt，独立源读取和流式hash按CPU/task预算并行，免重复HTTP/pipeline/tokenizer全量审计与依赖树hash；保留build/源/PT/config身份、原生argv、route/MTP及资源清理门。三次启动无新增独立restart对照；历史native未安装OSCAR启动worker hook，不能只给PT加线程，当前拒绝继承不对称startup override，不修改请求默认线程或生产数学/内核/预算。66项CPU主机检查通过，包含三服务成功/失败清理、前缀字母误提取反例、五类选择、共享挂载改名且原预测不可见、源篡改拒绝、上下文及启动线程不兼容的前置失败。真实NPU新模式、质量与总轮次速度未测。每容器摘要≤24000字符；完整证据落盘，交付命令及两容器顺序说明见docs/accuracy_regression_20261031.md。
+
+**#180 completion现场回传063857/071203（2026-11-04）**：用户返回c871/build dbb823ca及9f/build 6a4ab92e各30条，prompt-token hash及协议一致，两侧rc0、input保持、route/cleanup/release通过。均列0–3设备，不按卡号标识环境。每侧native/OLD/NEW全文均8/10；前1024分别为c871的6/6/5、9f的8/7/4。合并native14→16、OLD13→16、NEW9→16（每臂20）；60条总36→48，其中错→对15、对→错3、对→对33、错→错9。所有响应432..3706 tokens、stop、有end+terminal。五题全文逐题/逐次答案一致B/D/B/B/A，gold为B/D/A/B/A；883c十次错→对，gain五次错→对，de088三次对→错且所有12条全文均B错误（native也错）。这些是用户回传原scorer观察，未在本机直接复核原HTTP/最终区域；stop/格式不能独立证明最终答案。
+
+**解释与下一步**：选择样本支持“生成措辞/完成时机×已证实宽松提取器”机制，OLD/NEW前缀计分差在这些全文中消失；不等于127题历史2.519685点根因已全部定位、4096生产配置已获授权或OSCAR数值无问题。当前模板/同轨迹1024不是历史wire或独立短cap重跑。新增同入口--inspect-completions，一容器任选其一、CPU-only一次读取共享两侧原HTTP，复核payload/prompt/scorer/PT/config及前缀/全文记录，检查stop后唯一end的完整后缀是否精确答案句，汇总逐题跨环境一致性、双向计分迁移与词内匹配上下文。缺失/冲突拒绝，未完成run排除，重复run不加样本，设备和执行顺序不作身份。历史评分、生产和NPU服务保持；新检查待用户执行，不重复NPU请求。见docs/accuracy_regression_20261031.md最新章节。
+
+**本地验证**：88项CPU主机检查通过，包含原HTTP与前缀/全文复算、精确答案与拟输出引文区分、输入修改/身份或记录不一致拒绝、不同cohort分离、重复/冲突run处理、不同卡组比较、同分不同答案检测、共享挂载搬移后的真实shell入口及既有诊断回归。本地未运行新NPU或性能测试；结构验证不改原scorer与benchmark分数，现场检查仍待用户回传。

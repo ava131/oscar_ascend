@@ -524,11 +524,14 @@ def worker(args):
             traceback.print_exc()
         probe.save(args.output / "report.json", result)
         return 0 if result["status"] == "completed" else 1
-    if any(getattr(args, mode, False) for mode in ("inspect_questions", "question_details", "score_audit", "score_breakdown")):
+    if any(getattr(args, mode, False) for mode in ("inspect_questions", "question_details", "score_audit", "score_breakdown", "inspect_completions")):
         from tools.accuracy_saved_questions import inspect, details
         result = dict(status="failed", phases={})
         try:
-            if getattr(args, "score_breakdown", False):
+            if getattr(args, "inspect_completions", False):
+                from tools.accuracy_completion_inspection import inspect as inspect_completions
+                key, handler = "completion_inspection", inspect_completions
+            elif getattr(args, "score_breakdown", False):
                 from tools.accuracy_score_breakdown import breakdown
                 key, handler = "score_breakdown", breakdown
             elif getattr(args, "score_audit", False):
@@ -640,6 +643,8 @@ def main(argv=None):
                       help="CPU marker/pattern/question breakdown of the latest complete shared score audit; no model startup")
     mode.add_argument("--completion-controls", action="store_true",
                       help="CPU + NPU; three services, five questions twice, up to 4096 tokens with same-response 1024-prefix audit")
+    mode.add_argument("--inspect-completions", action="store_true",
+                      help="CPU-only; verify shared completion HTTP, cutoff matches and exact post-think answers once in either container")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
@@ -659,7 +664,7 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=False)
     from tools.discover_python import discover
     from tools.phase import run_phase
-    cpu_only = args.saved_only or args.inspect_questions or args.question_details or args.score_audit or args.score_breakdown
+    cpu_only = args.saved_only or args.inspect_questions or args.question_details or args.score_audit or args.score_breakdown or args.inspect_completions
     required = ["json"] if cpu_only else ["torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy"]
     try:
         python = discover(args.repo, required, os.environ.get("OSCAR_PYTHON"))["executable"]
@@ -683,6 +688,8 @@ def main(argv=None):
         command.append("--score-breakdown")
     if args.completion_controls:
         command.append("--completion-controls")
+    if args.inspect_completions:
+        command.append("--inspect-completions")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
         timeout=600 if cpu_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)

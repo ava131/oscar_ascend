@@ -51,6 +51,100 @@ The initial clarification changed documentation only. The subsequent saved
 score-breakdown delivery below removes the shell prompt: `--shared-dir` is
 required, and omission fails without reading stdin.
 
+## Completion results returned and saved-answer verification (2026-11-04)
+
+The user returned completed `063857.531005Z/completion-controls.json`
+(service `c8712740`, build `dbb823ca`) and
+`071203.164076Z/completion-controls.json` (service `9f29433f`, build `6a4ab92e`),
+both under `oscar-accuracy-diagnosis-20261104T…` in the confirmed shared
+directory. Each contains thirty requests, with identical selected prompt-token
+hashes and protocol. Both returned rc=0, unchanged inputs and successful
+route/cleanup/release receipts. Their reported devices happen to be 0–3;
+revision/build evidence identifies the environments. The additional `063459`
+reference has an empty comparison summary; it supplies no additional admitted
+sample in this account.
+
+The following counts come from the returned rows, before the new CPU HTTP
+verification below. OLD/NEW refer to PT arms within each service environment.
+
+| Service revision | Arm | Original correct at 1,024-token cutoff | Original correct at full response |
+| --- | --- | ---: | ---: |
+| c8712740 | native | 6/10 | 8/10 |
+| c8712740 | OLD PT | 6/10 | 8/10 |
+| c8712740 | NEW PT | 5/10 | 8/10 |
+| 9f29433f | native | 8/10 | 8/10 |
+| 9f29433f | OLD PT | 7/10 | 8/10 |
+| 9f29433f | NEW PT | 4/10 | 8/10 |
+
+Across both environments the native/OLD/NEW counts are respectively
+**14→16, 13→16 and 9→16 out of twenty per arm**. In the sixty rows, fifteen
+change from wrong to correct, three from correct to wrong, thirty-three remain
+correct and nine remain wrong under the unchanged scorer: **36→48** in total.
+All sixty stop before 4,096 tokens (range 432–3,706); each has a closing marker
+and terminal-format observation. These flags alone do not establish that the
+entire post-reasoning region is exactly a final answer.
+
+The full scored answer agrees **per question and repetition**, not merely
+in aggregate: all twelve observations of each question produce B/D/B/B/A
+for `883c…` / `6d775…` / `de088…` / `1b27…` / `1b9…` respectively.
+Gold is B/D/A/B/A. The no-terminal drop `883c…` has ten wrong-prefix→correct-full
+transitions; the gain `1b27…` has five. The gained-terminal drop `de088…` has
+three correct-prefix→wrong-full transitions and remains wrong in all twelve
+full responses, including native. The lost-terminal and stable controls remain
+correct throughout this round. Matching full extracted answers coexist with
+different token strings and reported logprobs, including all thirty matched
+cross-environment response strings.
+
+This supports the working explanation that generated wording and completion
+timing interact with the previously demonstrated overbroad scorer. On these
+selected trajectories, the OLD-versus-NEW prefix score gap disappears on the
+full text. It does not prove that a 4,096-token production budget fixes the
+historical 2.519685-point gap, that OLD PT/model quality is superior, or that
+OSCAR's numerical path is cleared. Five deliberately selected questions with
+two within-service batches are not an unbiased benchmark; the current chat
+template and same-trajectory cutoff are not historical wire replay or an
+independent 1,024-cap experiment. No further NPU rerun of these same cases is
+needed to inspect their already saved answer text.
+
+The supported next check is `--inspect-completions`: **CPU-only, once in one
+container, either container with the shared evidence; do not run in both**.
+It discovers all saved completion reports, verifies raw HTTP payload/response,
+prompt/scorer/PT/config identity, and reconstructs the original full and cutoff
+records. It also checks whether a stopped response's entire suffix after one
+unambiguous closing reasoning marker is exactly `The correct answer is (X)`
+(optional colon/period). Tentative quotes, extra prose, missing/ambiguous markers
+and length-limited responses remain unclassified. This is a separate structural
+diagnostic, not a new scorer or a corrected accuracy metric.
+
+It aggregates transitions and exact-answer agreement per arm/case across
+compatible environments, with representative cutoff word/context and answer
+suffixes in the same summary. Full per-response observations stay on disk.
+Incomplete runs stay excluded; copied run IDs are deduplicated and conflicting
+copies fail. Different comparison identities stay in separate cohorts. Actual
+devices and run order do not assign old/new sides. Independent reports run in
+CPU processes bounded by available cores, task count and memory; file hashes
+are streamed concurrently and inputs checked for changes. Existing route and
+cleanup receipts are reported, not re-executed.
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --inspect-completions --shared-dir '<confirmed-shared-dir>'
+```
+
+The agent substitutes the confirmed path in the actual handoff. Return
+`DIAG_COMPLETION_INSPECTION` and `DIAG_DONE` only, plus any failure message.
+The summary is limited to 48,000 serialized characters, keeping the requested
+return below 65,535 characters. This check starts no vLLM service, loads no
+model and changes no request/startup threads, PT, kernels, scorer or production
+token limit. Local validation and real-machine inspection are recorded
+separately; the saved-answer inspection is pending user execution.
+
+Local validation: **88 CPU host tests passed**, including raw HTTP/scoring
+reconstruction, exact versus tentative answer suffixes, changed-input refusal,
+incompatible cohorts, conflicting/duplicate run IDs, different device groups,
+equal totals with different answers, and the actual shell entry after moving
+the shared directory. Existing completion and saved-question modes remain
+covered. No new NPU execution or performance measurement was performed locally.
+
 ## Completion controls delivery (2026-11-04)
 
 The user explicitly authorized the next implementation round with “yes,
@@ -124,8 +218,9 @@ ambiguous-prefix rejection, five-category selection, invalid response refusal,
 three-service/two-batch execution, independent arm failure cleanup, CLI/native
 stack selection, and real saved receipts after a shared-mount move with original
 predictions removed. Context overflow and asymmetric startup-thread overrides
-are rejected before service preparation. Older diagnostic modes remain covered. NPU execution,
-model quality and runtime savings are pending user execution.
+are rejected before service preparation. Older diagnostic modes remain covered.
+The subsequently returned NPU results are recorded above; model-quality
+acceptance and runtime savings remain unestablished.
 
 ## Score breakdown returned: evidence and next-round plan (2026-11-04)
 
