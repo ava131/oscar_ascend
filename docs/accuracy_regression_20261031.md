@@ -41,6 +41,75 @@ The initial clarification changed documentation only. The subsequent saved
 score-breakdown delivery below removes the shell prompt: `--shared-dir` is
 required, and omission fails without reading stdin.
 
+## Completion controls delivery (2026-11-04)
+
+The user explicitly authorized the next implementation round with “yes,
+continue.” The supported entry is now `--completion-controls`, implemented
+in `tools/accuracy_completion_controls.py` and the existing orchestrator.
+The `061559.973077Z` CPU rerun used the same `054050` source SHA and returned
+the same counts as `055358`; it is not an additional model sample. There is
+no need to repeat that CPU breakdown.
+
+**CPU + NPU: run once in each of the two original historical service
+containers, sequentially.** Both latest question-control reports list devices
+0–3, so finish cleanup in the first container before starting the second.
+The configured four cards must be idle; the script checks resources and does
+not stop other jobs. Use the confirmed shared mount visible in each container.
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --completion-controls --shared-dir '<confirmed-shared-dir>'
+```
+
+The agent substitutes the confirmed path in the actual handoff command.
+The same command works in both containers and binds each service to its
+retained build/historical source. The diagnostic does not rebuild kernels or
+change the production launch configuration. It selects one eligible question
+from each of the five categories described below, without truncating prompts.
+Each native/OLD/NEW service receives two mixed batches of five questions:
+**three startups and thirty requests per container**, with seed 175,
+temperature 0.01, EOS enabled and up to 4,096 output tokens.
+
+For every response, it preserves original-scorer results at the first 1,024
+tokens and at the full text, with marker state, match spans/contexts and finish
+reason. The prefix must reconstruct the start of the actual API text without
+replacement characters; otherwise its score is unavailable and the overall
+diagnostic is partial. Responses ending within 1,024 tokens use their actual
+whole text at both checkpoints. A response can still exhaust 4,096 tokens.
+This is a same-trajectory comparison, not a separately executed short-cap
+request, historical replay, corrected benchmark or quality acceptance.
+
+Independent evidence reads and streaming artifact hashes run concurrently,
+bounded by effective available CPUs and task count. The mode reuses the
+verified score receipts and avoids repeating saved HTTP/pipeline audits,
+dependency-tree hashing and the full tokenizer audit. It retains source,
+PT/build/config, route, MTP and cleanup checks. Source-score/profile mismatch
+fails before any model startup. It does not supply a fresh independent
+restart contrast; the two batches measure within-service repeat variation.
+
+Startup/warm-up thread boosting remains deferred: the historical OSCAR
+worker hook is not installed for the native arm. Applying it only to PT arms
+would change the comparison. This mode rejects an inherited
+`OSCAR_STARTUP_CPU_THREADS` override and preserves native request-thread
+defaults; it does not increase OMP/BLAS/request pools. Three rather than six
+startups reduces startup work, but the larger output allowance can add request
+time. No total-round or warm-up speedup has been measured.
+
+Return only **`DIAG_COMPLETION` and `DIAG_DONE` from each container**, plus
+the failure message if the run fails. Each completion summary is bounded to
+24,000 serialized characters, leaving room for both within the 65,535-character
+manual transfer limit. The summary retains all observed requests, per-arm
+coverage, failures and cleanup; full text, prefix, logprobs and cross-run
+details remain in `completion-controls.json`. Recent cross-run summaries are
+bounded with total/mismatch counts; nothing is silently declared successful.
+
+Local validation: **66 CPU host tests passed**, covering prefix/full extraction,
+ambiguous-prefix rejection, five-category selection, invalid response refusal,
+three-service/two-batch execution, independent arm failure cleanup, CLI/native
+stack selection, and real saved receipts after a shared-mount move with original
+predictions removed. Context overflow and asymmetric startup-thread overrides
+are rejected before service preparation. Older diagnostic modes remain covered. NPU execution,
+model quality and runtime savings are pending user execution.
+
 ## Score breakdown returned: evidence and next-round plan (2026-11-04)
 
 User report `oscar-accuracy-diagnosis-20261104T055358.703766Z/score-breakdown.json`
@@ -115,7 +184,9 @@ An output may still hit 4,096; neither a larger budget nor a format match is
 an automatic quality pass. No new independent restart comparison is supplied
 by this reduced-startup design; existing restart evidence remains separate.
 
-This proposal is **not implemented or run in this documentation update**.
+At the time of that documentation update this proposal was not implemented
+or run. The subsequently authorized implementation is recorded in
+[completion controls delivery](#completion-controls-delivery-2026-11-04) above.
 Keep request processing at native vLLM thread defaults, and apply any future
 startup/warm-up parallelism equally to native and PT arms before restoring
 those defaults. Reuse verified CPU evidence and batch independent checks;

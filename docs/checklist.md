@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 用户授权completion下一轮实施：同入口--completion-controls已支持；CPU+NPU，两历史服务容器各一次且顺序执行。native/OLD/NEW三服务×两批×五类题=30请求/容器，最多4096输出及同轨迹1024前缀用原scorer分别审计；不声称独立短cap实验或完整质量验收。前缀无法从API字符串可靠重建时不评分并标partial；复用已存receipt、并行CPU读源与流式hash，取消重复旧审计，route/MTP/身份/cleanup门保留。历史native/PT启动hook不对称，未新增线程boost或请求线程修改；不声称整轮提速。66项CPU主机检查通过，新NPU执行待用户运行。061559仅重复同SHA的055358分解，不累加历史样本。见[命令与范围](accuracy_regression_20261031.md#completion-controls-delivery-2026-11-04)。
+
 2026-11-04 score分解回传055358（本轮仅文档）：20轮2540条、rc0/清理完成/输入未变；原551→519净少32，其中无end且无terminal组−28、有end且terminal组−4。17题全20条均有end+terminal，双方140/170；42题mixed净−7、68题从无该组合净−25。以上是条件分组计数，不能称87.5%由scorer导致，17题总数相同不保证逐题相同；历史finish仍未知。de088题新侧新增7条terminal但全部错，不能假设加长输出必修复。记录下一轮五类题、三服务、同轨迹1024前缀/至4096全文的批量完成性诊断方案，尚未实现/运行；本轮不改执行代码/请求线程或启动预热策略、不新增验收。已有CPU分解无需重复，保留支持命令用于复现。见[最新证据与后续方案](accuracy_regression_20261031.md#score-breakdown-returned-evidence-and-next-round-plan-2026-11-04)。
 
 2026-11-04 历史score审计回传054026/054050：后者合并20轮2540条、错误/缺失0、输入未变；551→519净少32保持。互斥类别净差词内−2、多option−2、other−28；other仍含思考引文/选项讨论，不能当干净最终答案。新terminal格式353>346、无闭合marker912<918，未支持“新整体更易未完成”的简单归因，历史finish仍全未知。下一轮同入口--score-breakdown一次CPU读已有合并报告，按marker/terminal×pattern/类别及逐题十轮分布分解，保留原分数、无模型启动；移除shell运行时目录输入，必传--shared-dir。39项主机检查通过，含挂载路径变化、原预测删除后真实CLI复核及篡改拒绝；新分解待用户回传。见[证据与命令](accuracy_regression_20261031.md#historical-score-audit-returned-marker-and-question-breakdown-2026-11-04)。

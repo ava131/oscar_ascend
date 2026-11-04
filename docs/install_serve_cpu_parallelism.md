@@ -113,11 +113,14 @@ The returned `055358.703766Z` score breakdown used 20 workers on a machine
 reporting 192 available CPUs, processing the twenty historical runs. A worker
 count alone does not establish wasted capacity or startup performance; useful
 concurrency depends on the independent work and its memory/I/O cost. The
-next-round [completion diagnostic proposal](accuracy_regression_20261031.md#score-breakdown-returned-evidence-and-next-round-plan-2026-11-04)
-would reuse the verified CPU audit, combine five question categories, and
-reduce model startups to three per container. It remains a documented plan,
-not an implemented speedup or a replacement for independent restart controls.
-No new mode or startup/warm-up thread change is delivered in this update.
+subsequently authorized [completion diagnostic](accuracy_regression_20261031.md#completion-controls-delivery-2026-11-04)
+now reuses the verified CPU audit, combines five question categories, and
+reduces model startups to three per container. Independent evidence reads and
+streaming hashes use task/CPU-bounded thread pools. This reduces repeated
+work; it is not a measured total-round speedup or a replacement for independent
+restart controls. Startup/warm-up thread changes remain deferred because the
+historical native arm does not install the OSCAR startup worker hook; the new
+mode rejects an inherited override that would boost only the PT arms.
 Before a future delivery, verify native and PT arms receive the same startup
 policy and restore native request settings, then provide the supported mode
 and confirmed shared-directory argument together in one executable command.

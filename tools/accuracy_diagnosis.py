@@ -273,6 +273,11 @@ def comparison_rows(report):
                     **probe.compare(arms[a]["responses"][key], arms[b]["responses"][key])))
     for name, arm in arms.items():
         for case in report["prompts"]:
+            if report.get("completion_protocol"):
+                a, b = f"mixed_a_{case}", f"mixed_b_{case}"
+                if a in arm["responses"] and b in arm["responses"]:
+                    rows.append(dict(contrast="within_service_mixed_repeat", arm=name, request=case,
+                        **probe.compare(arm["responses"][a], arm["responses"][b])))
             for right, contrast in (("serial_b", "within_service_repeat"), ("mixed", "serial_vs_mixed")):
                 a, b = f"serial_a_{case}", f"{right}_{case}"
                 if a in arm["responses"] and b in arm["responses"]:
@@ -283,7 +288,8 @@ def comparison_rows(report):
 
 def cross_controls(shared, report):
     pairs = []
-    filename = "question-controls.json" if report.get("question_protocol") else "model-controls.json"
+    filename = ("completion-controls.json" if report.get("completion_protocol") else
+                "question-controls.json" if report.get("question_protocol") else "model-controls.json")
     for path in sorted(shared.glob("oscar-accuracy-diagnosis-*/" + filename)):
         other = json.loads(path.read_text())
         if other.get("run_id") == report["run_id"]:
@@ -316,11 +322,17 @@ def model_controls(args, cases):
     from tools import accuracy_question_controls as questions
 
     target, config, _ = probe.diagnostic_config(args)
-    question_mode = getattr(args, "question_controls", False)
+    completion_mode = getattr(args, "completion_controls", False)
+    if completion_mode:
+        from tools import accuracy_completion_controls as questions
+    question_mode = getattr(args, "question_controls", False) or completion_mode
+    arms = questions.ARMS if completion_mode else ARMS
     question_evidence = questions.historical(args.shared_dir) if question_mode else None
     tokenizer = load_tokenizer(config["model"])
     if question_mode:
         prompts, provenance, rejected = questions.prepare(tokenizer, question_evidence, args.output)
+        if completion_mode and any(len(ids) + questions.PROTOCOL["max_tokens"] > config["max_model_len"] for ids in prompts.values()):
+            raise ValueError("completion diagnostic exceeds model context; no prompt truncation or server limit change")
         print("[oscar] PERF_ACCURACY QUESTIONS", json.dumps(dict(
             selected=provenance, historical_categories=question_evidence["categories"],
             net_correct_change=question_evidence["net_correct_change"],
@@ -331,6 +343,8 @@ def model_controls(args, cases):
                 "OSCAR_C16_BREAKDOWN_DIR", "OSCAR_DEVICE_TIMING_CONTROL"):
         if os.environ.get(key, "0").lower() not in {"0", "false", ""}:
             raise ValueError("inherited diagnostic changes execution: " + key)
+    if completion_mode and os.environ.get("OSCAR_STARTUP_CPU_THREADS"):
+        raise ValueError("completion controls require an unset OSCAR_STARTUP_CPU_THREADS: historical native/PT hooks differ")
     selected = ",".join(map(str, config["devices"]))
     if os.environ.get("ASCEND_RT_VISIBLE_DEVICES", selected) != selected:
         raise ValueError("inherited devices conflict with target config")
@@ -342,9 +356,10 @@ def model_controls(args, cases):
     imports = check_service_imports(checkout, args.output,
         target_env(config, dict(os.environ, PYTHONPATH=pythonpath, OSCAR_BUILD_MANIFEST=str(manifest))))
     source_paths = [args.shared_dir / f"oscar-{matrix}.pt" for matrix in (probe.OLD, probe.NEW)]
-    protected = {str(p): probe.sha(p) for p in [target, *source_paths, manifest,
-                                              manifest.with_name("oscar_build_signature.json")]}
-    protected.update({str(Path(p).resolve()): probe.sha(Path(p)) for p in build["sha256"] if Path(p).is_file()})
+    protected_paths = [target, *source_paths, manifest, manifest.with_name("oscar_build_signature.json"),
+                       *(Path(p).resolve() for p in build["sha256"] if Path(p).is_file())]
+    hash_files = questions.hashes if completion_mode else lambda paths: {str(p): probe.sha(p) for p in paths}
+    protected = hash_files(protected_paths)
     if question_mode:
         protected.update(question_evidence["sources"])
     bundles = {}
@@ -369,7 +384,8 @@ def model_controls(args, cases):
                       scripts={p.name: probe.sha(p) for p in (Path(__file__), Path(probe.__file__),
                                Path(__file__).with_name("accuracy_saved_benchmark.py"))}),
                   model_accuracy="not_measured", performance="not_measured",
-                  protected_sha256=protected, limitations=["Selected questions, up to 1024 output tokens" if question_mode else "Only 16 generated tokens per request",
+                  protected_sha256=protected, limitations=[("Selected questions, up to 4096 output tokens; same-trajectory 1024 prefix" if completion_mode else
+                      "Selected questions, up to 1024 output tokens" if question_mode else "Only 16 generated tokens per request"),
                       "Raw token IDs/logits/per-layer activations not collected", "Native graph replay has no OSCAR telemetry",
                       "Real-prompt replay uses the current local chat template", "Build and physical devices are confounded across containers"])
     if question_mode:
@@ -377,11 +393,22 @@ def model_controls(args, cases):
         report["question_history"] = {k: question_evidence[k] for k in
             ("profile", "profile_id", "categories", "net_correct_change", "question_changes")}
         report["comparison_identity"]["question_profile"] = question_evidence["profile_id"]
-        report["comparison_identity"]["scripts"]["accuracy_question_controls.py"] = probe.sha(Path(questions.__file__))
-    path = args.output / ("question-controls.json" if question_mode else "model-controls.json")
+        report["comparison_identity"]["scripts"][Path(questions.__file__).name] = probe.sha(Path(questions.__file__))
+    if completion_mode:
+        from tools.cpu_parallelism import available_cpus
+        report["completion_protocol"] = questions.PROTOCOL
+        report["preparation_parallelism"] = dict(available_cpus=available_cpus(),
+            evidence_read_workers=min(2, available_cpus()), hash_workers=min(len(protected), available_cpus()),
+            startup_threads="historical native defaults; no new boost", request_threads="native defaults")
+        report["limitations"].extend(["Three startups; no new independent restart control",
+            "Unreconstructable API-string prefixes remain unavailable and are not scored",
+            "Named OLD/NEW PT identities verified; highest-accuracy-run PT provenance is not established here"])
+        for filename in ("accuracy_score_audit.py", "accuracy_score_breakdown.py", "accuracy_saved_questions.py"):
+            report["comparison_identity"]["scripts"][filename] = probe.sha(Path(__file__).with_name(filename))
+    path = args.output / ("completion-controls.json" if completion_mode else "question-controls.json" if question_mode else "model-controls.json")
     probe.save(path, report)
     try:
-        for name, matrix in ARMS:
+        for name, matrix in arms:
             directory = args.output / name
             directory.mkdir()
             arm_config = dict(config)
@@ -415,22 +442,23 @@ def model_controls(args, cases):
                                 ids = prompts[case]
                                 request_payload = questions.payload(config, ids) if question_mode else probe.payload(config, ids)
                                 body = request_with_deadline(server, request_payload,
-                                    label=f"{mode}_{case}", timeout=1200 if question_mode else 600, quiet=True)
+                                    label=f"{mode}_{case}", timeout=2400 if completion_mode else 1200 if question_mode else 600, quiet=True)
                                 value = (questions.response_record(body, ids, provenance[case]["gold"], question_evidence["profile"])
                                          if question_mode else probe.response_record(body, ids))
                                 return f"{mode}_{case}", value
-                            for mode in (("serial_a",) if question_mode else ("serial_a", "serial_b")):
+                            for mode in (() if completion_mode else ("serial_a",) if question_mode else ("serial_a", "serial_b")):
                                 for case in prompts:
                                     key, result = request(mode, case)
                                     arm["responses"][key] = result
                                     probe.save(path, report)
                             executor = ThreadPoolExecutor(max_workers=len(prompts))
-                            barrier = threading.Barrier(len(prompts))
-                            futures = [executor.submit(request, "mixed", case, barrier) for case in prompts]
-                            for future in futures:
-                                key, result = future.result()
-                                arm["responses"][key] = result
-                                probe.save(path, report)
+                            for mode in (questions.PROTOCOL["modes"] if completion_mode else ("mixed",)):
+                                barrier = threading.Barrier(len(prompts))
+                                futures = [executor.submit(request, mode, case, barrier) for case in prompts]
+                                for future in futures:
+                                    key, result = future.result()
+                                    arm["responses"][key] = result
+                                    probe.save(path, report)
                             arm["mtp"] = evaluate_mtp_metrics(metrics_before, parse_mtp_metrics(_http(server.base_url + "/metrics", timeout=10)))
                             records = read_telemetry(server.trace_dir)
                             if matrix:
@@ -454,16 +482,20 @@ def model_controls(args, cases):
                 probe.save(path, report)
             if not arm["server"].get("cleanup_complete") or arm.get("release", {}).get("status") != "passed":
                 raise RuntimeError("owned cleanup/release failed; later arms withheld")
-            if any(probe.sha(Path(p)) != h for p, h in protected.items()):
+            if hash_files(protected) != protected:
                 raise RuntimeError("protected PT/config/build changed; later arms withheld")
             print("[oscar] PERF_ACCURACY ARM_DONE", json.dumps(dict(arm=name, status=arm["status"], responses=len(arm["responses"]), cleanup=True)), flush=True)
-        report["status"] = "completed" if all(a["status"] == "completed" for a in report["arms"]) and len(provenance) == (4 if question_mode else 2) else "partial"
+        report["status"] = "completed" if all(a["status"] == "completed" for a in report["arms"]) and len(provenance) == (questions.PROTOCOL["questions"] if question_mode else 2) else "partial"
+        if completion_mode and any(r["cutoff"]["status"] != "verified" for a in report["arms"] for r in a["responses"].values()):
+            report["status"] = "partial"
     except BaseException as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise
     finally:
         report["comparisons"] = comparison_rows(report)
-        report["inputs_unchanged"] = all(probe.sha(Path(p)) == h for p, h in protected.items())
+        report["inputs_unchanged"] = hash_files(protected) == protected
+        if not report["inputs_unchanged"]:
+            report["status"] = "failed"
         probe.save(path, report)
         report["cross_environment"] = cross_controls(args.shared_dir, report)
         probe.save(path, report)
@@ -471,6 +503,27 @@ def model_controls(args, cases):
 
 
 def worker(args):
+    if getattr(args, "completion_controls", False):
+        import traceback
+        from tools.accuracy_completion_controls import summary
+        result = dict(status="failed", phases={})
+        try:
+            model = model_controls(args, {})
+            value = summary(model)
+            value["report"] = str(args.output / "completion-controls.json")
+            # Keep all cross-run details on disk; bound the hand-copy overview.
+            cross = model["cross_environment"]
+            value["cross_environment_reports"] = len(cross)
+            value["cross_environment_identity_mismatches"] = sum(p.get("status") == "comparison_identity_mismatch" for p in cross)
+            value["cross_environment_latest"] = [{k: v for k, v in p.items() if k != "details"} for p in cross[-2:]]
+            if len(json.dumps(value, ensure_ascii=True)) > 24000:
+                raise ValueError("completion summary exceeds two-container copy budget; full report saved")
+            result.update(status=value["status"], phases={"completion": value})
+        except Exception as error:
+            result["error"] = f"{type(error).__name__}: {error}"
+            traceback.print_exc()
+        probe.save(args.output / "report.json", result)
+        return 0 if result["status"] == "completed" else 1
     if any(getattr(args, mode, False) for mode in ("inspect_questions", "question_details", "score_audit", "score_breakdown")):
         from tools.accuracy_saved_questions import inspect, details
         result = dict(status="failed", phases={})
@@ -585,6 +638,8 @@ def main(argv=None):
                       help="CPU audit of historical scorer matches and saved controls; collect local runs and merge shared receipts")
     mode.add_argument("--score-breakdown", action="store_true",
                       help="CPU marker/pattern/question breakdown of the latest complete shared score audit; no model startup")
+    mode.add_argument("--completion-controls", action="store_true",
+                      help="CPU + NPU; three services, five questions twice, up to 4096 tokens with same-response 1024-prefix audit")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
@@ -626,6 +681,8 @@ def main(argv=None):
         command.append("--score-audit")
     if args.score_breakdown:
         command.append("--score-breakdown")
+    if args.completion_controls:
+        command.append("--completion-controls")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
         timeout=600 if cpu_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)

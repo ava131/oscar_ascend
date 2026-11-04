@@ -346,10 +346,14 @@ def test_real_entry_saved_only_keeps_missing_evidence_partial_and_starts_no_serv
 
 
 @pytest.mark.parametrize('fail_arm', [None, 'new_first', 'imports'])
-@pytest.mark.parametrize('question_mode', [False, True])
+@pytest.mark.parametrize('question_mode', [False, True, 'completion'])
 def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tmp_path, fail_arm, question_mode):
     from tools import service_probe, npu_resources, target_cli
     from tools import accuracy_question_controls as questions
+    completion = question_mode == 'completion'
+    if completion:
+        from tools import accuracy_completion_controls as questions
+        monkeypatch.delenv('OSCAR_STARTUP_CPU_THREADS', raising=False)
     from oscar_ascend import rotations
     from oscar_ascend.ops import loader
     output = tmp_path / 'output'; output.mkdir()
@@ -364,7 +368,7 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
         return dict(status='passed')
     monkeypatch.setattr(diagnosis, 'check_service_imports', import_check)
     for matrix in (probe.OLD, probe.NEW): (shared / f'oscar-{matrix}.pt').write_text(matrix)
-    config = dict(model='m', served_model_name='m', devices=[0,1,2,3], port=1)
+    config = dict(model='m', served_model_name='m', devices=[0,1,2,3], port=1, max_model_len=262144)
     monkeypatch.setattr(probe, 'diagnostic_config', lambda args: (target, config, {}))
     monkeypatch.setattr(loader, 'validate_build_artifacts', lambda: dict(signature='test', sha256={}))
     monkeypatch.setattr(torch, 'load', lambda p, **kw: p.read_text())
@@ -375,6 +379,8 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
     prompts = {k: [1,2] for k in ('synthetic_128','synthetic_8192','synthetic_20000','retained_a','retained_b')}
     monkeypatch.setattr(diagnosis, 'make_prompts', lambda *x: (prompts, {'a':{},'b':{}}, []))
     question_prompts = {k: [1, 2] for k in ('drop_a', 'drop_b', 'gain_c', 'stable_d')}
+    if completion:
+        question_prompts['gained_terminal_e'] = [1, 2]
     profile = dict(name='first_option_postprocess', options='ABCD', patterns=['answer is ([ABCD])'],
                    cushion_start=1, model_postprocessor=dict(name='identity'))
     evidence = dict(profile=profile, profile_id='test', sources={}, categories={}, net_correct_change=-32, question_changes={})
@@ -409,7 +415,7 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
         requests.append((server.name, label))
         if server.name == fail_arm: raise RuntimeError('injected independent arm failure')
         if question_mode:
-            assert payload['max_tokens'] == 1024 and payload['ignore_eos'] is False
+            assert payload['max_tokens'] == (4096 if completion else 1024) and payload['ignore_eos'] is False
             assert payload['temperature'] == .01 and 'min_tokens' not in payload
             return dict(usage=dict(prompt_tokens=2, completion_tokens=1), choices=[dict(
                 text='answer is A', finish_reason='stop', logprobs=dict(
@@ -417,20 +423,27 @@ def test_six_services_repeat_mix_and_independent_failure_cleanup(monkeypatch, tm
         return {}
     monkeypatch.setattr(service_probe, 'request_with_deadline', request)
     monkeypatch.setattr(probe, 'response_record', lambda body, ids: record(ids))
-    args = SimpleNamespace(output=output, shared_dir=shared, repo=Path(__file__).parents[1], question_controls=question_mode)
+    args = SimpleNamespace(output=output, shared_dir=shared, repo=Path(__file__).parents[1],
+                           question_controls=question_mode, completion_controls=completion)
     if fail_arm == 'imports':
         with pytest.raises(RuntimeError, match='before model startup'):
             diagnosis.model_controls(args, {})
         assert not launched and not requests and not released
         return
     result = diagnosis.model_controls(args, {})
-    assert launched == [(a, p is None) for a, p in diagnosis.ARMS]
-    assert ended == released == [a for a,p in diagnosis.ARMS]
-    assert len(requests) == ((41 if fail_arm else 48) if question_mode else (76 if fail_arm else 90))
+    arms = questions.ARMS if completion else diagnosis.ARMS
+    assert launched == [(a, p is None) for a, p in arms]
+    assert ended == released == [a for a,p in arms]
+    assert len(requests) == ((25 if fail_arm else 30) if completion else (41 if fail_arm else 48) if question_mode else (76 if fail_arm else 90))
     assert result['status'] == ('partial' if fail_arm else 'completed')
     assert result['inputs_unchanged'] and result['model_accuracy'] == 'not_measured'
-    assert any(r['contrast'] == 'native_restart' for r in result['comparisons'])
-    if question_mode:
+    assert any(r['contrast'] == ('within_service_mixed_repeat' if completion else 'native_restart') for r in result['comparisons'])
+    if completion:
+        assert (output / 'completion-controls.json').exists() and not (output / 'question-controls.json').exists()
+        assert all(k.startswith(('mixed_a_', 'mixed_b_')) for a in result['arms'] for k in a['responses'])
+        assert questions.summary(result)['by_arm']['native_first']['requests'] == 10
+        assert len(json.dumps(questions.summary(result))) < 24000
+    elif question_mode:
         assert (output / 'question-controls.json').exists() and not (output / 'model-controls.json').exists()
         assert all('serial_b' not in k for a in result['arms'] for k in a['responses'])
         assert questions.summary(result)['selected_questions'][0]['observations']['native_first']['serial_a']['correct']
