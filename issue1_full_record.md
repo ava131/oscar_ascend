@@ -28975,3 +28975,7 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **#180 后续题目与CPU复核回传（2026-11-04）**：用户011634/021542两报告各48题目请求完成；033851 CPU检查验证96份原HTTP、同一cohort及输入未改，早期两失败run仍跳过，route/cleanup只报告存证。两下降题合并OLD 9/16、NEW 3/16，改善题OLD 0/8、NEW 7/8，稳定题两侧8/8；选择样本不是总体精度。94/96达到1024输出上限，第二下降题23/24由cushion匹配。首token字符串分歧index7–16，API领先候选差常为0/.125/.25，native重启亦出现；这些观察不能确定算术dtype、采样概率、RNG或内核根因。
 
 **回传展示缺口与本地修补**：033851摘要标记examples_on_disk=true，完整regex匹配上下文可能覆盖回答大部，预算裁剪把所需例子留盘。同脚本新增--question-details，基于已通过HTTP审计的源报告SHA重构选项字母坐标，导出全部96条局部上下文/回答尾部，按预算缩短文本而不删除记录；原始长上下文保留磁盘。不重跑HTTP/NPU、不改scorer/生产数学或线程策略。66项主机测试通过，含旧inspection格式、真实shell/worker全96条、输入保持与篡改拒绝、Unicode字符预算；新导出尚待用户回传，质量根因继续未定。命令及边界见docs/accuracy_regression_20261031.md。
+
+**#180 051956回传证实词内字母计分（2026-11-04）**：96条上下文绑定033851原审计，源报告SHA未变。pattern48为`1.\s?(.*?)$`，DOTALL跨长段后按ABCD顺序查成员，可从Article/Actually/Answer/Against取A、But取B；pattern50 `([ABCD]):`从TPB:取B；pattern39也命中“Need final … likely. Need verify.”中的拟输出引文。9f native gain末尾已经写“Least among choices: player_3 with 8 wins. Answer B”，但A来自Answer；stable全部24条用pattern48，不能据其分数证明最终答案稳定。这证明原评分器对返回文本存在错误提取机制，不等于已证明历史32净损失均由它造成，亦不排除OSCAR/PT/clip/窗口问题。94/96的length和无opening think标签不能替代最终答案完成性证据。
+
+**本地交付**：同入口新增--score-audit，20轮原预测按已有收集SHA/行身份及scorer receipt复算原答案/分数，CPU并行统计词内字母、宽capture、多option、marker/postprocess、终端格式观察与pattern/互斥类别分布；同时处理96控制。每容器只读本地原预测、共享版本绑定audit receipt合并，不改benchmark/scorer/原分数，不启动NPU。终端格式仅诊断flag，不作为替代accuracy。78项主机测试通过，包括真实shell两namespace合并2540条原预测+96控制、错误输入拒绝和Unicode回传预算。现场历史规模尚待新回传，不能先称已修复质量。详见docs/accuracy_regression_20261031.md。

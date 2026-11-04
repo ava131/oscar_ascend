@@ -25,6 +25,78 @@ explicitly for the current user's shared path in each container and its mount
 mapping; accept it as an explicit parameter, never a hard-coded historical path.
 This round records the requirement only; no diagnostic script is changed.
 
+## Confirmed lexical scoring artifacts; historical audit (2026-11-04)
+
+User export `20261104T051956.125077Z` contains all 96 response excerpts bound
+to the unchanged reports verified by inspection `033851`. It exposes concrete
+cases where the historical scorer selects letters from reasoning prose or
+copied choices, rather than a demonstrated final answer:
+
+| Verified pattern | Observed behavior |
+| --- | --- |
+| 48: `1.\s?(.*?)$` | The dot after `1` is unescaped. Under DOTALL the capture can cover a long remainder. The scorer tests `A`, `B`, `C`, `D` in option order anywhere in that capture, selecting `A` in “Article”, “Actually”, “Answer”, or “Against”, or `B` in “But”. |
+| 50: `([ABCD]):` | No left word boundary: `TPB:` supplies a `B`. A quoted or discussed `D:` choice can supply `D` without a final decision. |
+| 39: explicit answer phrase | It also matches a quoted plan such as `Need final: "The correct answer is (B)" likely. Need verify.` |
+
+The new-build native gain response ends with “Least among choices: player_3
+with 8 wins. Answer B. ... Need”, but its scored `A` comes from “Answer”.
+All 24 stable-question observations use pattern 48; most examples select the
+copied `(A)` choice, and one selects “Against” in “Protect Against and Treat”.
+Thus the prior stable scores are **not evidence of stable final-answer quality**.
+Likewise, prior selected OLD/NEW counts remain valid historical-extractor
+counts but do not directly measure changes in final answers. The exported
+two stop responses do show a closing reasoning marker followed by the required
+answer sentence. Many length-limited responses continue analysis; the absence
+of an opening `<think>` marker does not prove that reasoning has finished.
+
+This is a confirmed evaluation failure mode. It does not establish what share
+of the historical 32-answer loss it explains, nor prove OSCAR/PT, clipping,
+layout, alignment or sink/recent behavior correct. Numerical changes may alter
+the text that this scorer sees. Original scores and the frozen acceptance
+requirements remain unchanged; no alternative parser is substituted to improve
+accuracy.
+
+The same entry now checks **all 20 historical runs and the 96 saved controls**:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --score-audit
+```
+
+Run once in each historical container, preferably sequentially. Enter the
+shared path visible in that container when prompted; both paths must refer to
+the shared evidence storage. Each execution reads local original predictions,
+checks their collected hashes and row identities, reuses the verified scorer
+profile, and reproduces every saved answer/span and aggregate score before
+counting structural flags. It publishes a new audit receipt to shared storage
+and merges matching receipts from the other container. No prediction files,
+historical scorer, serving code, request settings or PT are changed, and no
+vLLM service, tokenizer or benchmark is started.
+
+Independent file jobs use CPU processes bounded by affinity/quota, task count
+and an estimate from visible memory headroom. Analysis includes embedded-letter
+matches, captures containing multiple options, marker presence and postprocessor
+effects, recorded finish reasons, and a diagnostic exact terminal-format line.
+The terminal-format flag is a fixed textual observation, not a new answer score
+or proof of completion. Historical missing finish/token metadata stays unknown.
+Original correct-count changes are broken down by pattern and disjoint match
+classes; this is descriptive accounting, not paired run transitions or causal
+attribution. Example selection does not depend on correctness or gold answers.
+
+After the first container, `status=completed` means local collection succeeded;
+`comparison_status=partial` explicitly reports the missing historical side.
+After both collections, require `historical_runs=20`,
+`historical_responses=2540`, `comparison_status=completed` and no errors.
+Paste the second run's `DIAG_SCORE_AUDIT` and `DIAG_DONE`; combined output is
+bounded below 65,535 characters. Complete row flags and evidence identities
+stay in `score-audit.json`. Shared receipts are analysis-version bound and
+conflicting evidence is rejected. No model rerun is needed for this audit.
+
+Local validation: 78 host tests passed, including a real shell/worker run
+over two simulated namespaces merging 20 historical runs and 96 controls,
+original-score preservation, prediction mutation rejection, actual regex
+counterexamples and Unicode copy-back limits. The new historical audit has
+not yet run on the user's original predictions.
+
 ## Saved-question audit returned; bounded excerpt export (2026-11-04)
 
 User return `20261104T033851.010534Z` completed the CPU audit, verifying all
@@ -83,7 +155,7 @@ the real shell/parent/worker export of all 96 fixture responses from the older
 inspection format, unchanged input hashes, changed-source rejection, refusal
 to bypass an incomplete latest inspection, whole-response regex matches, and
 non-ASCII output within the character budget. Shell syntax and diff checks
-passed. The new excerpt export has not yet run on the user's retained data.
+passed. The subsequent user export and its scoring findings are recorded above.
 
 ## One-command saved-question audit (2026-11-04)
 

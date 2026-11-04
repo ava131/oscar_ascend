@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 051956上下文回传：证实原scorer会从Article/Actually/Answer/Against提取A、从TPB:提取B；pattern48跨长段后按ABCD成员顺序选择，pattern39也可命中思考中的拟输出引文。此前四题“正确/稳定”只能指原提取器计数，不能视作最终答案质量。新--score-audit同入口并行检查20轮原预测及96份已审HTTP控制，保留原分数，按pattern/互斥匹配类别分解计数，跨容器共享审计receipt合并；不改scorer/PT/生产路由或请求线程。78项主机测试通过，含真实shell双namespace、原分数保持及篡改拒绝。历史净少32正确中受此机制影响的规模仍待回传，不认定OSCAR数值已无错。见[证据与命令](accuracy_regression_20261031.md#confirmed-lexical-scoring-artifacts-historical-audit-2026-11-04)。
+
 2026-11-04 已存题目CPU复核回传033851：两完整run共96份HTTP验证、同cohort、输入不变；两失败run仍跳过。首分歧index7–16，常见API领先候选差0/.125/.25，native亦复现，不能据此确定BF16/RNG根因。摘要因完整regex上下文过长把例子留盘；同入口新增--question-details，沿用已通过复核与源报告SHA、并行提取全部96条选项字母附近及回答尾部，按列压缩且只缩短上下文、不丢记录；不重启模型、不重跑HTTP审计。66项主机测试通过，包括真实shell/worker导出旧inspection格式、篡改拒绝、Unicode长度门；新增导出未获现场回传。见[回传与命令](accuracy_regression_20261031.md#saved-question-audit-returned-bounded-excerpt-export-2026-11-04)。
 
 2026-11-04 单命令已存题目复核交付：用户要求每次提供执行命令；同入口新增--inspect-questions，CPU并行检查两侧已存HTTP/prompt/PT/scorer身份、答案匹配及尾部、首分歧与类别分布，不启动模型。共享目录显式询问/传参，无硬编码默认；跨容器摘要总量上限48,000字符、完整细节落盘。59项主机测试通过，含真实shell+子进程96份HTTP fixture及不改输入检查；现场回传见上条，生产/模型/线程策略未改。见[命令](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04)。
