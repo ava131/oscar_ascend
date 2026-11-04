@@ -28997,3 +28997,7 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **解释与下一步**：选择样本支持“生成措辞/完成时机×已证实宽松提取器”机制，OLD/NEW前缀计分差在这些全文中消失；不等于127题历史2.519685点根因已全部定位、4096生产配置已获授权或OSCAR数值无问题。当前模板/同轨迹1024不是历史wire或独立短cap重跑。新增同入口--inspect-completions，一容器任选其一、CPU-only一次读取共享两侧原HTTP，复核payload/prompt/scorer/PT/config及前缀/全文记录，检查stop后唯一end的完整后缀是否精确答案句，汇总逐题跨环境一致性、双向计分迁移与词内匹配上下文。缺失/冲突拒绝，未完成run排除，重复run不加样本，设备和执行顺序不作身份。历史评分、生产和NPU服务保持；新检查待用户执行，不重复NPU请求。见docs/accuracy_regression_20261031.md最新章节。
 
 **本地验证**：88项CPU主机检查通过，包含原HTTP与前缀/全文复算、精确答案与拟输出引文区分、输入修改/身份或记录不一致拒绝、不同cohort分离、重复/冲突run处理、不同卡组比较、同分不同答案检测、共享挂载搬移后的真实shell入口及既有诊断回归。本地未运行新NPU或性能测试；结构验证不改原scorer与benchmark分数，现场检查仍待用户回传。
+
+**#180 075444完成性复核现场回传（2026-11-04）**：CPU-only检查status/comparison_status completed、rc0、清理完成、inputs_unchanged，3 workers/192可用CPU。063857与071203共60份原HTTP及prompt/scorer记录通过，cohort `f15d3b38c7b4da80f5d632e22356e92ed581e8f3d9545339f210a699af9e3c3b`；063459原failed保持排除。全部60个post-think区域精确匹配答案句，unclassified与exact_scorer_disagreements均0；每环境三臂每对10条答案一致，跨环境30对亦一致，非新增60模型样本，route/cleanup只复核存证。
+
+**已证实机制与边界**：native/OLD/NEW最终各16/20，前缀分别14/13/9；错→对3/5/7、对→错1/2/0，词内字母7/5/8。883c十条从Article取A而全文全B正确；gain五条前缀错而全文全B正确，含Also或选项列表提取A；de088全文全B错误（gold A，含native），三条前缀却得正确A，示例为OLD的Also及native的Abstract。这些证明未完成推理文本与宽松提取器交互产生错误/偶然正确分数，OLD/NEW选择样本前缀差消失；不等于历史32净损失全因评分，也不证明PT生成采入错误思考答案。当前校准源码为native prefill QKV统计且单token请求无后续decode，不能据此认证全部历史PT。固定1024合同下未完成仍是答案交付限制；生产scorer/预算/PT保持，不以诊断4096或修改评分冒称质量恢复。该专项结束，不再要求重复CPU/NPU；本轮仅更新文档并做diff检查，后续整体gap仍需与已冻结协议区分。详见docs/accuracy_regression_20261031.md。

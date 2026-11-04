@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 075444 CPU完成性复核回传：60条原HTTP/prompt/scorer通过、单cohort、输入不变；全部精确post-think答案句，未分类0、与全文原scorer不一致0。每环境三臂十对逐题答案一致，跨环境30对一致；native/OLD/NEW各16/20，前缀14/13/9，词内取字母7/5/8。883c的Article假A、gain的Also/选项复述假A、de088的Also/Abstract偶然正确A与最终错误B均由上下文支持；旧run063459失败保持排除。该CPU专项完成，不增加模型样本或模型质量验收，不再请求重复运行。本轮只续记文档，生产/脚本/评分/预算/PT不改，`git diff --check`通过。见[确认结论](accuracy_regression_20261031.md#saved-completion-verification-returned-2026-11-04)。
+
 2026-11-04 completion用户回传063857/071203：两环境各30请求完成、rc0、输入保持、route/cleanup/release通过；60条均stop且有end+terminal、432..3706输出。合并native/OLD/NEW原scorer从1024前缀到全文分别14→16、13→16、9→16（每臂20）；总36→48，错→对15、对→错3。五题全文逐题答案全一致，de088仍12/12错误（含native），其余四题全对。仅选择样本，不是历史wire重现/独立短cap试验/127题质量恢复。下一步同入口--inspect-completions，CPU-only、一容器任选其一运行一次，复核共享原HTTP、前缀匹配、精确post-think答案区域和跨环境一致性，免再次NPU启动；88项CPU主机检查通过，该现场CPU检查待回传。详见[结果与命令](accuracy_regression_20261031.md#completion-results-returned-and-saved-answer-verification-2026-11-04)。
 
 2026-11-04 用户授权completion下一轮实施：同入口--completion-controls已支持；CPU+NPU，两历史服务容器各一次且顺序执行。native/OLD/NEW三服务×两批×五类题=30请求/容器，最多4096输出及同轨迹1024前缀用原scorer分别审计；不声称独立短cap实验或完整质量验收。前缀无法从API字符串可靠重建时不评分并标partial；复用已存receipt、并行CPU读源与流式hash，取消重复旧审计，route/MTP/身份/cleanup门保留。历史native/PT启动hook不对称，未新增线程boost或请求线程修改；不声称整轮提速。66项CPU主机检查通过，新NPU执行待用户运行。061559仅重复同SHA的055358分解，不累加历史样本。见[命令与范围](accuracy_regression_20261031.md#completion-controls-delivery-2026-11-04)。

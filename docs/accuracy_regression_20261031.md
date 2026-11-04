@@ -51,6 +51,81 @@ The initial clarification changed documentation only. The subsequent saved
 score-breakdown delivery below removes the shell prompt: `--shared-dir` is
 required, and omission fails without reading stdin.
 
+## Saved completion verification returned (2026-11-04)
+
+The user returned `oscar-accuracy-diagnosis-20261104T075444.842834Z/`
+`completion-inspection.json`: audit and comparison completed, rc=0,
+unchanged inputs, three CPU workers on 192 available CPUs. It verified the
+sixty original HTTP/request/prompt/scorer records from `063857` and `071203`
+in one comparison cohort (`f15d3b38c7b4da80f5d632e22356e92ed581e8f3d9545339f210a699af9e3c3b`).
+The earlier `063459` run was failed and remains excluded. This is a CPU
+verification of already generated responses, not sixty additional model
+samples; route/cleanup/release are saved receipts, not re-executed checks.
+
+All sixty stopped responses have an unambiguous post-think region consisting
+of exactly one answer sentence. None remains unclassified and none disagrees
+with the original scorer on the full response. Every native/OLD/NEW pair
+within each run agrees on all ten matched answers, and all thirty same-arm
+cross-environment answers agree. This establishes agreement of the explicit
+answer text on the five selected questions, beyond merely equal score totals.
+
+| Arm, pooled over two environments | Prefix correct / 20 | Exact completed answer correct / 20 | Wrong→correct | Correct→wrong | Prefix letter inside a word |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native | 14 | 16 | 3 | 1 | 7 |
+| OLD PT | 13 | 16 | 5 | 2 | 5 |
+| NEW PT | 9 | 16 | 7 | 0 | 8 |
+
+The observed OLD-over-NEW advantage of four correct prefix scores is absent
+in the completed answers: OLD has five wrong-prefix/correct-completion cases
+and two correct-prefix/wrong-completion cases, while NEW has seven and zero.
+These are paired observations on the same generated trajectories. They do not
+measure an independent short-cap run or the causal contribution to the
+historical 32-correct-answer loss.
+
+The audit directly identifies the extraction mechanism. On `883c…`, ten
+prefixes select A from **Article** but all twelve explicit completed answers
+are the correct B. On `1b27…`, five prefixes score wrong, with examples taking
+A from a repeated option list or **Also**, while all twelve completed answers
+are the correct B. On `de088…`, all twelve completed answers are B against
+gold A; three prefixes had instead received correct credit for A. The returned
+examples include **Also** in OLD PT and **Abstract** in native. All arms,
+including native, therefore share this completed-answer disagreement with the
+stored gold; it is not a demonstrated PT-specific failure or proof that the
+gold is wrong. In total twenty prefix answers came from inside words; this
+count overlaps the transition counts and must not be added to them.
+
+The confirmed defect is the evaluator treating incidental reasoning text as
+an answer before a completed answer is available. Generated wording and
+completion timing can change these scores, although completed answers agree
+in this sample. This is not evidence that PT calibration consumed incorrect
+extracted answers. The current calibration source collects native prompt
+prefill Q/K/V tensors and fits statistics; its one-token request schedules no
+subsequent decode forward (`tools/calibrate_model_rotations.py`,
+`oscar_ascend/integration/rotation_capture.py`). This source observation does
+not certify every historical PT artifact or exclude calibration coverage and
+numerical issues independently.
+
+This focused completion/verification round is complete. Do not repeat its
+NPU requests or CPU audit to seek the same evidence. Keep the original
+127-question scores, scorer, output limit, PTs and production configuration
+unchanged. Any later corrected evaluation must define the same answer and
+completion rules for both sides, report incomplete/ambiguous coverage
+separately, and preserve historical results. Saved truncated text cannot
+reveal the missing final answer. Under a fixed 1,024-token contract, failure
+to deliver an answer remains a real delivery limitation even when a longer
+diagnostic later finishes correctly. Genuine completed-answer differences on
+a broader matched set would justify targeted model/PT investigation; these
+five questions do not establish overall quality recovery or a 4,096-token
+production fix. No new benchmark or model run is requested by this update.
+
+For reproduction only, the supported command below remains **CPU-only, once
+in one container, either container with the shared evidence**. The completed
+check does not need to be rerun.
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --inspect-completions --shared-dir '<confirmed-shared-dir>'
+```
+
 ## Completion results returned and saved-answer verification (2026-11-04)
 
 The user returned completed `063857.531005Z/completion-controls.json`
@@ -106,7 +181,7 @@ template and same-trajectory cutoff are not historical wire replay or an
 independent 1,024-cap experiment. No further NPU rerun of these same cases is
 needed to inspect their already saved answer text.
 
-The supported next check is `--inspect-completions`: **CPU-only, once in one
+The subsequently completed check is `--inspect-completions`: **CPU-only, once in one
 container, either container with the shared evidence; do not run in both**.
 It discovers all saved completion reports, verifies raw HTTP payload/response,
 prompt/scorer/PT/config identity, and reconstructs the original full and cutoff
@@ -136,7 +211,7 @@ The summary is limited to 48,000 serialized characters, keeping the requested
 return below 65,535 characters. This check starts no vLLM service, loads no
 model and changes no request/startup threads, PT, kernels, scorer or production
 token limit. Local validation and real-machine inspection are recorded
-separately; the saved-answer inspection is pending user execution.
+separately; the returned `075444` inspection is recorded above.
 
 Local validation: **88 CPU host tests passed**, including raw HTTP/scoring
 reconstruction, exact versus tentative answer suffixes, changed-input refusal,
