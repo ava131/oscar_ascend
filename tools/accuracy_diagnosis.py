@@ -471,6 +471,16 @@ def model_controls(args, cases):
 
 
 def worker(args):
+    if getattr(args, "inspect_questions", False):
+        from tools.accuracy_saved_questions import inspect
+        result = dict(status="failed", phases={})
+        try:
+            summary = inspect(args.shared_dir, args.output)
+            result.update(status=summary["status"], phases=dict(question_inspection=summary))
+        except Exception as error:
+            result["error"] = f"{type(error).__name__}: {error}"
+        probe.save(args.output / "report.json", result)
+        return 0 if result["status"] == "completed" else 1
     from tools.accuracy_saved_benchmark import collect
     from tools import accuracy_saved_controls
     result = dict(status="running", output=str(args.output), phases={})
@@ -550,16 +560,21 @@ def worker(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shared-dir", type=Path, default=Path("/softwarePlatform/l00918739"))
+    parser.add_argument("--shared-dir", type=Path, required=True,
+                        help="explicit shared path in this container; shell entry prompts when omitted")
     parser.add_argument("--output", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--saved-only", action="store_true", help="CPU-only saved analysis; no model services")
     mode.add_argument("--question-controls", action="store_true",
                       help="six historical services; four selected real questions, serial/mixed, up to 1024 output tokens")
+    mode.add_argument("--inspect-questions", action="store_true",
+                      help="CPU-only audit of both saved question runs and HTTP/scoring evidence; no model startup")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.repo = Path(__file__).resolve().parents[1]
     args.shared_dir = args.shared_dir.resolve(strict=True)
+    if not args.shared_dir.is_dir():
+        parser.error("--shared-dir must name an existing directory")
     args.historical_window = True
     if args.worker:
         def interrupted(signum, _):
@@ -573,7 +588,8 @@ def main(argv=None):
     args.output.mkdir(parents=True, exist_ok=False)
     from tools.discover_python import discover
     from tools.phase import run_phase
-    required = ["json"] if args.saved_only else ["torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy"]
+    cpu_only = args.saved_only or args.inspect_questions
+    required = ["json"] if cpu_only else ["torch", "torch_npu", "vllm", "vllm_ascend", "transformers", "numpy"]
     try:
         python = discover(args.repo, required, os.environ.get("OSCAR_PYTHON"))["executable"]
     except (OSError, ValueError, RuntimeError) as error:
@@ -586,8 +602,10 @@ def main(argv=None):
         command.append("--saved-only")
     if args.question_controls:
         command.append("--question-controls")
+    if args.inspect_questions:
+        command.append("--inspect-questions")
     phase = run_phase("accuracy_diagnosis", command, cwd=args.repo, log_dir=args.output,
-        timeout=600 if args.saved_only else 21600,
+        timeout=600 if cpu_only else 21600,
         env=dict(os.environ, PYTHONUNBUFFERED="1", OSCAR_TERMINAL_LOG_MODE="compact"), grace=180, heartbeat=60)
     report_path = args.output / "report.json"
     if report_path.is_file():

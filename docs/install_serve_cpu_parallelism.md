@@ -78,6 +78,13 @@ reports so it can be recovered without rerunning the checks.
 These are next-round delivery requirements only. This round changes no
 scripts, executable code or current execution.
 
+Follow-up implementation (2026-11-04): the user subsequently requested a run
+command for the next check. The saved-question `--inspect-questions` mode now
+batches CPU evidence inspection with an affinity/quota-sized process pool,
+explicit shared-path prompt and bounded copy-back summary. See the
+[run command and scope](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04).
+This does not implement or measure further startup/warm-up acceleration.
+
 The following sections describe the earlier direct-launch implementation and
 its evidence, not completion of this broader next-round requirement.
 

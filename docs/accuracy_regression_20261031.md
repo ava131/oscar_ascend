@@ -25,6 +25,47 @@ explicitly for the current user's shared path in each container and its mount
 mapping; accept it as an explicit parameter, never a hard-coded historical path.
 This round records the requirement only; no diagnostic script is changed.
 
+## One-command saved-question audit (2026-11-04)
+
+After the user requested an executable command with every diagnostic handoff,
+the existing entry now supports this CPU-only batch:
+
+```bash
+git pull --ff-only && bash scripts/diagnose_accuracy.sh --inspect-questions
+```
+
+Run once from the repository in a container that can see both retained question
+runs. The shell explicitly asks for that container's shared-directory path;
+there is no hard-coded default. Noninteractive use requires `--shared-dir`.
+Different mount paths are handled by reading raw HTTP files relative to the
+discovered run directory, not by assuming another container's absolute paths.
+Missing evidence is reported and never substituted with a model rerun.
+
+The batch verifies prompt IDs, six-arm PT assignment, protocol/scorer identity,
+raw HTTP payloads and responses, and input hashes. It then reports answer
+regex spans in postprocessed text, raw response tails, finish reasons, first
+divergent token strings and reported candidate gaps, restart and serial/mixed
+controls, and per-question historical extraction-category distributions.
+Independent benchmark repetitions are not artificially paired by run index.
+Native route and cleanup receipts are reported as saved evidence, not rerun.
+
+Independent run inspections use spawned CPU processes up to the available
+affinity/quota-aware core budget and the number of run files. This mode skips
+the previous tokenizer/dependency/pipeline rescans and never starts vLLM or
+imports a device backend. Startup/request thread policies are unchanged.
+Full details go to `question-inspection.json`; `summary.txt` contains the
+compact copy-back block. The combined inspection summary is limited to
+48,000 serialized characters, leaving room within the 65,535-character user
+limit. If examples exceed the budget they remain on disk, with omission flags
+and statuses retained. The requested return is `DIAG_QUESTION_INSPECTION`
+and `DIAG_DONE`; no manual log filtering is needed.
+
+Validation: 59 host tests passed, including a real shell/subprocess invocation
+over two synthetic saved runs (96 HTTP records), spawned parallel workers,
+input immutability, evidence tampering, scorer coordinates, bounded two-line
+summary and explicit path handling. This is host diagnostic validation only;
+the new saved-question batch has not yet been run on the user's retained data.
+
 ## Selected-question results returned (2026-11-04)
 
 User reports `20261104T011634.656049Z` (service c871, build dbb823ca) and

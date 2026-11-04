@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 单命令已存题目复核交付：用户要求每次提供执行命令；同入口新增--inspect-questions，CPU并行检查两侧已存HTTP/prompt/PT/scorer身份、答案匹配及尾部、首分歧与类别分布，不启动模型。共享目录显式询问/传参，无硬编码默认；跨容器摘要总量上限48,000字符、完整细节落盘。59项主机测试通过，含真实shell+子进程96份HTTP fixture及不改输入检查；真实已存数据尚待用户执行，生产/模型/线程策略未改。见[命令](accuracy_regression_20261031.md#one-command-saved-question-audit-2026-11-04)。
+
 2026-11-04 四题六臂回传（用户011634/021542）：c871/9f各48请求完成，route/cleanup/release通过；两报告当前设备均列0–3，不沿用旧4–7假设。合并两下降题OLD 9/16、NEW 3/16，改善题OLD 0/8、NEW 7/8，稳定题两PT均8/8；选择性样本不能作整体精度。94/96条达到1024输出上限，第二下降题23/24为cushion regex提取；native重启亦改答案，根因仍未确认。下一步一次CPU复核两侧已存HTTP、匹配位置/尾部、历史类别迁移与首分歧，不需为读取已有证据重启模型。本次仅分析/记录，执行代码未改。见[结果与边界](accuracy_regression_20261031.md#selected-question-results-returned-2026-11-04)。
 
 2026-11-04 共享目录补充（仅文档，待实施）：容器间可通过共享目录复制数据/日志；路径随用户/容器变化，必须明确询问当前各容器路径及共享挂载对应关系，用显式参数/配置传入，不硬编码或默认沿用历史路径。本轮现有脚本不改。见[交付要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
