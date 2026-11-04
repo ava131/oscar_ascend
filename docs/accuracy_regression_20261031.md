@@ -20,6 +20,9 @@ scripts for `git pull` delivery. The user can only hand-copy up to **65,535
 characters** from the real machine: keep the whole requested return summary
 within that limit and on few lines, with full evidence retained on disk. See
 the [delivery and copy-back requirements](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back).
+Data and logs may be copied between containers through shared storage. Ask
+explicitly for the current user's shared path in each container and its mount
+mapping; accept it as an explicit parameter, never a hard-coded historical path.
 This round records the requirement only; no diagnostic script is changed.
 
 ## Historical scores reproduced; selected-question controls (2026-11-03)

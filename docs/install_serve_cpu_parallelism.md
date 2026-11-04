@@ -53,6 +53,17 @@ and push that script and its supporting scripts to this repository so the user
 can obtain them with `git pull`. Do not require hand-copying temporary Python
 programs or disguising multiline programs as a one-line command.
 
+Use a shared directory to copy data and logs between containers. Its location
+varies by user and container; the same shared storage may have different mount
+paths in different containers. Explicitly ask the user for the shared-directory
+path in each participating container and which paths refer to the same storage
+before using it. Reuse an answer only for the confirmed environment; ask again
+when that environment changes or the mapping is unknown. Scripts must accept
+the paths through explicit arguments/configuration and report invalid paths.
+Never hard-code, guess, or default to a historical user's shared directory.
+Sharing files between containers does not imply access from outside the real
+machine; the manual copy-back limit below still applies.
+
 The real machine's outbound transfer is manual copy/paste, limited to
 **65,535 characters**. Budget the entire requested copy-back block, including
 labels, newlines and results from both environments when requested together,

@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 共享目录补充（仅文档，待实施）：容器间可通过共享目录复制数据/日志；路径随用户/容器变化，必须明确询问当前各容器路径及共享挂载对应关系，用显式参数/配置传入，不硬编码或默认沿用历史路径。本轮现有脚本不改。见[交付要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
+
 2026-11-04 下一轮批量交付补充（仅文档，待实施）：一次检查多个相关位置及其联动、对比覆盖两侧；一个受维护脚本入口，支持脚本全部提交推送供git pull下载。真机只能手工回传最多65,535字符，整块所需摘要（含两侧合并结果）须少行且不超限，完整证据落盘、失败/缺失不隐去，避免多次粘贴。本轮不改当前代码或脚本。见[交付与回传要求](install_serve_cpu_parallelism.md#batched-checks-git-delivery-and-manual-copy-back)。
 
 2026-11-04 下一轮并行要求（仅文档，待实施）：用户要求调试/测试/分析尽可能多线程、充分利用可用CPU核心，重点缩短warm-up与vLLM启动；请求处理遵循vLLM原生默认线程策略。须协调TP/容器/嵌套线程池预算、请求前恢复线程及图兼容性，保留单脚本交付。当前执行代码/配置/测试不改，未新增运行或性能结论。见[具体要求](install_serve_cpu_parallelism.md#next-round-requirement-2026-11-04-documentation-only)。
