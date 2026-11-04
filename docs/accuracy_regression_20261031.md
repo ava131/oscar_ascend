@@ -12,8 +12,12 @@ the gap is −0.236220 pp, versus the preserved original −2.519685 pp. Only
 345/353 responses have accepted final formats; about 72% on each side receive
 zero, and historical finish reasons remain unknown. This is a metric-policy
 result, not model improvement or full quality acceptance. The historical
-diagnosis is complete; no repeated rescore or full LongBenchv2 run is needed
-now. See the [returned evidence, limits and future evaluation boundary](final_answer_scoring_20261104.md#historical-rescoring-returned-2026-11-04).
+diagnosis is complete; no repeated historical rescore is needed. The user
+subsequently requested fresh evaluation of all 127 questions and confirmed
+the existing client limit: 1024 tokens on both sides, with the same effective
+`install_serve.sh` service settings. The supplied independent AISBench command
+is now wrapped for ten unattended runs with separate corrected scoring. See
+the [full-set command](final_answer_scoring_20261104.md#unattended-ten-run-command).
 The installed external AISBench evaluator is not implicitly modified.
 
 ## Next-round execution-time requirement (2026-11-04)

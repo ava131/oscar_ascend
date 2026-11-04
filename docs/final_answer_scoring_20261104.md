@@ -151,16 +151,110 @@ has low answer coverage and cannot certify model equivalence or the original
 acceptance requirement. Comparing accuracy only among accepted answers would
 also select different response sets and would not solve that limitation.
 
-**No full LongBenchv2 rerun is needed for this historical scoring diagnosis.**
-Both namespaces are complete, so do not request another CPU rescore or repeat
-the unchanged benchmark. No new command is required now. If a later task is
-to certify completed-answer quality across the full question set under a new
-output-budget/evaluation protocol, fresh matched generation on both sides
-would be needed: saved incomplete text cannot supply its missing continuation.
-That would be a separate evaluation, with the same frozen rules for both
-sides and actual evaluator integration, not proof that the old 1,024-token
-delivery contract or original top-three/four-metric gap has been repaired.
-This result does not authorize a budget change or another full benchmark run.
+No rerun was needed to finish the historical scoring diagnosis. The user
+subsequently requested a **new full 127-question evaluation**; that is now the
+active next step. Historical rescoring alone does not satisfy that request.
+Saved incomplete text cannot supply its missing continuation, and the
+five-question completed-answer diagnostic cannot certify the full set.
+
+## Full-set protocol selected by the user (2026-11-04)
+
+The user confirmed the separate benchmark client's `max_out_len=1024` and
+explicitly selected **1,024 on both sides** for the rerun. Do not silently
+substitute 4,096, the original OSCAR research benchmark's settings, or a new
+sampling/scheduling protocol. This evaluation tests answer delivery under the
+existing limit; the strict scorer cannot recover text beyond that limit.
+
+Use the same effective service configuration and explicit launch options as
+the user's `install_serve.sh` invocation. The client runs separately on the
+real machine. `install_serve.sh` does not specify a per-response generation
+limit: `max_num_batched_tokens=16384` is a scheduler budget, and
+`max_model_len=262144` is a context limit. Neither replaces the client's
+`max_out_len`. Record actual effective configuration rather than assuming
+the launcher's defaults, especially for prefix caching and rear-card mode.
+
+Both sides must use the same 127 questions, client request settings, and
+versioned final-answer policy. Retain missing/invalid answers in the
+denominator, report answer coverage and available termination evidence,
+and preserve original-score results separately. Keep the existing ten runs
+per side, top-three means and accuracy/easy/hard/short acceptance criteria;
+one run or a small corrected mean gap does not establish acceptance.
+
+The user supplied `ais_bench --models vllm_api_stream_chat --datasets
+longbenchv2_gen --debug`, normally repeated ten times, and the model config
+`/workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py`.
+The search was cancelled. The unattended rerun is now available below.
+
+## Unattended ten-run command
+
+**CPU client + NPU inference. Run once in the benchmark-client container for
+the currently configured, already-running service.** Execute from this OSCAR
+checkout using the same Python environment as `ais_bench`. Keep the service
+started by `install_serve.sh` running. The script does not start, stop, rebuild,
+reconfigure, or switch a service. It performs **ten sequential full127-question
+runs**, with the original client's warm-up/retry settings unchanged; do not
+wrap this script in another ten-run loop.
+
+```bash
+git pull --ff-only && bash scripts/rerun_longbenchv2.sh --model-config '/workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py' --shared-dir '/softwarePlatform/l00918739' --background
+```
+
+CPU preflight checks the actual AISBench executable's config search, loads its
+model/dataset, requires1024 and all127 exact historical prompt/gold identities,
+and binds easy/hard/short metadata to those prompts. It verifies the original
+scorer implementation. Configuration, dataset and scoring sources are hashed
+and checked before/after each round. Incompatible files fail before continuing;
+the script neither filters long questions nor substitutes diagnostic prompts.
+
+Each inference command is the supplied command plus an isolated `--work-dir`.
+Original config, requests, installed AISBench code and saved original metrics
+remain intact. After each successful run, the script reads its raw predictions,
+requires127 unique questions, reproduces AISBench's four original metrics, and
+writes a separate `corrected-score.json` with the frozen parser. No generated
+text is sent through the old reasoning stripper before corrected scoring.
+Both correct and wrong missing-answer credits are handled by the existing
+strict policy; all questions stay in each applicable denominator. Known
+non-stop responses are rejected; absent finish metadata remains unknown.
+
+`--background` detaches the client runner after CPU preflight. `LONGBENCH_STARTED`
+prints PID and output paths; progress, commands and full logs are saved under
+a unique `oscar-longbench-rerun-*` directory. An owned client failure, two-hour
+per-round timeout, changed input or scoring/coverage mismatch stops later
+rounds and retains completed results. The existing server is not killed.
+Keeping that server available overnight is still necessary.
+
+For a two-service comparison, run this once per configured service endpoint,
+sequentially and in either order. This is ten runs per side, not ten scripts.
+Use each client's normal endpoint configuration; the script does not invent
+an alternative endpoint or automatically switch containers. Run IDs/config
+fingerprints and endpoint observations are recorded; neither execution order
+nor NPU IDs assigns OLD/NEW. Client-side collection alone cannot authenticate
+the running server revision/PT, so automatic quality acceptance remains
+`not_established` pending that identity and a valid two-sided comparison.
+
+Tomorrow read the results with this command: **CPU-only, once in any one
+container that can read the shared directory; no model request or rerun.**
+
+```bash
+bash scripts/rerun_longbenchv2.sh --status --shared-dir '/softwarePlatform/l00918739'
+```
+
+Return the `LONGBENCH_STATUS` line. It includes completion/failure, per-metric
+means and two explicitly distinguished top-three summaries: three runs
+selected by overall accuracy, and independent per-metric top-three means.
+The latter is not silently substituted for the former. Full per-round and
+per-question evidence remains on disk. Status output is bounded to about
+20,000 characters and reports omitted records. A smaller gap is not proof
+that incomplete answers at1024 were recovered.
+
+Local verification:44 CPU tests passed, including ten real subprocess calls
+to a fixture client, failed-client stop, exact question/metadata binding,
+all-row denominators, saved config/metric mismatch, input changes, detached
+worker failure reporting and CPU status readout. The fixture client does not
+perform inference; no NPU or real AISBench benchmark was run by the agent.
+AISBench integration was checked against its published January2026
+[client configuration manager](https://github.com/AISBench/benchmark/blob/42bb6858/ais_bench/benchmark/cli/config_manager.py)
+and [evaluation task](https://github.com/AISBench/benchmark/blob/42bb6858/ais_bench/benchmark/tasks/openicl_eval.py).
 
 ## Local verification
 

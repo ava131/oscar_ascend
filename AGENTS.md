@@ -1,5 +1,12 @@
 # 当前工程约束
 
+## 2026-11-04 全127题评测续行（最新用户选择）
+
+- 用户要求后续实际生成覆盖全部127题，而不是继续五题诊断或历史CPU分账；已确认独立benchmark客户端配置`max_out_len=1024`，并明确选择新一轮双方均保持1024，不采用4096方案。
+- 服务必须沿用用户通过`install_serve.sh`实际启动时的有效配置及显式参数；客户端另行运行。不得把服务`max_num_batched_tokens=16384`或`max_model_len=262144`当成单请求输出上限，也不得为了评测自动切换APC、MTP、graph、线程、PT或窗口。仅脚本默认值不足以证明现场有效配置。
+- 新评分在两侧应用同一`oscar_final_answer_v1`，保留原口径和全分母、缺失/未完成计零，并单独报告答案覆盖率；较小gap不等于恢复截断答案。原十轮/top3均值及accuracy/easy/hard/short四项门仍保持，单轮/平均总分不代替验收。
+- 用户已找到1024设置，取消客户端搜索，并给出`ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug`及`/workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py`，说明通常执行十次。新增`scripts/rerun_longbenchv2.sh`运行原客户端十轮（只追加隔离work-dir），每轮独立从raw预测纠正评分并保留原分数；全127题、配置hash、原四指标复现检查失败即停。`--background`脱离终端，`--status`仅CPU查结果；真实服务保持已运行，客户端不切服务、不按顺序/卡号标旧新。客户端证据不单独证明server/PT身份，未自动签质量通过。44项CPU检查通过，NPU由用户运行；详见[完整命令](docs/final_answer_scoring_20261104.md#unattended-ten-run-command)。上述授权覆盖下文“不需全量重跑”的旧待办判断；不授权agent连接真机。
+
 ## 2026-11-04 最终答案评分修复（用户最新授权）
 
 - 最新082822/082931用户回传已完成两namespace纠正评分：20轮2540条、missing_runs/errors为空、输入未变；OLD277/1270=21.8110%、NEW274/1270=21.5748%，新口径差−0.236220点，原551/519差−2.519685点保留。严格接受345/353条、无效或缺失925/917条（约72%零分），全部finish仍unknown；不把较小gap当模型等价、原质量目标达标或恢复未生成答案。此次历史诊断完成，不要求重复CPU重算或全量LongBenchv2；未来若另需全题完成答案质量验收才讨论双方同协议的新生成，不自动改变预算或启动benchmark。见[回传与边界](docs/final_answer_scoring_20261104.md#historical-rescoring-returned-2026-11-04)。
