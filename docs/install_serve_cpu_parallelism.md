@@ -65,6 +65,18 @@ labeled as requiring NPU. If complete shared evidence makes one execution
 sufficient, say explicitly that either eligible container can run it once
 and that running it in both is unnecessary.
 
+The user may not know which container corresponds to which revision. Container
+execution order must not affect correctness or require the user to identify
+an old/new environment. Prefer the same command in each container, once per
+container, **in either order**. Scripts must identify and pair results using
+recorded service revisions, build/PT/config identities and shared evidence,
+not execution position, timestamps or user-supplied old/new labels. Report
+missing, duplicate or incompatible evidence explicitly rather than guessing.
+When shared NPUs require sequential execution, say: “Either container first;
+after it finishes cleanup, run the other.” This resource constraint does not
+impose an old-before-new ordering. A later run may see more shared results;
+that changes available comparison coverage, not environment identity.
+
 Use a shared directory to copy data and logs between containers. Its location
 varies by user and container; the same shared storage may have different mount
 paths in different containers. If a path or mount mapping is unknown, or the

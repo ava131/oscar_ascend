@@ -29,9 +29,11 @@ of the handoff. Never hard-code a historical path as a script default.
 
 Every command handoff must explicitly label CPU-only/NPU/CPU + NPU and
 one-container/multiple-container execution beside the command. Name the
-container roles, runs per container, and sequential or concurrent execution
-when more than one container is required. Reproduction commands follow the
-same rule; inspecting saved NPU reports alone is CPU-only.
+container scope, runs per container, and sequential or concurrent execution
+when more than one container is required. Do not require the user to identify
+old/new containers or run them in a particular order: pair evidence by its
+recorded identities. Reproduction commands follow the same rule; inspecting
+saved NPU reports alone is CPU-only.
 
 The command examples below use `'<confirmed-shared-dir>'` as a documentation
 template only: the agent must replace it with the confirmed path visible in
@@ -50,9 +52,10 @@ The `061559.973077Z` CPU rerun used the same `054050` source SHA and returned
 the same counts as `055358`; it is not an additional model sample. There is
 no need to repeat that CPU breakdown.
 
-**CPU + NPU: run once in each of the two original historical service
-containers, sequentially.** Both latest question-control reports list devices
-0–3, so finish cleanup in the first container before starting the second.
+**CPU + NPU: run once in each of the two service containers, sequentially,
+in either order.** There is no need to identify which container is old or new.
+Both latest question-control reports list devices 0–3, so choose either
+container first and finish its cleanup before starting the other.
 The configured four cards must be idle; the script checks resources and does
 not stop other jobs. Use the confirmed shared mount visible in each container.
 
@@ -63,6 +66,10 @@ git pull --ff-only && bash scripts/diagnose_accuracy.sh --completion-controls --
 The agent substitutes the confirmed path in the actual handoff command.
 The same command works in both containers and binds each service to its
 retained build/historical source. The diagnostic does not rebuild kernels or
+infer the container's identity from execution order. The later run can compare
+against the first run's shared report regardless of which environment ran first;
+the first run's absent cross-container comparison is expected. Reports retain
+their actual service revision, build and devices for interpretation. It does not
 change the production launch configuration. It selects one eligible question
 from each of the five categories described below, without truncating prompts.
 Each native/OLD/NEW service receives two mixed batches of five questions:
