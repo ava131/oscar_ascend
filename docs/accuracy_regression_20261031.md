@@ -4,15 +4,17 @@ Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and s
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
-2026-11-04 latest: after the repeated `080634` saved inspection, the user
-requested a fix. A versioned corrected evaluator now rejects incidental
-reasoning letters and scores the archived raw predictions with a shared
-final-answer policy. Original scores remain reproducible. Use the
-[corrected-scoring command and policy](final_answer_scoring_20261104.md):
-CPU-only, both historical containers once in either order; no new model run.
-This supersedes earlier deferral of scorer implementation below for this
-explicit evaluation path. The full corrected gap is not yet measured, and
-the installed external AISBench evaluator is not implicitly modified.
+2026-11-04 latest: the user returned completed `082931` corrected scoring
+after the partial `082822` export. All twenty historical runs/2,540 responses
+are covered, with unchanged inputs and no missing merged runs or errors.
+OLD/NEW strict final scores are 277/1270 (21.8110%) and 274/1270 (21.5748%):
+the gap is −0.236220 pp, versus the preserved original −2.519685 pp. Only
+345/353 responses have accepted final formats; about 72% on each side receive
+zero, and historical finish reasons remain unknown. This is a metric-policy
+result, not model improvement or full quality acceptance. The historical
+diagnosis is complete; no repeated rescore or full LongBenchv2 run is needed
+now. See the [returned evidence, limits and future evaluation boundary](final_answer_scoring_20261104.md#historical-rescoring-returned-2026-11-04).
+The installed external AISBench evaluator is not implicitly modified.
 
 ## Next-round execution-time requirement (2026-11-04)
 
