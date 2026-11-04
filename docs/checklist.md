@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-04 用户授权评分修复：080634重复CPU检查仍验证同60条，不新增NPU样本。新增`oscar_final_answer_v1`与同入口`--final-score`，从两namespace原预测验证原分数后重算完整答案；不从推理词内/引文/选项表选字母，缺失保留分母且不给分。CPU-only，两容器各一次任意先后、无运行时输入，版本绑定receipt自动合并；原scorer/报告/模型/PT/预算保持。144项不同CPU主机测试及diff检查通过，未执行NPU/性能测试。完整历史纠正gap待现场重算，不能宣称模型质量恢复或新5题已替代127题验收。见[纠正评分合同与交付](final_answer_scoring_20261104.md)。
+
 2026-11-04 075444 CPU完成性复核回传：60条原HTTP/prompt/scorer通过、单cohort、输入不变；全部精确post-think答案句，未分类0、与全文原scorer不一致0。每环境三臂十对逐题答案一致，跨环境30对一致；native/OLD/NEW各16/20，前缀14/13/9，词内取字母7/5/8。883c的Article假A、gain的Also/选项复述假A、de088的Also/Abstract偶然正确A与最终错误B均由上下文支持；旧run063459失败保持排除。该CPU专项完成，不增加模型样本或模型质量验收，不再请求重复运行。本轮只续记文档，生产/脚本/评分/预算/PT不改，`git diff --check`通过。见[确认结论](accuracy_regression_20261031.md#saved-completion-verification-returned-2026-11-04)。
 
 2026-11-04 completion用户回传063857/071203：两环境各30请求完成、rc0、输入保持、route/cleanup/release通过；60条均stop且有end+terminal、432..3706输出。合并native/OLD/NEW原scorer从1024前缀到全文分别14→16、13→16、9→16（每臂20）；总36→48，错→对15、对→错3。五题全文逐题答案全一致，de088仍12/12错误（含native），其余四题全对。仅选择样本，不是历史wire重现/独立短cap试验/127题质量恢复。下一步同入口--inspect-completions，CPU-only、一容器任选其一运行一次，复核共享原HTTP、前缀匹配、精确post-think答案区域和跨环境一致性，免再次NPU启动；88项CPU主机检查通过，该现场CPU检查待回传。详见[结果与命令](accuracy_regression_20261031.md#completion-results-returned-and-saved-answer-verification-2026-11-04)。

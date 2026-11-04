@@ -4,6 +4,16 @@ Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and s
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
+2026-11-04 latest: after the repeated `080634` saved inspection, the user
+requested a fix. A versioned corrected evaluator now rejects incidental
+reasoning letters and scores the archived raw predictions with a shared
+final-answer policy. Original scores remain reproducible. Use the
+[corrected-scoring command and policy](final_answer_scoring_20261104.md):
+CPU-only, both historical containers once in either order; no new model run.
+This supersedes earlier deferral of scorer implementation below for this
+explicit evaluation path. The full corrected gap is not yet measured, and
+the installed external AISBench evaluator is not implicitly modified.
+
 ## Next-round execution-time requirement (2026-11-04)
 
 The user requests documentation only for now: next round, use multithreading
