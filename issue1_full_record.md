@@ -29065,3 +29065,14 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 本地CPU验证覆盖前缀后1100个额外回调不访问sampler/不恢复forcing、观察模式跨边界、
 原有discard/natural-repeat/来源绑定/缺失采集/比较及资源清理；真NPU由用户执行，
 不声明数值比较已完成或LongBench gap闭合。4096/非thinking全量评测独立，未改动。
+
+## #184 — 2026-11-05 self_attn输出观察接口漏配
+
+用户回传073804-e13d415e：native四rank、五case均128前缀验证通过，七个
+logit步骤齐全，无worker异常；每rank702跳过全部为self_attn_output的
+device copy execution count0，包含prefill/decode。OLD/NEW数值臂因此未运行。
+本地指定Ascend参考forward(positions, output, hidden_states)写output[:]并返回None；
+诊断attach_layers仅给linear_attn启用显式output观察，导致self_attn不复制、不增stamp。
+现同样处理self_attn的output参数，支持keyword及已核实第二位置参数。
+保持真实返回值、输入、stamp与完整性门；不忽略跳过、不改生产数值或PT。
+新增实际attach路径CPU fullgraph多形状/重复调用回归；NPU回放和模型质量仍待用户验证。

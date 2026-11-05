@@ -1,3 +1,21 @@
+## 2026-11-05 self-attention observer repair (#184)
+
+Returned run073804 captured all five128-token prefixes and selected logits on
+all four ranks, but each rank skipped702 self_attn_output records with stamp0.
+The pinned Ascend attention writes its output argument and returns None; the
+diagnostic previously handled that interface only for linear_attn. Enable the
+same explicit-output observation for self_attn, preserving stamp/coverage gates.
+This repairs instrumentation, not production attention or the accuracy gap.
+Rerun the existing CPU+NPU diagnostic once in one arbitrary container; shared
+PTs identify arms. No concurrent benchmark on the same physical NPUs.
+
+## 2026-11-05 arbitrary container execution (latest user clarification)
+
+- Any test may run in either available container, in any order. Containers have no permanent OLD/NEW or test role; the user reports equivalent compilation environments, toolkits and hardware, with different historical commits run in them. This supersedes earlier blanket instructions to run every diagnostic in both containers.
+- One container with both PT artifacts is sufficient for the native/OLD PT/NEW PT diagnostic. Store PT artifacts, historical predictions, logs and identity records in the explicit shared directory; verify hashes and compare recorded commit/build/PT/config/request identities, never container name, run order, timestamp, port or NPU IDs. Missing evidence must be reported, not inferred. Recreate live KV/GDN state and runtime caches locally rather than treating copied state as equivalent execution.
+- Different tests may run in different containers; compare only compatible protocols, explicitly retaining intentional experimental differences. Historical sink_tokens=2024 versus 1024 is a recorded configuration difference, not a permanent container identity. Hold the window and service commit fixed for PT comparisons; hold PT/config fixed when testing historical code changes. A second container run is only needed for a specific environment comparison or evidence unavailable through shared storage.
+- Every supplied command must state CPU-only or CPU+NPU and the required container count. Concurrent NPU tests require nonoverlapping physical devices and nonconflicting endpoints; otherwise serialize in arbitrary order. Both device groups 0–3 and 4–7 occurred historically and do not label versions. No real-machine execution or quality acceptance is implied by this documentation.
+
 ## 2026-11-05 numerical trace prefix repair (#183)
 
 User returned two native-arm failures from the diagnostic's hardcoded1027

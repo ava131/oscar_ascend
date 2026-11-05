@@ -367,6 +367,52 @@ def test_gdn_style_explicit_output_hook_compiles_with_keyword_arguments():
         handle.remove()
 
 
+@pytest.mark.parametrize("keywords", [True, False])
+def test_attached_full_attention_captures_explicit_output_on_compiled_calls(monkeypatch, keywords):
+    class Attention(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.ones(4))
+
+        def forward(self, positions, output, hidden_states):
+            output.copy_(hidden_states * self.weight + positions[:, None])
+
+    block = Attention()
+    model = NS(named_modules=lambda: [("model.layers.3.self_attn", block)])
+    collector = trace.Collector.__new__(trace.Collector)
+    collector.runner = NS(get_model=lambda: model,
+        model_config=NS(get_hidden_size=lambda: 4, dtype=torch.float32))
+    collector.plan = plan()
+    collector.buffers, collector.layer_coverage, collector.hooks = {}, {}, []
+    collector.flush = lambda: None
+    exists = Path.exists
+    # Exercise real layer hook selection, isolating unrelated GDN internals.
+    monkeypatch.setattr(Path, "exists", lambda p: False if p.name == "service_trace_boundaries.py" else exists(p))
+    collector.attach_layers()
+    buffer = collector.buffers[(3, "self_attn_output")]
+    try:
+        compiled = torch.compile(block, backend="eager", fullgraph=True, dynamic=True)
+        for n in (1, 8, 1):
+            buffer.stamp.zero_()
+            inputs = torch.arange(n * 4.).reshape(n, 4)
+            original = inputs.clone()
+            positions = torch.arange(n)
+            output = torch.empty_like(inputs)
+            result = (compiled(positions=positions, output=output, hidden_states=inputs)
+                      if keywords else compiled(positions, output, inputs))
+            expected = original + positions[:, None]
+            assert result is None
+            assert torch.equal(inputs, original)
+            assert torch.equal(output, expected)
+            assert int(buffer.stamp) == 1
+            assert int(buffer.extent) == n
+            assert torch.equal(buffer.values[0], expected[0])
+            assert torch.equal(buffer.values[1], expected[-1])
+    finally:
+        for handle in collector.hooks:
+            handle.remove()
+
+
 def test_pinned_native_async_bookkeeping_derives_one_accepted_token():
     path = Path(__file__).resolve().parents[1] / "references/vllm-ascend/vllm_ascend/worker/model_runner_v1.py"
     tree = ast.parse(path.read_text())

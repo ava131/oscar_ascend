@@ -220,8 +220,9 @@ class LayerBuffer:
 
 
 def observe_module_output(buffer, args, kwargs, result, *, output_argument=False):
-    # Native GDN.forward(hidden_states, output) writes its explicit output and
-    # returns None. Do not mistake that supported contract for absent replay.
+    # Native GDN(hidden_states, output) and Ascend full attention
+    # (positions, output, hidden_states) write explicit output and return None.
+    # In both pinned signatures output is the second positional argument.
     if result is None and output_argument:
         result = kwargs.get("output") if "output" in kwargs else args[1] if len(args) > 1 else None
     buffer.observe(result)
@@ -445,7 +446,7 @@ class Collector:
             buffer = LayerBuffer(torch, parameter.device, self.runner.model_config.dtype, width)
             self.buffers[key] = buffer
             self.hooks.append(module.register_forward_hook(
-                lambda owner, args, kwargs, result, target=buffer, inplace=match[2] == "linear_attn":
+                lambda owner, args, kwargs, result, target=buffer, inplace=match[2] in {"linear_attn", "self_attn"}:
                     observe_module_output(target, args, kwargs, result, output_argument=inplace),
                 with_kwargs=True))
             self.layer_coverage[f"{layer}:{boundary}"] = "installed_before_warmup"

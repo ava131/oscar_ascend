@@ -6,13 +6,36 @@ The original ten-run LongBenchv2 gap remains unresolved. This entry collects
 evidence for a service fix; it neither replaces AISBench scoring nor changes
 the normal candidate service.
 
+## Self-attention capture repair (#184)
+
+Run073804 verified all five prefixes and selected logit steps on all four
+ranks, but each rank skipped702 self_attn_output records because the capture
+stamp remained zero. All skips were this category, not padding limitations.
+The pinned Ascend full-attention forward writes its explicit output argument
+and returns None. The observer now handles this contract for self_attn as well
+as linear_attn. Stamp and coverage gates remain strict. CPU compiled-hook
+tests exercise actual attachment with positional and keyword calls; they do
+not establish NPU graph replay or accuracy acceptance. Use the command below
+once in one container to validate the repaired capture and collect comparisons.
+Production attention, PTs, request settings and the4096 benchmark are unchanged.
+
 ## Run
 
-**CPU + NPU. Run once in each of the two service containers, sequentially,
-either container first.** Wait for the first command to finish and release
-its resources before running the same command in the other container. No
-old/new container labels are needed. Device IDs do not identify a version:
+**CPU + NPU. Run once in one arbitrary service container with both PT artifacts
+and the required evidence available through the shared directory.** Different
+tests may run in different containers, in any order; no container has a fixed
+OLD/NEW or test role. A duplicate run in the other container is not required.
+Device IDs do not identify a version:
 both 0–3 and 4–7 were used historically.
+
+Identify and compare results by recorded commit, build, PT hash, effective
+configuration and request protocol. Share saved PTs, predictions, logs and
+identity records; recreate live KV/GDN state and runtime caches locally.
+Missing or incompatible evidence remains explicit. Another container run is
+needed only for a specific environment comparison or unavailable evidence.
+Concurrent tests require nonoverlapping physical NPUs and nonconflicting
+endpoints; otherwise run sequentially in arbitrary order. This clarification
+supersedes earlier two-container instructions for this diagnostic.
 
 Within each container, the service and its actual AISBench client run together.
 The `/workspace` trees are local to each container; only the explicit shared
@@ -36,8 +59,8 @@ git pull --ff-only && bash scripts/check_service_precision.sh \
 
 Run in the terminal. Output is streamed there; detailed phase, HTTP, numerical
 and failure evidence is saved under a unique `oscar-service-check-*` directory.
-Return the final `SERVICE_CHECK_DONE` line from each container. It is also in
-that directory's `summary.txt`; both summaries together fit the 65,535-character
+Return the final `SERVICE_CHECK_DONE` line from the test. It is also in
+that directory's `summary.txt`; two summaries together fit the 65,535-character
 copy limit. No runtime questions or placeholder paths are required. An explicit
 `--service-config` can replace `--install-variant` for a different already
 confirmed launch; the agent must assemble that full command before execution.
@@ -98,7 +121,7 @@ is printed to the terminal and saved as `error-traceback.log`, with its path in
 `SERVICE_CHECK_DONE`. The original scorer, PTs, service settings and output cap
 are unchanged. This fixes a diagnostic preparation defect, not the accuracy gap.
 
-Retry the command above in both containers, sequentially in either order;
+Retry the command above in one arbitrary container with shared artifacts;
 no additional ten-run benchmark is needed for this repair. Preparation is CPU;
 the subsequent six service arms use NPU. The command still takes all paths as
 arguments and asks no runtime questions.
@@ -265,10 +288,11 @@ changes sampled output. Metadata uses captured_prefix_tokens; the legacy
 raw_output_token_ids field is explicitly a bounded worker prefix. HTTP token
 usage and finish reason remain independent checks.
 
-CPU+NPU: execute once in each service container, sequentially in either order,
+CPU+NPU: execute once in one arbitrary service container with shared artifacts,
 with existing services stopped. The script starts and cleans all six diagnostic
-arms itself. Keep the two local windows as configured (2024 and1024); within-
-container native/OLD/NEW comparisons hold the window fixed. Cross-container
+arms itself. Historical reports used windows2024 and1024; these are report
+settings, not container identities. Native/OLD/NEW comparisons hold the selected
+window and service commit fixed. Cross-container
 incompatibilities are reported rather than hidden. The separate4096 benchmark
 must not run concurrently on the same devices.
 
