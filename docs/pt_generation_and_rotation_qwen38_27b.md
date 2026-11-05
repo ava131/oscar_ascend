@@ -51,18 +51,61 @@ schema 是 PT 字典的**数据结构版本**，对应文件顶层 `format_versi
 
 ```mermaid
 flowchart TD
-    A[解析模型结构与校准身份] --> B{匹配的完整 PT 已存在？}
-    B -->|是| C[校验并复用]
-    B -->|否| F{可认证的旧校准样本存在？}
-    F -->|是| G[读取原始 rank 样本]
-    F -->|否| H[隔离原生 NPU 引擎采集]
-    H --> G
-    G --> I[CPU FP64 统计与特征分解]
-    I --> J[形成 FP32 矩阵与均值]
-    J --> K[校验并发布 K/V 对及 combined PT]
-    K --> L[服务按 TP rank 加载常量]
-    C --> L
+    subgraph ENTRY[启动与缓存选择]
+        A["candidate 配置解析<br/>perhead_center / recipe 3 / schema 2"]
+        A --> ID["读取模型 FULL 层与头几何<br/>计算模型 fingerprint 和校准 profile"]
+        ID --> B{"完整候选缓存存在<br/>且没有 pending 标记？"}
+        B -->|是| C["校验 manifest、文件 SHA、模型/profile<br/>检查字段、逐头形状、有限性与正交性"]
+        C -->|通过| CACHE["直接复用 PT<br/>不采样、不重新拟合"]
+        B -->|否| F{"存在可复用且认证通过的<br/>旧 recipe 2 原始采样材料？"}
+        F -->|是| REUSE["读取原始 capture manifest 与 rank 文件<br/>记录 refit provenance，保留原采样身份"]
+    end
+
+    subgraph CAPTURE[新校准采样：NPU 模型计算 + CPU 数据处理]
+        F -->|不存在或样本缺失| DATA["校验打包 GPQA CSV 的 SHA<br/>seed 0 打乱选项并构造提示"]
+        DATA --> TOK["应用模型 chat template 得到 token IDs<br/>按完整 prompt 选取，总数不超过 30000<br/>检查单题 prefill 预算并计算 prompt hash"]
+        TOK --> ENGINE["启动隔离原生 BF16 TP4 引擎<br/>OSCAR 关闭，eager，单序列<br/>关闭 APC 和 chunked prefill"]
+        ENGINE --> ARM["模型 warm-up 完成后<br/>为各 rank 的 FULL 层安装采样器"]
+        ARM --> RUN["逐题运行原生 prefill<br/>temperature 0 / max_tokens 1"]
+        RUN --> OBS["捕获同一次 forward 的 post-RoPE Q/K 与 V<br/>只取真实 token，核对 prompt 顺序与长度"]
+        OBS --> HOST["同步传到 CPU<br/>按 KV 头分组累计 FP64 Q Gram<br/>保存原始 dtype 的 K/V 行"]
+        HOST --> NEXT{"还有未采集的 prompt？"}
+        NEXT -->|是| RUN
+        NEXT -->|否| SAVE["核对各 rank 和 FULL 层完整性<br/>写 rank PT，恢复 hook 并关闭引擎<br/>计算 rank 文件 SHA，写 capture manifest"]
+    end
+
+    subgraph FIT[离线拟合：CPU FP64，每个 FULL 层与 KV 头独立计算]
+        REUSE --> LOAD["校验 capture 状态、模型/profile、rank SHA<br/>加载所有 rank 的 Q Gram 与 K/V 样本"]
+        SAVE --> LOAD
+        LOAD --> CHECK["核对唯一 TP rank、全层覆盖和头几何<br/>确认各层采样 token 数 N 一致"]
+        CHECK --> MQ["Query 二阶矩<br/>Mq = Q Gram / N / GQA ratio"]
+        MQ --> ENERGY["逐 token 能量权重<br/>e = kᵀ Mq k，使用未中心化 K"]
+        ENERGY --> SV["Value 加权二阶矩<br/>Sv = Σ(e·v·vᵀ) / max(Σe, 1e-12)"]
+        CHECK --> MEAN["逐头 K 均值<br/>μk = Σk / N"]
+        MQ --> JOIN["按 TP rank 重建全局 KV 头顺序<br/>保留各头统计，不跨头平均"]
+        SV --> JOIN
+        MEAN --> JOIN
+        JOIN --> SYM["Mq 与 Sv 分别对称化<br/>M = 0.5 × M + 0.5 × Mᵀ"]
+        SYM --> NORM["K 侧：Mq 除以 trace Mq / D<br/>V 侧：Sv 不作此归一化"]
+        NORM --> EIGH["分别执行 FP64 eigh<br/>得到 K/V 两组特征值和特征向量 U<br/>保留各头 μk 供输出文件使用"]
+        EIGH --> HP["构造归一化 Hadamard H<br/>按特征值降序与索引位反转构造排列 P"]
+        HP --> ROT["分别计算 Rk = Uk·H·Pk、Rv = Uv·H·Pv<br/>Rk、Rv、μk 转 FP32"]
+    end
+
+    subgraph PUBLISH[PT 组装、校验与发布]
+        ROT --> PACK["生成同一 generation_id<br/>组装 K PT、V PT、calibrated.pt<br/>写入 recipe 3 / schema 2 和采样溯源"]
+        PACK --> VALID["验证身份、字段、层/头形状<br/>检查有限性、正交性、K/V 同代一致性"]
+        VALID --> PUB["文件锁内写临时文件与 SHA<br/>pending → 替换三份 PT → complete<br/>删除 pending，读回并再次校验"]
+        PUB --> DIGEST["报告 matrix_sha256<br/>得到可加载的完整 PT"]
+    end
+
+    CACHE --> SERVE["服务初始化按 TP rank 选择对应头<br/>准备旋转矩阵、逆旋转矩阵及 K 均值"]
+    DIGEST --> SERVE
 ```
+
+图中 N 是实际选入的完整 prompt token 总数，D 是 head dimension；Q Gram 汇总一个 KV 头对应的所有 query heads。拟合区的数学细节见第 4 节。
+
+缓存复用分支跳过整个采样和拟合区；旧样本重拟合分支只跳过 NPU 采样。新采样时 Q Gram 已在 CPU 上累计，后续离线阶段不重新执行模型，也不需要保存完整 Q。任一必需校验失败都会停止并报告错误；图中的“样本缺失后新采样”不包含身份冲突或材料损坏。
 
 实现入口为 [`prepare_rotations.py`](../tools/prepare_rotations.py)。默认 candidate 自动选择复用、旧样本重拟合或新采样，无需手工删除 PT。
 
