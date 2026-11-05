@@ -1,6 +1,6 @@
 # Qwen3.8-27B 的 PT 生成与 OSCAR 旋转流程
 
-本文按 2026-11-05 当前仓库代码说明 candidate 路径。PT 指保存 OSCAR 校准常量的 PyTorch `.pt` 文件，不是重新训练的模型权重。本文仅解释实现，不代表新增真 NPU、质量或性能验收。
+本文说明 `install_serve.sh --variant candidate` 在当前默认配置下，如何为 Qwen3.8-27B 自动生成、复用和加载 PT，以及推理时如何使用旋转。PT 指保存 OSCAR 校准常量的 PyTorch `.pt` 文件，不是重新训练的模型权重。内容按 2026-11-05 仓库实现核对。
 
 ## 1. 当前采用的方案
 
@@ -12,12 +12,40 @@
 | `rotation_variant=perhead_center` | 按层、按 KV 头拟合，并中心化 K |
 | `rotation_calibration_tokens=30000` | 校准输入 token 总数上限，不是输出长度 |
 | K/V clip | 当前标量分别为 0.96 / 0.92 |
-| recipe 4 | 实验性逐头 clip 选择；candidate 会清除此开关 |
 | MTP | 使用独立 identity 旋转和零 K 均值，不借用目标层统计 |
 
 注意：`configs/target.json` 是基础配置；实际 candidate 政策由 `tools/serving_variants.py` 统一叠加。不能仅因基础配置没有写 `perhead_center` 就判断服务使用旧共享矩阵。
 
 层列表与 head dimension 从选定模型的 `config.json` 读取，支持 `text_config` 包装；FULL 层根据 `layer_types` 或 `full_attention_interval` 确定。GDN/linear attention 层不生成这种 FULL attention 旋转。不要把模型名称字符串当作模型结构校验。
+
+### 1.1 recipe：定义“怎样生成参数”
+
+recipe 是本工程的**校准配方版本**，记录在 `calibration_profile.recipe_version`。它约定统计与拟合方法，使缓存和加载器能够识别参数是否按当前算法生成；它不是运行次数，也不是 PyTorch 版本。
+
+当前 candidate 的 recipe 3 包含以下步骤：
+
+1. 使用原生 BF16 模型的 post-RoPE Q/K 与对应 V 采样。
+2. 每个 FULL 层、每个 KV 头独立计算 query 二阶矩和能量加权 value 二阶矩。
+3. K 侧二阶矩按平均特征值归一化，并计算该头 K 均值。
+4. 通过 FP64 特征分解及 `U·H·Pbr` 构造 K/V 旋转，保存 FP32 常量。
+5. 服务按头加载均值和旋转；clip 沿用 K=0.96、V=0.92，不拟合逐头 clip 表。
+
+recipe 号只是算法版本标签。具体使用了哪个模型、哪些输入、多少 token 和什么执行 dtype，还需读取完整 calibration profile 和 capture 元数据；两个文件都写 recipe 3，不意味着矩阵必然相同。
+
+### 1.2 PT schema：定义“参数怎样存储和读取”
+
+schema 是 PT 字典的**数据结构版本**，对应文件顶层 `format_version`。它规定字段、张量维度及分组方式，使生产加载器知道如何解释数据。
+
+当前 schema 2 的关键约定是 `source_grouping="layer_kv_head"`：每层矩阵包含全局 KV 头这一维，K 侧还必须提供逐头均值。它不表示张量使用 2-bit；保存的旋转和均值是 FP32，历史 KV 的 INT2 是另一层运行时存储格式。
+
+| 概念 | 当前值 | 回答的问题 |
+| --- | --- | --- |
+| recipe | `recipe_version=3` | 这些常量按什么校准算法生成？ |
+| PT schema | `format_version=2` | 文件中的常量按什么结构组织？ |
+| 旋转策略 | `perhead_center` | 每头独立旋转，并对 K 减均值 |
+| 数据类型 | FP32 常量 | 文件中的数值如何表示？ |
+
+因此 **recipe 3 与 schema 2 是两个独立的版本维度**，编号不需要相等。只改文件里的版本号不会完成升级：算法变更需要重新拟合，结构变更需要生成满足加载合同的字段和张量。
 
 ## 2. 从启动到 PT 的路径
 
@@ -25,21 +53,18 @@
 flowchart TD
     A[解析模型结构与校准身份] --> B{匹配的完整 PT 已存在？}
     B -->|是| C[校验并复用]
-    B -->|否| D{显式导入 K/V 对？}
-    D -->|是| E[校验导入文件]
-    D -->|否| F{可认证的旧校准样本存在？}
+    B -->|否| F{可认证的旧校准样本存在？}
     F -->|是| G[读取原始 rank 样本]
     F -->|否| H[隔离原生 NPU 引擎采集]
     H --> G
     G --> I[CPU FP64 统计与特征分解]
     I --> J[形成 FP32 矩阵与均值]
-    E --> K[校验并发布 K/V 对及 combined PT]
-    J --> K
+    J --> K[校验并发布 K/V 对及 combined PT]
     K --> L[服务按 TP rank 加载常量]
     C --> L
 ```
 
-实现入口为 [`prepare_rotations.py`](../tools/prepare_rotations.py)。有效缓存优先复用；显式导入不是强制覆盖已有缓存的操作。
+实现入口为 [`prepare_rotations.py`](../tools/prepare_rotations.py)。默认 candidate 自动选择复用、旧样本重拟合或新采样，无需手工删除 PT。
 
 ### 2.1 缓存身份
 
@@ -53,11 +78,11 @@ artifacts/rotations/<model-fingerprint>/qqt_sst_<profile-hash>/calibrated.pt
 
 校准 profile 绑定模型 fingerprint、recipe、旋转目标、数据源与摘要、token 上限、选项 shuffle seed，以及 BF16/权重量化/revision/overrides/GDN state dtype 等执行配置。TP 数、全局头数等也保存在捕获和拟合元数据中并参与相应校验；不要将 profile hash 理解为整个容器环境的完整指纹。
 
-匹配缓存必须具有完整 K/V pair manifest，且通过文件哈希和内容校验。显式 PT 不匹配或损坏时失败，不静默改标签或以其他算法替代。
+匹配缓存必须具有完整 K/V pair manifest，且通过文件哈希和内容校验。不匹配或损坏的数据不能通过修改标签变成有效缓存。
 
 ### 2.2 复用旧样本重新拟合
 
-recipe 3 可从对应旧 recipe 2 自动缓存中复用保留的原始采样材料。流程验证旧 K/V 对、combined artifact、模型与采样 profile、rank 文件和 SHA-256。只有拟合方案变化且采样身份符合要求时，才离线重新拟合。
+recipe 3 可从对应旧 recipe 2 自动缓存中复用保留的原始采样材料。旧 recipe 2 按层共享旋转，使用 schema 1；这里复用的是它留下的原始统计与 K/V 样本，不是直接把共享矩阵当成逐头矩阵。流程验证旧 K/V 对、combined artifact、模型与采样 profile、rank 文件和 SHA-256。只有采样身份符合要求时，才重新拟合并生成 recipe 3/schema 2 PT。
 
 缺少旧样本时执行正常 NPU 校准；已有材料损坏或身份冲突时不能冒充有效来源。新 PT 保留原始 capture manifest，并单独记录 refit provenance，不把离线重拟合写成新模型 forward。
 
@@ -65,7 +90,7 @@ recipe 3 可从对应旧 recipe 2 自动缓存中复用保留的原始采样材�
 
 ### 3.1 输入构造
 
-默认使用仓库打包的 GPQA Diamond gzip 文件。解压后的 CSV 必须匹配固定 SHA-256；启动阶段不在线下载。也支持显式配置校准 CSV/JSONL。
+默认使用仓库打包的 GPQA Diamond gzip 文件。解压后的 CSV 必须匹配固定 SHA-256；启动阶段不在线下载。
 
 默认 CSV 路径的处理顺序为：
 
@@ -164,11 +189,50 @@ H 是归一化 Sylvester Hadamard 矩阵。当前代码中排列的精确定义�
 | `calibrated.pt` | 服务使用的 `Rk`、`Rv`、`k_mean` 及 provenance |
 | `.oscar.complete.json` | 同一代发布的文件集、哈希和 generation identity |
 
-每层的 schema 2 数据为 `Rk/Rv: [global_kv_heads,D,D]`，`k_mean: [global_kv_heads,D]`，均为 FP32。检查覆盖模型/profile、FULL 层、头几何、有限性、正交性、K/V 同代身份，并拒绝 CPU test artifact 进入生产。正交性门为代码冻结的 `5e-4`，不按结果临时放宽。
+### 5.1 schema 2 字段布局
+
+K/V 两个分文件的 `layers` 使用整数层号作为 key；combined `calibrated.pt` 使用完整层名，例如 `model.layers.<层号>.self_attn.attn`。三份文件都使用 `format_version=2`，但各自字段按用途组织，并非三个完全相同的字典。
+
+| 位置 | 字段 | 当前内容 |
+| --- | --- | --- |
+| 三份 PT 顶层 | `format_version` | `2` |
+| 三份 PT 顶层 | `source_grouping` | `layer_kv_head` |
+| 三份 PT 顶层 | `global_kv_heads` | 当前 TP4 目标为 `4` |
+| K 分文件每层 | `rotation`、`eigenvalues`、`k_mean` | `[4,D,D]`、`[4,D]`、`[4,D]`，FP32 |
+| V 分文件每层 | `rotation`、`eigenvalues` | `[4,D,D]`、`[4,D]`，FP32 |
+| combined 每层 | `Rk`、`Rv`、`k_mean` | `[4,D,D]`、`[4,D,D]`、`[4,D]`，FP32 |
+| 三份 PT 的 `calibration` | `generation_id`、`tokens`、`prompt_sha256` 等 | 同代身份、实际 token 数与输入溯源 |
+| `calibration.calibration_profile` | `recipe_version` | `3`；combined 顶层还保存 `calibration_profile` |
+
+K/V 分文件的 `objective` 分别是 `qqt_r_h_pbr` 和 `sst_r_h_pbr`。combined 将它们组装成运行时参数，不复制特征值到每层运行时条目；特征值是拟合产物，服务变换直接使用 Rk/Rv 和均值。
+
+下面是 `calibrated.pt` 的结构示意，省略溯源等其他字段。`Tensor` 仅表示张量，不是实际文件文本格式：
+
+```text
+format_version: 2
+source_grouping: layer_kv_head
+rotation_variant: perhead_center
+global_kv_heads: 4
+calibration_profile:
+  recipe_version: 3
+calibration:
+  generation_id: ...
+  tokens: ...
+  prompt_sha256: ...
+  calibration_profile: ...
+layers:
+  model.layers.<层号>.self_attn.attn:
+    layer_id: <层号>
+    Rk: Tensor[4,D,D], float32
+    Rv: Tensor[4,D,D], float32
+    k_mean: Tensor[4,D], float32
+```
+
+### 5.2 校验与发布
+
+检查覆盖模型/profile、FULL 层、头几何、有限性、正交性、K/V 同代身份。正交性门为代码冻结的 `5e-4`，不按结果临时放宽。schema 合法只是必要条件：文件结构正确但 recipe、模型或采样身份不匹配，仍不能加载为当前 candidate PT。
 
 发布时加文件锁，写临时文件并同步，创建 pending manifest，替换三份文件，再发布 complete manifest 并移除 pending。读取方验证文件集及 SHA，拒绝未完成的一代；发布后还会读回校验。
-
-纯 Hadamard 是显式独立的 data-free 路径，不是采样失败后的自动替代方案。
 
 ## 6. Qwen3.8-27B TP4 中如何使用旋转
 
@@ -181,7 +245,7 @@ H 是归一化 Sylvester Hadamard 矩阵。当前代码中排列的精确定义�
 | 2 | `Rk[2]`、`Rv[2]`、`k_mean[2]` |
 | 3 | `Rk[3]`、`Rv[3]`、`k_mean[3]` |
 
-同一个 KV 头对应的多个 query heads 共用该头的 Rk。TP rank 是逻辑分片编号，不等于物理卡号，也不用于辨认旧/新环境。
+同一个 KV 头对应的多个 query heads 共用该头的 Rk。TP rank 是逻辑分片编号，不等于物理卡号。
 
 ### 6.1 前向变换
 
@@ -235,22 +299,17 @@ v4 路径让 partial 保持 FP32 至合并完成，再进行一次最终 BF16 �
 
 核对差异应分别查看：模型与采样 profile、prompt token hash、rank payload hash、`matrix_sha256`，以及必要的逐张量差异。rank 文件自身也包含元数据，不能仅以文件哈希差异断定激活变了。`matrix_sha256` 用于识别实际变换常量；对冻结参考摘要不一致，当前策略是明显告警，服务仍使用本地有效 PT。
 
-本文没有新增重复生成实验，不能给出差异发生概率或质量波动幅度，也不能据此直接归因历史质量回归。
-
-## 8. 资源与验收边界
+## 8. 生成所需资源
 
 新采样需要 NPU 模型 forward 和 CPU 数据处理；统计及 eigendecomposition 在 CPU 上完成。缓存复用或离线 refit 无需重新跑模型，但生产 prepare 的常量校验仍可能使用 NPU，不能把整个生产入口笼统称为 CPU-only。
 
-本次仅新增说明文档，没有交付新测试/诊断命令，也不要求重复执行已完成的 completion 检查。PT 成功生成只证明采样、拟合和 artifact 校验完成，prepare 明确记录 `quality_acceptance=not_run`。它不证明 127 题质量恢复、PT 校准失效或端到端性能达标。
+PT 成功生成表示采样、拟合和 artifact 校验完成；模型质量需要另行评测。
 
-## 9. 实现定位与相关记录
+## 9. 实现定位
 
 - [基础目标配置](../configs/target.json)、[candidate 政策](../tools/serving_variants.py)。
-- [准备/缓存/导入/复用样本](../tools/prepare_rotations.py)。
+- [准备/缓存/复用样本](../tools/prepare_rotations.py)。
 - [校准数据](../tools/calibration_data.py)、[原生校准进程](../tools/calibrate_model_rotations.py)、[worker 采样边界](../oscar_ascend/integration/rotation_capture.py)。
 - [FP64 统计、拟合与事务发布](../oscar_ascend/rotation_calibration.py)。
 - [artifact 身份、校验与 TP 常量分片](../oscar_ascend/rotations.py)。
 - [BF16 runtime 常量准备](../oscar_ascend/runtime.py)、[中心化实现](../oscar_ascend/integration/official_math.py)。
-- [逐头中心化 recipe 3 记录](official_center_recipe_20261021.md)、[v4 数学链记录](official_math_v4_20261021.md)、[后续精度与 completion 证据](accuracy_regression_20261031.md)。
-
-档案关联：G19/G20/G23、#23–25 涉及校准样本与数值身份；#86 区分目标 FULL 层和 draft 层；#96/#97 涉及显式 artifact 和来源；#165/#166 涉及输入与采样进程。历史文档中的 shared_v1、旧 FP32-only 或 recipe 4 默认描述须按当前 candidate 政策理解，不能覆盖本文核对的 recipe 3 服务路径。
