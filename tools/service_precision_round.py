@@ -505,13 +505,13 @@ def compact(report):
         scope="selected service controls and numerical diagnostic; original benchmark/scorer unchanged; no quality acceptance",
         quality_acceptance="not_measured", performance="not_measured")
     # Never truncate a failure or arrays midway; keep full evidence on disk.
-    if len(json.dumps(value)) > 24000:
+    if len(json.dumps(value)) > 9000:
         value["output_audit"] = {k: v for k, v in value.get("output_audit", {}).items() if k != "examples"}
         value["cross_environment"] = [dict(other_report=r["other_report"], comparisons=len(r.get("comparisons", [])),
             statuses=dict(Counter(c["status"] for c in r.get("comparisons", [])))) for r in report.get("cross_environment", [])]
         for row in value.get("comparisons", []):
             row.pop("worst_matched_points", None)
-    if len(json.dumps(value)) > 24000:
+    if len(json.dumps(value)) > 9000:
         for row in value.get("arms", []):
             row["coverage"] = {k: v for k, v in row.get("coverage", {}).items()
                                if k in {"ranks", "expected_ranks", "trace_statuses"}}
@@ -527,7 +527,7 @@ def compact(report):
             return {k: bounded(v) for k, v in item.items()}
         return item
     value = bounded(value)
-    if len(json.dumps(value, ensure_ascii=True)) > 24000:
+    if len(json.dumps(value, ensure_ascii=True)) > 9000:
         client_counts = []
         for arm in report.get("arms", []):
             modes = {}
@@ -563,6 +563,29 @@ def compact(report):
                 postprocessed_changes=sum(r.get("postprocessed_changes", 0) for r in contrasts),
                 scope="contrast totals overlap; not unique response counts or accuracy"),
             details="Summary reached its size budget; full evidence in report.json.", quality_acceptance="not_measured")
+    # Reserve terminal space for the actual worker error and window identity,
+    # even when repetitive ordinary-result tables force compact fallback.
+    failures = []
+    for arm in report.get("arms", [])[:6]:
+        grouped = {}
+        errors_by_rank = arm.get("coverage", {}).get("errors", {})
+        if not isinstance(errors_by_rank, dict):
+            errors_by_rank = {"unknown": errors_by_rank}
+        for rank, errors in errors_by_rank.items():
+            for error in errors:
+                grouped.setdefault(str(error), set()).add(str(rank))
+        failures.append(dict(arm=arm["name"], worker_errors=[
+            dict(error=error[:160], ranks=sorted(ranks)[:8])
+            for error, ranks in list(grouped.items())[:2]],
+            omitted_error_groups=max(0, len(grouped)-2)))
+    value["controlled_prefix_tokens"] = report.get("trace_budget", 128)
+    value["max_tokens"] = 1024
+    value["worker_failures"] = failures
+    value["sink_tokens"] = report.get("comparison_contract", {}).get("config", {}).get("sink_tokens")
+    value["window_differences"] = [dict(report=str(row.get("report"))[-180:],
+        path=d["path"], left=d.get("left"), right=d.get("right"))
+        for row in report.get("contract_review", {}).get("reports", [])[-8:]
+        for d in row.get("differences", []) if d.get("path") in {"/config/sink_tokens", "/config/recent_tokens"}]
     return value
 
 

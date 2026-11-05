@@ -840,3 +840,17 @@ def test_compact_budget_keeps_client_results_when_detailed_comparisons_are_large
     assert len(json.dumps(result, ensure_ascii=True)) < 24000
     assert result["client_mode_counts"][0]["modes"]["as_configured"]["length"] == 1
     assert result["ordinary_comparisons"]["compared"] == 400
+
+
+def test_compact_keeps_worker_cause_and_exact_window_values():
+    report = dict(status='failed', report='/saved/report.json',
+        comparison_contract={'config': {'sink_tokens': 2024}},
+        arms=[dict(name='native_a', coverage={'errors': {'0': ['worker failure'], '1': ['worker failure']}},
+                   error='x' * 40000)],
+        contract_review={'reports': [dict(report='/peer/report.json', status='verified',
+            differences=[dict(path='/config/sink_tokens', left=2024, right=1024)])]})
+    result = roundtrip.compact(report)
+    assert result['sink_tokens'] == 2024
+    assert result['window_differences'][0]['right'] == 1024
+    assert result['worker_failures'][0]['worker_errors'] == [dict(error='worker failure', ranks=['0', '1'])]
+    assert len(json.dumps(result)) < 24000

@@ -113,7 +113,7 @@ def test_forcing_discard_and_prefix_exit_keep_bookkeeping_honest(collector):
     value.after_sample(second, torch.zeros(3, 16))
     third = sampler([11, 12, -1])
     value.after_sample(third, torch.zeros(3, 16))
-    assert value.outputs["one"] == [8, 9, 11, 12]
+    assert value.outputs["one"] == [8, 9]
     assert value.forced_counts["one"] == 2
     assert third.logprobs_tensors == "old-token-scores"
 
@@ -451,3 +451,32 @@ def test_runner_wrappers_keep_scheduler_and_sample_state_until_native_bookkeepin
     assert natural.logprobs_tensors == "old-token-scores"
     assert runner.accepted == 4 and value.outputs["one"] == [8, 9]
     assert len(value.records) == records_before
+
+
+def test_completed_prefix_bypasses_all_later_sampler_access(collector):
+    value, runner, _ = collector
+    value.context["trace"] = False
+    for _ in range(2):
+        value.after_sample(sampler([5, 6, 7, 8]), torch.zeros(4, 16))
+    snapshot = (value.root / "raw-output-token-ids.json").read_bytes()
+    for _ in range(1100):
+        # No sampled tensor exists: accessing/copying it would fail this test.
+        value.after_sample(NS(), None)
+    assert value.outputs["one"] == [8, 9]
+    assert value.forced_counts["one"] == 2
+    assert (value.root / "raw-output-token-ids.json").read_bytes() == snapshot
+    value.flush()
+    meta = json.loads((value.root / "trace.json").read_text())["metadata"]
+    assert meta["completion"]["one"]["captured_prefix_tokens"] == 2
+    assert meta["http_completion_tokens"] is None
+
+
+def test_observe_prefix_caps_storage_without_modifying_sampler(collector):
+    value, _, _ = collector
+    value.plan["mode"] = "observe"
+    value.context["trace"] = False
+    output = sampler([5, 6, 7, 8])
+    value.after_sample(output, torch.zeros(4, 16))
+    assert value.outputs["one"] == [5, 6]
+    assert output.sampled_token_ids.tolist() == [[5, 6, 7, 8]]
+    assert output.logprobs_tensors == "old-token-scores"

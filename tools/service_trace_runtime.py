@@ -275,7 +275,7 @@ class Collector:
             sampled = sorted({r["step"] for r in self.records if r["case"] == name
                 and r["status"] == "captured" and r["boundary"].split(".chunk")[0] == "logits.first"})
             prefix_ok = self.plan["mode"] != "force" or self.forced_prefix_verified(case)
-            completion[name] = dict(output_tokens=len(outputs), forced_prefix_verified=prefix_ok,
+            completion[name] = dict(captured_prefix_tokens=len(outputs), forced_prefix_verified=prefix_ok,
                 logits_steps=sampled, missing_logits_steps=sorted(set(self.plan.get("selected_steps", []))-set(sampled)),
                 status="completed" if len(outputs) >= budget and prefix_ok
                     and set(self.plan.get("selected_steps", [])).issubset(sampled) else "partial")
@@ -299,7 +299,8 @@ class Collector:
                 last_input_diagnostic=self.last_input_diagnostic,
                 natural_repeat_scope="one later request per case bypasses forcing and numerical recording; HTTP completion verified by caller",
                 raw_output_token_ids=self.outputs, forced_counts=self.forced_counts,
-                raw_output_snapshot_scope="manifest checkpoint; latest raw emitted IDs in raw-output-token-ids.json",
+                raw_output_snapshot_scope="bounded worker sampled prefix only; not emitted HTTP output; legacy raw_output_token_ids key retained",
+                capture_limit=budget, http_completion_tokens=None,
                 planned_forced_prefix_lengths={c["case"]: min(len(c.get("forced_token_ids", [])),
                                                               self.plan.get("max_steps", 128))
                                                for c in self.plan["cases"]},
@@ -676,9 +677,14 @@ class Collector:
         context = self.context
         if context is None or context.get("natural_repeat"):
             return
+        name = context["case"]["case"]
+        budget = self.plan.get("max_steps", 128)
+        if len(self.outputs[name]) >= budget:
+            # The HTTP request continues naturally. Do not synchronize/copy
+            # sampler tensors or restart forcing after the captured prefix.
+            return
         runner = self.runner
         discard = 0 in list(runner.discard_request_indices.np[:runner.num_discarded_requests])
-        name = context["case"]["case"]
         forced = context["case"].get("forced_token_ids", [])
         offset = len(self.outputs[name])
         indices = getattr(runner, "logits_indices", None)
@@ -699,15 +705,15 @@ class Collector:
             ids = output.sampled_token_ids.detach().cpu().tolist()
             if len(ids) != 1:
                 raise ValueError("trace received multiple sampler output rows")
-            self.outputs[name].extend(int(x) for x in ids[0] if x >= 0)
-            if len(self.outputs[name]) > 1027:
-                raise ValueError("trace output exceeded the 1024-client budget plus one speculative batch")
+            remaining = budget - len(self.outputs[name])
+            self.outputs[name].extend([int(x) for x in ids[0] if x >= 0][:remaining])
             # Raw IDs remain crash-visible without rewriting every large
             # tensor manifest at every generated token.
             token_path = self.root / "raw-output-token-ids.json"
             temporary = token_path.with_suffix(".json.tmp")
             temporary.write_text(json.dumps(dict(raw_output_token_ids=self.outputs,
-                forced_counts=self.forced_counts), separators=(",", ":")))
+                forced_counts=self.forced_counts, capture_limit=budget,
+                scope="worker sampled prefix, not HTTP completion tokens"), separators=(",", ":")))
             temporary.replace(token_path)
         count = len(self.outputs[name])
         if context.get("trace") or offset < self.plan.get("max_steps", 128) <= count or count // 64 != offset // 64:

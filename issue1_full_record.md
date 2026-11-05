@@ -29044,3 +29044,24 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **本地验证**：共307项CPU测试通过（十个模块，含21项原生preprocess AST输入形态回归、20项client wire测试）；真实隔离mmengine0.10.7验证class-valued配置的native dump/reload，补普通先行、失败后仅收独立臂、首因/输入保持、合同差异、跨namespace证据与终端摘要预算检查。实际AISBench分发环境不在本机，保留真机启动模型前的CPU stub接口门，不把fixture或公开源码等同于已运行用户client。shell/CLI/diff检查通过。
 
 **交付与验证边界**：本轮仅本地CPU源码/fixture/接口验证，不连接真机、不执行NPU或性能测试。服务和AISBench在每个容器内部一起执行；`/workspace`不共享，只有用户显式shared-dir共享。两容器顺序运行、任意先后；0–3与4–7历史均使用，不标识版本。正常candidate/CANN/PT/窗口/MTP/graph/argv/原AISBench scorer和1024预算保持。诊断修复不等于原127题十轮/top3四项gap闭合；本轮无需原样再跑十轮。具体命令及本地验证记录见`docs/service_precision_round_20261105.md`。
+
+## [183] 2026-11-05 数值诊断把worker采样计数误作HTTP输出上限
+
+用户回传SAVED_INSPECTION确认031731-d24cbd12与045949-f87813cf的native_a四rank均报
+`ValueError: trace output exceeded the 1024-client budget plus one speculative batch`。
+两报告sink_tokens分别为2024和1024；此值差异保留，不视为笔误，不自动归一。
+普通请求成功，数值比较为空，后续数值臂被熔断。这是诊断失败证据，不是OSCAR核或PT质量结论。
+
+源码核实：after_sample在原生bookkeeping及scheduler stop trimming之前累计非负采样ID，
+以1027固定阈值抛错。该计数不是最终HTTP输出；异步/MTP可有尚未提交/裁剪的批次，
+具体远端在途轨迹未由当前摘要证明。数值诊断只需最多128-token控制前缀。
+
+修复：达到max_steps后立即绕过采样ID读取、复制及强制；观察模式仅保存剩余前缀，
+不裁剪真实sampler输出。completion改为captured_prefix_tokens；保留旧raw_output_token_ids
+字段供兼容但明确worker-prefix语义，HTTP completion tokens另行采集。删除1027断言，
+不调整服务预算、调度、MTP、graph、PT、kernel、窗口或原scorer。
+摘要保留去重worker错误/rank和准确sink差值，完整证据仍落盘。
+
+本地CPU验证覆盖前缀后1100个额外回调不访问sampler/不恢复forcing、观察模式跨边界、
+原有discard/natural-repeat/来源绑定/缺失采集/比较及资源清理；真NPU由用户执行，
+不声明数值比较已完成或LongBench gap闭合。4096/非thinking全量评测独立，未改动。

@@ -1,3 +1,11 @@
+## 2026-11-05 numerical trace prefix repair (#183)
+
+User returned two native-arm failures from the diagnostic's hardcoded1027
+worker-sampling counter. Capture/forcing now ends at max_steps (at most128),
+with HTTP completion length checked separately. Worker prefix is not emitted
+output. Preserve sink2024 vs1024, original1024 diagnostic protocol and separate
+4096 non-thinking benchmark. No NPU/quality acceptance claimed from CPU tests.
+
 # 2026-11-05 explicit non-thinking evaluation
 
 User now authorizes a separate full 127-question, ten-round evaluation with

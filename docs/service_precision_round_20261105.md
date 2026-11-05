@@ -253,3 +253,41 @@ and shared evidence, never container order or card numbers. Missing peer
 evidence is not a zero difference. Only a subsequent service change followed
 by the original 127-question, ten-run/top-three four-metric evaluation can
 establish that the LongBenchv2 gap is closed.
+
+## Trace-prefix repair (#183)
+
+The returned worker error in both 031731 and 045949 was the diagnostic's own
+1027-token assertion. It counted worker sampler IDs before scheduler trimming,
+not emitted HTTP tokens. Capture now ends at the verified controlled prefix
+(maximum128), while ordinary service generation continues. No sampler reads or
+forcing resume after that prefix. Observe mode bounds only saved data, never
+changes sampled output. Metadata uses captured_prefix_tokens; the legacy
+raw_output_token_ids field is explicitly a bounded worker prefix. HTTP token
+usage and finish reason remain independent checks.
+
+CPU+NPU: execute once in each service container, sequentially in either order,
+with existing services stopped. The script starts and cleans all six diagnostic
+arms itself. Keep the two local windows as configured (2024 and1024); within-
+container native/OLD/NEW comparisons hold the window fixed. Cross-container
+incompatibilities are reported rather than hidden. The separate4096 benchmark
+must not run concurrently on the same devices.
+
+```bash
+git pull --ff-only && bash scripts/check_service_precision.sh \
+  --install-variant candidate \
+  --shared-dir /softwarePlatform/l00918739 \
+  --benchmark-report /softwarePlatform/l00918739/oscar-longbench-rerun-20261104T092509-e1f20193/report.json \
+  --client-model-config /workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py
+```
+
+This selected numerical diagnostic retains1024 HTTP output cap and a controlled
+prefix of at most128. It is distinct from the full4096 thinking-disabled run.
+Return SERVICE_CHECK_DONE; it now preserves worker_failures, sink_tokens and
+window_differences even when repeated ordinary comparison details are omitted.
+Earliest captured divergence is a localization clue, not a causal defect proof.
+
+Local validation for #183:190 distinct CPU checks across trace runtime, native
+input forms, tensor comparison, round orchestration, contract auditing and
+boundary capture passed (focused rerun after summary corrections). Shell syntax
+and git diff whitespace checks passed. No NPU run, performance or model-quality
+acceptance was performed locally.
