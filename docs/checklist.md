@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-05 单轮服务检查交付：新增独立`check_service_precision`入口，CPU+NPU、两容器各一次、顺序但任意先后。按用户确认的candidate命令解析本地配置，六个native/OLD/NEW及重复服务、相同实际token前缀/位置/逻辑metadata的分层/GDN/OSCAR数值采集，另有每臂四题普通不强制输出检查。CPU侧核查完整已保存评测的thinking控制证据、输出格式、记录token数与finish reason，并对照官方LongBenchv2/AISBench说明；无结束marker不当作截断，thinking未知不默认关闭。生产candidate/CANN/PT拟合/原评分/1024预算保持。只有本地CPU测试；新NPU/图回放/质量/性能未验收，42个稳定checkpoint不变。见[范围与完整命令](service_precision_round_20261105.md)。
+
 2026-11-05 用户十轮全127题回传：`oscar-longbench-rerun-20261104T092509-e1f20193` completed、1024输出预算、输入保持，端点127.0.0.1:9090/qwen3.8。原AISBench mean41.102362%、top3 accuracy43.044619%，较历史OLD仍低2.283465/2.887139点；原四指标质量门未通过。附加`corrected_metrics`是同预测离线重评分，不是服务修复，也不替代原评分验收。客户端未绑定server/PT身份；本轮只记录用户摘要和验收口径，未本机读取远端原预测、未改代码或运行设备测试。已有十轮不要求原样重复。见[最新证据与边界](accuracy_regression_20261031.md#full-rerun-returned-2026-11-05-original-benchmark-gap-remains)。
 
 2026-11-04 全127题续评交付：用户选择双方max_out_len=1024，保持install_serve实际服务设置，并提供独立AISBench命令/配置、十轮重复要求。新增rerun_longbenchv2入口十轮顺序执行原命令（仅隔离输出目录）；CPU预检完整题目/元数据/scorer，逐轮原四指标复现后单独严格评分，配置或输入变化/缺题/失败即停。后台脱离终端、逐轮存进度、CPU status简报；不修改/重启NPU服务、不改外部AISBench源码、不按容器顺序/卡号标侧，server/PT身份及两侧质量待实际证据。44项CPU检查通过，包含真实fixture子进程十轮和失败路径；未执行真NPU或性能。见[十轮运行及次日查看命令](final_answer_scoring_20261104.md#unattended-ten-run-command)。此前无需重跑仅限已完成的历史CPU诊断，不能替代本次用户请求的全题新生成。

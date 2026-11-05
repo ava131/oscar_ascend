@@ -1,5 +1,12 @@
 # 当前工程约束
 
+## 2026-11-05 单轮服务数值与输出检查
+
+- 用户要求一次批量真机检查，已确认启动命令为`bash scripts/install_serve.sh --variant candidate`。新增独立`scripts/check_service_precision.sh`，CPU+NPU、两个服务容器各一次、顺序执行但任意容器先运行；共享目录必须显式传参，无运行时输入。卡号不作版本标签。正常candidate生产路径/评分/1024预算不改，agent不连接真机。
+- 检查包含native/OLD PT/NEW PT及重复控制、实际token前缀/位置/逻辑状态绑定的logits和层输出、GDN状态与OSCAR内部边界；强制保存文本前缀是显式诊断干预，不能冒充原采样/MTP接受行为或原AISBench协议。另做每臂四题不强制采样的普通请求，记录输出格式、API token数及finish reason。启动线程使用两臂对称原生默认值，不启用正常直启的OSCAR-only启动boost；graph配置保持，使用隔离编译缓存记录诊断拷贝。
+- 用户补充核查thinking是否关闭、选择题输出是否符合官方说明及是否截断；随后明确“不确定在哪里关闭”，因此thinking状态待证，不默认false。静态config字面值/模板marker/真实HTTP输出分开记账；无`</think>`不等于截断，`finish_reason=length`才直接支持触限。官方直接回答格式是答案句；AISBench发布prompt另含step-by-step指令，不能用“选择题”推断只有一个字母或必然不会触限。此比较不替换原AISBench验收评分。
+- 完整命令、范围、官方来源和未验收边界见[单轮检查文档](docs/service_precision_round_20261105.md)。本轮为本地CPU验证后交付诊断，未声称服务修复、真NPU执行或gap闭合；原127题十轮/top3四指标质量门保持。
+
 ## 2026-11-05 原AISBench质量门与十轮回传（最新澄清）
 
 - 用户明确要求修复vLLM服务在原LongBenchv2评测下的accuracy gap。验收使用原AISBench命令、原评分、全127题、双方1024输出预算和十轮/top3四指标；`oscar_final_answer_v1`仅为附加离线诊断，不替代原质量门，不以其较小gap宣称服务修复。
