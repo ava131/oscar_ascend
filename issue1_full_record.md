@@ -29028,3 +29028,19 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **本地验证**：动态发现Python后，六个service诊断模块共236项CPU测试通过（9.00秒）；新增8项覆盖真实collector/original scorer处理十轮×127条合成记录、Unicode prompt/response逐字保持、LF/CRLF与整份JSON、坏JSON第7物理record、旧hash拒绝、main异常链/摘要/阶段/锁释放。shell语法、CLI help及diff检查通过。以上是CPU fixture，不是新增真机1270响应；agent未连接真机、未运行NPU/模型质量/性能。
 
 **交付边界**：相同独立入口在两个服务容器各运行一次，CPU准备后NPU六臂，顺序执行、任意容器先开始；卡号不标识版本，共享路径为显式参数且不在运行时输入。先停止已有服务，不能同时运行install_serve；仅重试该诊断，不为reader修复再要求原十轮benchmark。candidate生产、内核、PT、原AISBench scorer与1024输出预算不变；此次脚本缺陷修复不等于服务accuracy gap闭合。完整命令见 `docs/service_precision_round_20261105.md`。
+
+## [182] 原生文本embedding前向被诊断采集器拒绝（2026-11-05 用户回传）
+
+**真实症状**：`oscar-service-check-20261105T021420-c4829197`（9090）和`20261105T020258-3bc0fbf3`（1010）均在`service_native_a`失败，服务源重建revision为9f29433f、fingerprint为26eb5716；不按端口/0–3设备标签补版本。两轮CPU审计均读1270响应：907无end marker，363有end且前部非空；358为完整post-think答案句，4为其它prose，1为空；finish/usage全部unknown。客户端未存明确thinking关闭证据，当前诊断模板末尾open think；这不能证明历史wire开关或907条历史截断。
+
+用户追加server.log确认health200后首个prompt20570、scheduled16384、computed0、无spec scheduled，`tools/service_trace_runtime.py::begin`先于原生`_model_forward`抛`actual scheduled token extent exceeds model input storage`，四rank一致，HTTP500。sampling max_tokens1024、temperature.01、top_p.95、top_k20、seedNone、ignore_eosfalse；thinking_token_budgetNone/reasoning_parser空不等于thinking关闭。native OSCAR enableflag false符合预期；GDN hooks仅注册，不构成数值执行验证。OLD/NEW及重启臂未开始，清理/release通过，inputs_unchanged null为未执行最终核查。服务退出码0不覆盖请求失败；泄漏警告保留，不能由设备释放通过证明所有host资源无泄漏。
+
+**源码定位与边界**：允许引用的原生GPU `_preprocess/_prepare_mm_inputs` 与Ascend `_preprocess` 表明，支持多模态的模型即使处理纯文本，也可从当前device token staging生成embedding后传`input_ids=None`；原观察器只接受显式ID，拒绝合法形态。新wrapper按真实signature绑定，原args/kwargs逐项原样传回；embedding路径要求已核实preprocess方法体、相同execute调用返回的embedding/positions和staging视图、text-only、PCP/DCP/PP无handoff。不能用CPU旧prompt重建、裁剪extent或猜物理索引。未知来源/形态先写实际shape/extent/source证据再拒绝。现场未打印input tensor形态，因此这是已证实本地接口缺陷与针对性修法，非已完成远端NPU修复认证。
+
+**一次补齐缺口**：同入口增加`--client-model-config`。CPU用实际AISBench入口解释器、配置/数据/retriever/model serializer/parser/model postprocessor，在本地stub预检后才启动NPU；生产配置不修改。每臂先按实际streaming chat发默认/显式false/显式true各4题，均cap1024，保存原wire bytes、content/reasoning、DONE、finish、usage及client拼接和后处理结果；显式开关必须到达HTTP顶层chat_template_kwargs。render endpoint结果单列，不可用不以本地模板冒充。endpoint只转到本轮所属服务并报告，保留其余请求参数；该串行选择样本不是原全量并发benchmark。
+
+普通阶段按worker请求边界关闭强制及数值接纳，图中的观察拷贝仍存在，不作生产性能结论。随后相同前缀数值采集；首因不再被缺少ordinary binding覆盖。数值采集失败且清理通过时，仅补尚未取得的native/OLD/NEW普通证据，停止其余数值重试和重复服务；启动/client身份/输入保持/清理错误仍停止。最终输入保持放finally执行。OLD/NEW/latest原输出分别认证、版本化receipt可任意容器先后合并；原评分不变，无marker/元数据缺失不猜thinking或截断。跨环境含失败报告逐字段解释合同差异，不把不兼容数值混比。
+
+**本地验证**：共307项CPU测试通过（十个模块，含21项原生preprocess AST输入形态回归、20项client wire测试）；真实隔离mmengine0.10.7验证class-valued配置的native dump/reload，补普通先行、失败后仅收独立臂、首因/输入保持、合同差异、跨namespace证据与终端摘要预算检查。实际AISBench分发环境不在本机，保留真机启动模型前的CPU stub接口门，不把fixture或公开源码等同于已运行用户client。shell/CLI/diff检查通过。
+
+**交付与验证边界**：本轮仅本地CPU源码/fixture/接口验证，不连接真机、不执行NPU或性能测试。服务和AISBench在每个容器内部一起执行；`/workspace`不共享，只有用户显式shared-dir共享。两容器顺序运行、任意先后；0–3与4–7历史均使用，不标识版本。正常candidate/CANN/PT/窗口/MTP/graph/argv/原AISBench scorer和1024预算保持。诊断修复不等于原127题十轮/top3四项gap闭合；本轮无需原样再跑十轮。具体命令及本地验证记录见`docs/service_precision_round_20261105.md`。

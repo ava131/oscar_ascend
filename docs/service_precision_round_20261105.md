@@ -1,6 +1,6 @@
 # Service numerical and output checks (2026-11-05)
 
-Archive #175/#180/#181. The user requested one batch of checks to run on the real
+Archive #175/#180/#181/#182. The user requested one batch of checks to run on the real
 machine, and confirmed `bash scripts/install_serve.sh --variant candidate`.
 The original ten-run LongBenchv2 gap remains unresolved. This entry collects
 evidence for a service fix; it neither replaces AISBench scoring nor changes
@@ -14,6 +14,11 @@ its resources before running the same command in the other container. No
 old/new container labels are needed. Device IDs do not identify a version:
 both 0–3 and 4–7 were used historically.
 
+Within each container, the service and its actual AISBench client run together.
+The `/workspace` trees are local to each container; only the explicit shared
+evidence directory must be visible from both. A missing path is requested by
+the agent before assembling the command, never by a runtime prompt.
+
 Stop the existing foreground service with Ctrl+C before starting this batch.
 The script refuses an occupied configured port, starts its own services, and
 cleans up only its owned process groups. Do not run `install_serve.sh` alongside
@@ -25,7 +30,8 @@ separately and is not substituted for the service port.
 git pull --ff-only && bash scripts/check_service_precision.sh \
   --install-variant candidate \
   --shared-dir '/softwarePlatform/l00918739' \
-  --benchmark-report '/softwarePlatform/l00918739/oscar-longbench-rerun-20261104T092509-e1f20193/report.json'
+  --benchmark-report '/softwarePlatform/l00918739/oscar-longbench-rerun-20261104T092509-e1f20193/report.json' \
+  --client-model-config '/workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py'
 ```
 
 Run in the terminal. Output is streamed there; detailed phase, HTTP, numerical
@@ -35,6 +41,38 @@ that directory's `summary.txt`; both summaries together fit the 65,535-character
 copy limit. No runtime questions or placeholder paths are required. An explicit
 `--service-config` can replace `--install-variant` for a different already
 confirmed launch; the agent must assemble that full command before execution.
+
+## Native capture failure and revised round
+
+The returned `20261105T021420-c4829197` and `20261105T020258-3bc0fbf3`
+runs completed the CPU output audit, then failed in the first native arm.
+The server became healthy and received a 20,570-token prompt. Its scheduler
+assigned the first 16,384 tokens; the diagnostic's `collector.begin` raised
+`actual scheduled token extent exceeds model input storage` before native
+forward execution. All four ranks reported the same failure, and the request
+returned HTTP 500. Later PT arms were not started. Cleanup/release passed;
+the earlier `inputs_unchanged=null` meant final verification was not reached.
+
+Native preprocessing can legally pass `input_ids=None` with text-derived
+`inputs_embeds`. The old observer rejected that form. The repair binds the
+actual forward signature without changing arguments, records input shapes and
+scheduler extents before validation, and accepts text embeddings only with
+verified native preprocessing and matching device staging storage. It rejects
+ambiguous multimodal/soft-prompt/parallel handoffs; it does not clamp counts or
+substitute saved prompt IDs. CPU tests execute the native preprocessing AST for
+the 16,384+4,186 split and subsequent speculative decode. Remote tensor shapes
+were absent from the supplied traceback, so real-machine confirmation remains
+necessary.
+
+The revised round separates ordinary and numerical stages. Ordinary AISBench
+controls run first with capture/forcing disabled at the worker request boundary.
+The installed graph observation copies remain present; these are instrumented
+controls, not production performance measurements. A numerical failure remains
+a failure, but after successful cleanup the remaining distinct PT arms can
+still collect ordinary evidence. Numerical retries and duplicate restart arms
+are then withheld. Startup, client identity, input-integrity or cleanup failure
+halts later services. The first exception is preserved, secondary errors are
+listed, and protected inputs are checked in `finally` even after failure.
 
 ## JSONL preparation failure and repair (2026-11-05)
 
@@ -83,10 +121,17 @@ settings. The intentional diagnostic interventions are disclosed in the report:
   OSCAR-only startup thread boost. Request-thread defaults are retained.
 - A fresh compiler-cache directory per arm ensures graphs contain the new
   observation copies; existing caches are not deleted.
-- Requests are serial token-ID completions, rather than a replay of AISBench's
-  streaming chat/concurrency path. They use the current local chat template,
-  applying any explicit saved `enable_thinking` boolean. Missing mode evidence
-  stays unknown; it is not silently treated as disabled.
+- First, the installed AISBench adapter makes serial streaming chat requests
+  through a byte-preserving loopback observer. It uses its real configuration,
+  retriever, request serializer, stream parser and model postprocessor. Its
+  normal Python interpreter is discovered from the `ais_bench` executable.
+  A CPU stub checks these interfaces before any model starts. Endpoint routing
+  to the owned service is explicit; the normal benchmark config is not edited.
+- Then token-ID numerical requests use the actual baseline client messages
+  and supported sampling/template options. Unsupported adaptation blocks that
+  numerical stage and retains the ordinary checks. Local rendering and server
+  render-endpoint evidence are reported separately; this is not historical
+  wire replay or the full concurrent benchmark.
 - A bounded prefix from saved generated text is forced identically across
   arms. This rejects speculative extra tokens and changes natural MTP
   acceptance. The prefix is retokenized text, not authenticated historical
@@ -118,18 +163,28 @@ threshold or automatic quality verdict.
 The user expects thinking disabled and concise multiple-choice answers. The
 batch checks this expectation rather than inferring it from the dataset type:
 
-- Audit all 1,270 saved responses for recorded finish reason, recorded output
-  token count, thinking markers and answer syntax. Unknown historical finish
-  metadata stays unknown. No retokenized length is presented as API usage.
+- Audit OLD, NEW and latest rerun separately (1,270 responses per complete
+  cohort), retaining hashes, literal markers, separate reasoning fields and
+  recorded termination/token metadata. Fresh versioned behavior receipts merge
+  across the shared directory in either container order. Missing local raw
+  files are distinguished from missing merged evidence; old summary flags are
+  not silently promoted to fresh observations. Unknown metadata stays unknown.
 - Inspect hash-bound saved client settings/configuration literals, current
   tokenizer/template evidence and service/model generation controls. Static
   Python literals do not establish which values reached an historical HTTP
   request. Missing nested kwargs in an old report remain a coverage limitation.
-- After numerical collection, submit an ordinary, unforced repeat for each of
-  the four real questions in every service. The collector verifies that it
-  bypassed forcing for those request IDs. Save raw responses, API usage,
-  `finish_reason` and syntax classification separately. These selected current
-  completions are not a full benchmark or a historical wire replay.
+- Before numerical collection, submit the four real questions in three modes:
+  unchanged configuration, explicit `enable_thinking=false`, and explicit
+  `enable_thinking=true`. Each retains the 1,024 cap. The CPU preflight requires
+  explicit mode controls to reach the actual top-level HTTP template kwargs.
+  Save raw request/SSE bytes, content and reasoning channels, `[DONE]`, finish
+  reason, usage when supplied, client-assembled prediction and postprocessing.
+  Server render results show the effective prompt when the API supports them;
+  unsupported rendering and missing usage remain explicit missing details.
+- Compare per-case client output across modes, PT arms, restarts and compatible
+  environments without replacing the scorer. Incompatible contracts—including
+  the two failed prior runs—get field-level differences instead of being
+  silently ignored. No identity is inferred from container order or NPU IDs.
 
 `finish_reason="length"` is evidence that generation hit a length bound.
 `finish_reason="stop"` indicates normal stop semantics; being exactly at the
@@ -165,6 +220,15 @@ or establish how much of the original accuracy gap a service fix will recover.
 
 ## Validation and decision boundary
 
+The revised #182 round passed **307 CPU tests** across ten modules, including
+21 native-preprocessing input-form tests and 20 client-wire tests. The client
+tests also ran with an isolated real mmengine 0.10.7 installation: native
+`Config.dump`/reload and class-valued configuration were exercised. The actual
+installed AISBench distribution and NPU stack are unavailable locally; the
+real-machine CPU preflight checks those interfaces before service startup.
+Shell syntax, CLI help and diff checks passed. Production code, frozen kernels,
+PT constants, installed client files and benchmark scoring were not changed.
+
 Local validation after the JSONL repair passed **236 CPU tests** across the six test modules,
 plus shell syntax, CLI help and diff checks. These fixtures cover actual-prefix binding, native sampler
 bookkeeping, bounded graph-copy hooks, GDN/storage index validation, source
@@ -179,11 +243,12 @@ quality or performance acceptance has been run by the agent.
 **CPU-only; one local development environment, not both real containers:**
 
 ```bash
-PY=$(python3 tools/discover_python.py) && TORCH_DEVICE_BACKEND_AUTOLOAD=0 "$PY" -m pytest -q tests/test_service_trace_identity.py tests/test_service_trace_boundaries.py tests/test_service_trace_runtime.py tests/test_service_trace_compare.py tests/test_service_output_audit.py tests/test_service_precision_round.py
+PY=$(python3 tools/discover_python.py) && TORCH_DEVICE_BACKEND_AUTOLOAD=0 "$PY" -m pytest -q tests/test_service_trace_identity.py tests/test_service_trace_boundaries.py tests/test_service_trace_runtime.py tests/test_service_trace_input_forms.py tests/test_service_trace_compare.py tests/test_service_output_audit.py tests/test_service_precision_round.py tests/test_service_history_audit.py tests/test_service_contract_audit.py tests/test_service_client_wire.py
 ```
 
-Failure stops later expensive services; incomplete numerical coverage remains
-`partial`. Cross-container pairing uses actual model/config/helper identities
+Startup/client/identity/cleanup failure stops later services; numerical failure
+retains successful ordinary evidence and suppresses further numerical attempts.
+Incomplete numerical coverage remains explicit. Cross-container pairing uses actual model/config/helper identities
 and shared evidence, never container order or card numbers. Missing peer
 evidence is not a zero difference. Only a subsequent service change followed
 by the original 127-question, ten-run/top-three four-metric evaluation can

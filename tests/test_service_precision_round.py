@@ -462,7 +462,9 @@ def execution_round(tmp_path, monkeypatch):
                 natural_cases = {}
             (root / "trace.json").write_text(json.dumps(dict(schema_version=1, status=trace_status,
                 metadata=dict(rank=rank, oscar_enabled=not name.startswith("native"), scope="CPU fixture bounded captures",
-                    allow_natural_repeat=True, natural_repeat_cases=natural_cases), expected_keys=keys, records=records)))
+                    allow_natural_repeat=True, natural_repeat_cases=natural_cases,
+                    ordinary_request_ids=[f"ordinary-{i}" for i in range(12)] if plan.get("phase_file") else []),
+                expected_keys=keys, records=records)))
 
     @contextmanager
     def server(current, effective, *, log_dir, lifecycle, native, quiet, command):
@@ -662,3 +664,179 @@ def test_compact_giant_errors_stay_bounded_without_mutating_evidence(letter):
     assert all(arm["status"] == "failed" and arm["release"] == "failed" for arm in summary["arms"])
     assert summary["report"] == report["report"]
     assert report == before
+
+
+@pytest.fixture
+def comprehensive_round(execution_round, monkeypatch):
+    from tools import service_client_wire, service_history_audit
+    state = execution_round
+    state.args.client_model_config = state.shared / "local-client.py"
+    state.controls = []
+    monkeypatch.setattr(service_history_audit, "audit_history", lambda *args: dict(
+        report=dict(status="completed", scope="CPU fixture"), protected={}))
+
+    def prepare(path, shared, history, cases, output, config):
+        bodies = {c["case"]: dict(model="qwen3.8", messages=[dict(role="user", content=c["prompt_sha256"])],
+                    stream=True, max_tokens=1024, temperature=.01, top_p=.95,
+                    chat_template_kwargs=dict(enable_thinking=False))
+                  for c in cases if c["category"] != "synthetic_state_control"}
+        if state.fault == "client_preflight":
+            raise RuntimeError("installed client unsupported")
+        if state.fault == "unsupported_numeric":
+            for body in bodies.values():
+                body["unsupported_sampling_option"] = True
+        return dict(status="completed", protected_sha256={}, comparison_contract=dict(client="fixture"),
+                    baseline_bodies_by_case=bodies)
+    monkeypatch.setattr(service_client_wire, "prepare_client", prepare)
+
+    def controls(plan, cases, config, directory):
+        state.controls.append(directory.name)
+        state.events.append((directory.name, "ordinary"))
+        assert json.loads((directory / "phase-control.json").read_text()) == dict(phase="ordinary", epoch=0)
+        assert not any(r["arm"] == directory.name for r in state.requests)
+        return dict(status="failed" if state.fault == "client_http" else "completed", forwarded_requests=12,
+                    report=str(directory / "ordinary-client/report.json"))
+    monkeypatch.setattr(service_client_wire, "run_client_controls", controls)
+    return state
+
+
+def test_comprehensive_ordinary_precedes_numerical_and_preserves_baseline(comprehensive_round):
+    state = comprehensive_round
+    state.run()
+    assert state.report["status"] == "completed"
+    assert len(state.controls) == 6 and len(state.requests) == 30
+    assert all(r["payload"]["max_tokens"] == 1024 and r["payload"]["top_p"] == .95
+               and "seed" not in r["payload"] for r in state.requests)
+    assert state.report["comparison_contract"]["client"] == {"client": "fixture"}
+    assert state.report["inputs_unchanged"] is True
+    for arm in state.report["arms"]:
+        assert arm["stages"]["ordinary"]["status"] == "completed"
+        assert arm["stages"]["numerical"]["status"] == "completed"
+        assert arm["route_identity"]["ordinary_bindings"]["status"] == "passed"
+
+
+@pytest.mark.parametrize("fault", ["capture_failed", "http"])
+def test_numerical_failure_keeps_ordinary_and_collects_distinct_arms(comprehensive_round, fault):
+    state = comprehensive_round
+    state.fault = fault
+    state.run()
+    assert state.controls == ["native_a", "old_a", "new_a"]
+    assert [a["name"] for a in state.launches] == state.controls
+    assert state.report["status"] == "failed" and state.report["inputs_unchanged"] is True
+    assert state.report["numerical_circuit_breaker"]["arm"] == "native_a"
+    assert len(state.report["withheld_arms"]) == 3
+    assert all(r["arm"] == "native_a" for r in state.requests)
+    first = state.report["arms"][0]
+    assert first["stages"]["ordinary"]["status"] == "completed"
+    assert first["failed_stage"] == "numerical"
+    if fault == "http":
+        assert "HTTP response failed" in first["error"]
+
+
+def test_ordinary_failure_stops_after_cleanup_without_masking_error(comprehensive_round):
+    state = comprehensive_round
+    state.fault = "client_http"
+    with pytest.raises(RuntimeError, match="service/client identity failure"):
+        state.run()
+    assert len(state.launches) == 1 and not state.requests
+    assert "ordinary AISBench" in state.report["arms"][0]["error"]
+    assert state.report["inputs_unchanged"] is True
+    assert state.report["arms"][0]["release"]["status"] == "passed"
+
+
+def test_cpu_client_failure_starts_no_service(comprehensive_round):
+    state = comprehensive_round
+    state.fault = "client_preflight"
+    with pytest.raises(RuntimeError, match="installed client unsupported"):
+        state.run()
+    assert not state.launches and state.report["inputs_unchanged"] is True
+
+
+def test_unsupported_numerical_adaptation_does_not_discard_ordinary(comprehensive_round):
+    state = comprehensive_round
+    state.fault = "unsupported_numeric"
+    state.run()
+    assert state.controls == ["native_a", "old_a", "new_a"]
+    assert not state.requests
+    assert state.report["numerical_preflight"]["status"] == "blocked"
+    assert state.report["status"] == "partial"
+
+
+def test_secondary_identity_error_preserves_primary_failure():
+    arm = {}
+    roundtrip.record_failure(arm, ValueError("input_ids missing"), "numerical")
+    roundtrip.record_failure(arm, "worker request bindings absent", "ordinary_bindings")
+    assert arm["error"] == "ValueError: input_ids missing" and arm["failed_stage"] == "numerical"
+    assert len(arm["errors"]) == 2
+
+
+def test_ordinary_bindings_reject_mismatched_rank_request_sets():
+    values = {str(i): dict(metadata=dict(ordinary_request_ids=["a", "b"])) for i in range(4)}
+    assert roundtrip.ordinary_bindings(values, {"forwarded_requests": 2}, 4)["status"] == "passed"
+    values["3"]["metadata"]["ordinary_request_ids"] = ["a", "c"]
+    assert roundtrip.ordinary_bindings(values, {"forwarded_requests": 2}, 4)["status"] == "failed"
+    values["3"]["metadata"]["ordinary_request_ids"] = ["a", "b"]
+    values["4"] = values.pop("0")
+    assert roundtrip.ordinary_bindings(values, {"forwarded_requests": 2}, 4)["status"] == "failed"
+
+
+def test_startup_failure_keeps_primary_and_verifies_inputs(comprehensive_round, monkeypatch):
+    from tools import service_probe
+    state = comprehensive_round
+    @contextmanager
+    def failed_server(*args, **kwargs):
+        kwargs["lifecycle"]["cleanup_complete"] = True
+        raise RuntimeError("fixture model startup failed before health")
+        yield
+    monkeypatch.setattr(service_probe, "managed_server", failed_server)
+    with pytest.raises(RuntimeError, match="startup failed before health"):
+        state.run()
+    assert not state.controls and not state.requests
+    assert len(state.report["arms"]) == 1
+    assert state.report["arms"][0]["error"] == "RuntimeError: fixture model startup failed before health"
+    assert state.report["inputs_unchanged"] is True
+
+
+def test_final_verification_failure_retains_original_error(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.write_text("before")
+    report = {"status": "running"}
+    def failing_execute(args, output, target, context):
+        context["protected"] = {str(source): roundtrip.probe.sha(source)}
+        source.write_text("after")
+        raise RuntimeError("first HTTP failure")
+    monkeypatch.setattr(roundtrip, "_execute", failing_execute)
+    with pytest.raises(RuntimeError, match="first HTTP failure"):
+        roundtrip.execute(None, tmp_path, report)
+    assert report["inputs_unchanged"] is False
+    assert report["error"] == "RuntimeError: first HTTP failure"
+    assert "protected input changed" in report["errors"][-1]["error"]
+
+
+def test_ordinary_comparison_reports_text_changes_without_rescoring():
+    def arm(name, text):
+        rows = [dict(case=str(i), prompt_sha256=str(i), success=True, prediction=text,
+                     model_postprocessed_text="The correct answer is (B)") for i in range(4)]
+        return dict(name=name, stages=dict(ordinary=dict(status="completed")),
+                    route_identity=dict(status="passed", ordinary_bindings=dict(status="passed")),
+                    client_controls=dict(modes={mode: dict(status="completed", client=dict(rows=rows))
+                        for mode in ("as_configured", "disabled", "enabled")}))
+    rows = roundtrip.ordinary_comparisons([arm("native_a", "long thinking"), arm("old_a", "different thinking")])
+    contrast = next(r for r in rows if r["left"] == "native_a" and r["right"] == "old_a")
+    assert contrast["compared"] == 4 and contrast["prediction_changes"] == 4 and contrast["postprocessed_changes"] == 0
+    assert "accuracy" not in contrast
+
+
+def test_compact_budget_keeps_client_results_when_detailed_comparisons_are_large():
+    modes = {mode: dict(status="completed", finish_reasons={"length": 1, "stop": 3},
+        render_statuses={"observed": 4}, output_audit=dict(n=4, nonempty_region_before_end=2,
+            token_count_vs_cap={"unknown": 0}, output_forms={"required_answer_sentence": 2}))
+        for mode in ("as_configured", "disabled", "enabled")}
+    report = dict(status="failed", inputs_unchanged=True, report="/shared/report.json",
+        arms=[dict(name=name, status="completed", coverage={}, client_controls=dict(modes=modes)) for name, _ in roundtrip.ARMS],
+        ordinary_comparisons=[dict(status="completed", compared=4, prediction_changes=2,
+            postprocessed_changes=0, reason="x"*1000) for _ in range(100)])
+    result = roundtrip.compact(report)
+    assert len(json.dumps(result, ensure_ascii=True)) < 24000
+    assert result["client_mode_counts"][0]["modes"]["as_configured"]["length"] == 1
+    assert result["ordinary_comparisons"]["compared"] == 400

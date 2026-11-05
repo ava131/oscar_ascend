@@ -1,4 +1,4 @@
-"""Archive #163/#174/#180: opt-in, bounded service numerical observation.
+"""Archive #163/#174/#180/#181/#182: opt-in, bounded service numerical observation.
 
 Imported by an isolated diagnostic bootstrap, never the production entry point.
 Runner seams stay outside target graph execution. Module copies must actually
@@ -9,18 +9,89 @@ It is an interventional prefix test, not a natural generation/quality run.
 from __future__ import annotations
 
 import atexit
+import ast
 import functools
 import hashlib
 import importlib.abc
 import importlib.machinery
+import inspect
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import textwrap
 
 
 TARGET = "vllm_ascend.worker.model_runner_v1"
+
+# Reviewed native method bodies, not whole-file/version guesses. In this
+# contract NPU preprocessing delegates to GPU preprocessing when PCP == 1.
+# GPU preprocessing embeds its current device ID staging buffer even for a
+# text-only request on a multimodal-capable model. Unknown bodies remain
+# unsupported for numerical embedding provenance; ordinary HTTP is unaffected.
+_TEXT_EMBEDDING_BODIES = {
+    "NPUModelRunner._preprocess": "9a1e6979bf7431b3c4614470a043158a040ac5e9d621607b575eb06e00f0c86b",
+    "GPUModelRunner._preprocess": "27db1f4501e11dd24079d9a87d3da72567dd896e84962122b994cbb8038845c9",
+    "GPUModelRunner._prepare_mm_inputs": "d0112e86811c658645dc18e87acfc88e49b4c86ce2853651b7d475a371430c7e",
+}
+
+
+def _semantic_ast(value):
+    # Archive #180: ast.dump changes empty optional fields across Python
+    # versions. Only nonempty semantic fields contribute to source contracts.
+    if isinstance(value, ast.AST):
+        return {"kind": type(value).__name__, **{
+            key: _semantic_ast(item) for key, item in ast.iter_fields(value)
+            if item is not None and item != []}}
+    if isinstance(value, list):
+        return [_semantic_ast(item) for item in value]
+    return value
+
+
+def _method_source(method):
+    record = dict(signature=str(inspect.signature(method)))
+    try:
+        source = textwrap.dedent(inspect.getsource(method))
+        node = ast.parse(source).body[0]
+        record.update(source_path=inspect.getsourcefile(method),
+                      source_sha256=hashlib.sha256(source.encode()).hexdigest(),
+                      body_sha256=digest(_semantic_ast(node.body)))
+    except (OSError, TypeError, SyntaxError, AttributeError) as error:
+        record["source_error"] = f"{type(error).__name__}: {error}"
+    return record
+
+
+def forward_input_adapter(cls, original_forward):
+    """Attest supported seams without importing another model/backend."""
+    methods = {}
+    for owner in cls.__mro__:
+        for name in ("_preprocess", "_prepare_mm_inputs"):
+            if name in owner.__dict__:
+                methods[f"{owner.__name__}.{name}"] = _method_source(owner.__dict__[name])
+    verified = all(methods.get(name, {}).get("body_sha256") == expected
+                   for name, expected in _TEXT_EMBEDDING_BODIES.items())
+    return dict(schema_version=1, forward=_method_source(original_forward),
+                preprocess_methods=methods,
+                text_embedding_source_contract="verified" if verified else "unsupported",
+                source_contract="native_text_embedding_staging_v1",
+                scope="argument binding and native preprocessing source; device execution is separately observed")
+
+
+def tensor_description(value):
+    if value is None:
+        return None
+    return dict(type=type(value).__name__,
+                shape=list(value.shape) if hasattr(value, "shape") else None,
+                dtype=str(getattr(value, "dtype", "unknown")),
+                device=str(getattr(value, "device", "unknown")))
+
+
+def _same_staging_view(value, staging, count):
+    return (value is not None and staging is not None and value.ndim == staging.ndim
+            and tuple(value.shape) == (count, *staging.shape[1:])
+            and value.device == staging.device and value.dtype == staging.dtype
+            and value.data_ptr() == staging.data_ptr() and value.stride() == staging.stride())
 
 
 def digest(value):
@@ -64,6 +135,9 @@ def validate_plan(value):
         raise ValueError("allow_natural_repeat must be a boolean")
     if value.get("allow_natural_repeat", False) and value["mode"] != "force":
         raise ValueError("natural repeat requires a verified forced-prefix pass")
+    if "phase_file" in value and (not isinstance(value["phase_file"], str)
+                                   or not value["phase_file"] or not Path(value["phase_file"]).is_absolute()):
+        raise ValueError("phase_file must be an explicit absolute path")
     cases = value.get("cases", [])
     if not 1 <= len(cases) <= 8:
         raise ValueError("trace requires one to eight cases")
@@ -174,6 +248,14 @@ class Collector:
         self.boundary_coverage = {}
         self.pending_state = None
         self.active_scheduler = None
+        self.control_phase = "numerical" if "phase_file" not in plan else None
+        self.control_epoch = None
+        self.phase_observations = []
+        self.ordinary_request_ids = set()
+        self.preprocessed_inputs = None
+        self.input_adapter = {}
+        self.input_observation_count = 0
+        self.last_input_diagnostic = None
         self.identity = runtime_identity()
         atexit.register(self.flush)
         self.flush()
@@ -209,6 +291,12 @@ class Collector:
                 completion=completion, skipped_records=skipped,
                 allow_natural_repeat=self.plan.get("allow_natural_repeat", False),
                 natural_repeat_cases=self.natural_request_cases,
+                ordinary_request_ids=sorted(self.ordinary_request_ids),
+                ordinary_request_scope="scheduled worker request IDs observed while capture and forcing are bypassed",
+                phase_observations=self.phase_observations,
+                forward_input_adapter=self.input_adapter,
+                input_observation_count=self.input_observation_count,
+                last_input_diagnostic=self.last_input_diagnostic,
                 natural_repeat_scope="one later request per case bypasses forcing and numerical recording; HTTP completion verified by caller",
                 raw_output_token_ids=self.outputs, forced_counts=self.forced_counts,
                 raw_output_snapshot_scope="manifest checkpoint; latest raw emitted IDs in raw-output-token-ids.json",
@@ -226,6 +314,113 @@ class Collector:
     def fail(self, error):
         self.errors.append(f"{type(error).__name__}: {error}")
         self.flush()
+
+    def start_execute(self, scheduler_output):
+        """Read the controller gate once, before any model or sampler work.
+
+        The controller atomically changes this file only after its preceding
+        HTTP stage completed. A missing/invalid file is never treated as an
+        ordinary request. The selected phase persists through sample_tokens.
+        """
+        self.context = None
+        self.preprocessed_inputs = None
+        path = self.plan.get("phase_file")
+        if path is not None:
+            control = json.loads(Path(path).read_bytes())
+            if (not isinstance(control, dict) or set(control) != {"phase", "epoch"}
+                    or control["phase"] not in {"ordinary", "numerical"}
+                    or type(control["epoch"]) is not int or control["epoch"] < 0):
+                raise ValueError("invalid controller phase/epoch")
+            phase, epoch = control["phase"], control["epoch"]
+            if self.control_epoch is not None and (epoch < self.control_epoch
+                    or (epoch == self.control_epoch and phase != self.control_phase)):
+                raise ValueError("controller phase epoch regressed or changed without an epoch advance")
+            if self.control_epoch != epoch:
+                self.phase_observations.append(dict(phase=phase, epoch=epoch))
+            self.control_phase, self.control_epoch = phase, epoch
+            scheduled = getattr(scheduler_output, "num_scheduled_tokens", None)
+            if not isinstance(scheduled, dict):
+                raise ValueError("phase isolation requires actual scheduled request IDs")
+            req_ids = set(scheduled)
+            if any(not isinstance(req_id, str) or not req_id for req_id in req_ids):
+                raise ValueError("invalid scheduled worker request ID")
+            if phase == "ordinary":
+                # No prompt matching, single-request assumption, forced output,
+                # or numerical capture applies to the ordinary AIS stage.
+                self.ordinary_request_ids.update(req_ids)
+            elif req_ids & self.ordinary_request_ids:
+                raise ValueError("ordinary request still scheduled after numerical phase transition")
+            self.flush()
+        self.active_scheduler = scheduler_output
+
+    def observe_preprocess(self, scheduler, padded, result):
+        if self.control_phase != "numerical":
+            return
+        # Native _preprocess returns exactly these six values. Keep references
+        # to the returned tensors and device staging, never reconstructed IDs.
+        self.preprocessed_inputs = dict(scheduler=scheduler, padded=padded,
+            result=result, ids=getattr(getattr(self.runner, "input_ids", None), "gpu", None),
+            embeds=getattr(getattr(self.runner, "inputs_embeds", None), "gpu", None))
+
+    def observe_input_form(self, runner, padded, input_ids, positions, inputs_embeds, intermediate_tensors, real):
+        parallel = getattr(getattr(runner, "vllm_config", None), "parallel_config", None)
+        config = getattr(runner, "model_config", None)
+        diagnostic = dict(index=self.input_observation_count, request_ids=real,
+            control_phase=self.control_phase, epoch=self.control_epoch,
+            padded_tokens=padded,
+            scheduled_tokens=getattr(self.active_scheduler, "total_num_scheduled_tokens", None),
+            per_request_scheduled_tokens=getattr(self.active_scheduler, "num_scheduled_tokens", None),
+            input_ids=tensor_description(input_ids), positions=tensor_description(positions),
+            inputs_embeds=tensor_description(inputs_embeds), intermediate_tensors_present=intermediate_tensors is not None,
+            staging_ids=tensor_description(getattr(getattr(runner, "input_ids", None), "gpu", None)),
+            staging_embeds=tensor_description(getattr(getattr(runner, "inputs_embeds", None), "gpu", None)),
+            pcp_size=getattr(runner, "pcp_size", None), dcp_size=getattr(runner, "dcp_size", None),
+            pipeline_parallel_size=getattr(parallel, "pipeline_parallel_size", None),
+            supports_mm_inputs=getattr(runner, "supports_mm_inputs", None),
+            enable_prompt_embeds=getattr(runner, "enable_prompt_embeds", None),
+            is_encoder_decoder=getattr(config, "is_encoder_decoder", None))
+        evidence = self.root / f"input-form-{self.input_observation_count:06d}.json"
+        self.input_observation_count += 1
+        evidence.write_text(json.dumps(diagnostic, separators=(",", ":"), allow_nan=False))
+        self.last_input_diagnostic = dict(diagnostic, path=evidence.name)
+
+    def resolve_input_ids(self, runner, input_ids, positions, inputs_embeds, intermediate_tensors, request, n, padded):
+        if input_ids is not None:
+            return input_ids, "forward.input_ids"
+        # This is a supported input form, not a fallback for invalid/short IDs.
+        # It is intentionally unavailable for arbitrary soft/multimodal inputs.
+        if self.input_adapter.get("text_embedding_source_contract") != "verified":
+            raise ValueError("text-derived embeddings require verified native preprocessing source")
+        parallel = getattr(getattr(runner, "vllm_config", None), "parallel_config", None)
+        if (getattr(runner, "pcp_size", None) != 1 or getattr(runner, "dcp_size", None) != 1
+                or getattr(parallel, "pipeline_parallel_size", None) != 1
+                or intermediate_tensors is not None):
+            raise ValueError("embedding token provenance does not support context/pipeline parallel handoff")
+        if (getattr(runner, "supports_mm_inputs", None) is not True
+                or getattr(runner, "enable_prompt_embeds", None) is not False
+                or getattr(getattr(runner, "model_config", None), "is_encoder_decoder", None) is not False
+                or getattr(request, "prompt_embeds", None) is not None
+                or getattr(request, "mm_features", None) != []
+                or getattr(self.active_scheduler, "scheduled_encoder_inputs", None) != {}):
+            raise ValueError("embedding token provenance requires a verified text-only request")
+        prepared = self.preprocessed_inputs
+        if (prepared is None or prepared["scheduler"] is not self.active_scheduler
+                or prepared["padded"] != padded or not isinstance(prepared["result"], tuple)
+                or len(prepared["result"]) != 6 or prepared["result"][0] is not None
+                or prepared["result"][1] is not inputs_embeds
+                or prepared["result"][2] is not positions or prepared["result"][3] is not None):
+            raise ValueError("embeddings do not bind to this execute call's native preprocessing result")
+        staging_ids = getattr(getattr(runner, "input_ids", None), "gpu", None)
+        staging_embeds = getattr(getattr(runner, "inputs_embeds", None), "gpu", None)
+        if (staging_ids is not prepared["ids"] or staging_embeds is not prepared["embeds"]
+                or not _same_staging_view(inputs_embeds, staging_embeds, padded)):
+            raise ValueError("embeddings do not match current native device staging storage")
+        if (staging_ids is None or staging_ids.ndim != 1 or inputs_embeds.ndim != 2
+                or positions is None or staging_ids.device != inputs_embeds.device
+                or positions.device != inputs_embeds.device or n > staging_ids.shape[0]
+                or n > inputs_embeds.shape[0]):
+            raise ValueError("actual scheduled token extent exceeds model input storage or devices differ")
+        return staging_ids, "native_preprocess.runner.input_ids.gpu"
 
     def attach_layers(self):
         import torch
@@ -266,9 +461,11 @@ class Collector:
             helper.install_boundaries(self, model)
         self.flush()
 
-    def begin(self, runner, num_tokens_padded, input_ids, positions):
+    def begin(self, runner, num_tokens_padded, input_ids, positions, *, inputs_embeds=None, intermediate_tensors=None):
         import torch
         self.context = None
+        if self.control_phase == "ordinary":
+            return
         # Dummy/capture forwards have no active real request; hook copies still
         # participate in capture, but their values are never called observations.
         req_ids = list(getattr(runner.input_batch, "req_ids", []))
@@ -276,9 +473,20 @@ class Collector:
         real = [r for r in req_ids if r in requests]
         if not real:
             return
+        self.observe_input_form(runner, num_tokens_padded, input_ids, positions, inputs_embeds,
+                                intermediate_tensors, real)
+        if self.control_phase != "numerical":
+            raise ValueError("real forward occurred before observing a controller phase")
         if len(real) != 1:
             raise ValueError("numerical trace requires one real request at a time")
+        if getattr(runner, "pcp_size", 1) != 1 or getattr(runner, "dcp_size", 1) != 1:
+            raise ValueError("numerical trace does not support context parallel token layouts")
+        parallel = getattr(getattr(runner, "vllm_config", None), "parallel_config", None)
+        if getattr(parallel, "pipeline_parallel_size", 1) != 1 or intermediate_tensors is not None:
+            raise ValueError("numerical trace does not support pipeline parallel handoff")
         req_id = real[0]
+        if (getattr(requests[req_id], "mm_features", []) or getattr(requests[req_id], "prompt_embeds", None) is not None):
+            raise ValueError("numerical trace requires text tokens, not multimodal or prompt embeddings")
         prompt = getattr(requests[req_id], "prompt_token_ids", None)
         if prompt is None:
             raise ValueError("runner request does not expose actual prompt token IDs")
@@ -314,9 +522,13 @@ class Collector:
         n = int(scheduled if scheduled is not None else getattr(forward, "num_actual_tokens", 0))
         if n <= 0:
             raise ValueError("actual scheduled token extent unavailable; do not infer it from padding")
-        if input_ids is None or positions is None or n > input_ids.shape[0] or n > positions.shape[-1]:
+        actual_ids, token_source = self.resolve_input_ids(runner, input_ids, positions, inputs_embeds,
+            intermediate_tensors, requests[req_id], n, int(num_tokens_padded))
+        if (actual_ids is None or actual_ids.ndim != 1 or actual_ids.dtype not in (torch.int32, torch.int64)
+                or positions is None or positions.ndim not in (1, 2) or n > int(num_tokens_padded)
+                or n > actual_ids.shape[0] or n > positions.shape[-1]):
             raise ValueError("actual scheduled token extent exceeds model input storage")
-        ids = input_ids[:n].detach().cpu().tolist()
+        ids = actual_ids[:n].detach().cpu().tolist()
         pos = positions[..., :n].detach().cpu().tolist()
         computed = int(runner.input_batch.num_computed_tokens_cpu[0])
         phase = "prefill" if computed < len(prompt) else "decode"
@@ -335,6 +547,7 @@ class Collector:
         evidence = self.root / f"forward-{self.forward_index:06d}.json"
         self.forward_index += 1
         evidence.write_text(json.dumps(dict(actual_input_token_ids=ids, positions=pos,
+            token_source=token_source, input_form=self.last_input_diagnostic,
             logical_metadata=logical), separators=(",", ":"), allow_nan=False))
         self.context["forward_evidence"] = dict(path=evidence.name,
             sha256=hashlib.sha256(evidence.read_bytes()).hexdigest())
@@ -509,11 +722,16 @@ def patch_runner(module, plan, root):
     if any(not callable(getattr(cls, name, None)) for name in required):
         raise ValueError("installed model runner lacks required diagnostic seams")
     original_load, original_forward, original_sample, original_sample_tokens, original_execute = (getattr(cls, name) for name in required)
+    forward_signature = inspect.signature(original_forward)
+    adapter = forward_input_adapter(cls, original_forward)
+    original_preprocess = getattr(cls, "_preprocess", None)
+    preprocess_signature = inspect.signature(original_preprocess) if original_preprocess is not None else None
 
     @functools.wraps(original_load)
     def load(runner, *args, **kwargs):
         result = original_load(runner, *args, **kwargs)
         collector = Collector(runner, plan, root)
+        collector.input_adapter = adapter
         runner._oscar_service_trace = collector
         try:
             collector.attach_layers()
@@ -523,18 +741,41 @@ def patch_runner(module, plan, root):
         return result
 
     @functools.wraps(original_forward)
-    def forward(runner, num_tokens_padded, input_ids=None, positions=None, *args, **kwargs):
+    def forward(runner, *args, **kwargs):
         collector = getattr(runner, "_oscar_service_trace", None)
-        if collector is None:
-            return original_forward(runner, num_tokens_padded, input_ids, positions, *args, **kwargs)
+        if collector is None or collector.control_phase == "ordinary":
+            return original_forward(runner, *args, **kwargs)
         try:
-            collector.begin(runner, num_tokens_padded, input_ids, positions)
-            result = original_forward(runner, num_tokens_padded, input_ids, positions, *args, **kwargs)
+            bound = forward_signature.bind(runner, *args, **kwargs)
+            bound.apply_defaults()
+            values = bound.arguments
+            collector.begin(runner, values["num_tokens_padded"], values.get("input_ids"), values.get("positions"),
+                            inputs_embeds=values.get("inputs_embeds"),
+                            intermediate_tensors=values.get("intermediate_tensors"))
+            result = original_forward(runner, *args, **kwargs)
             collector.end_forward()
             return result
         except BaseException as error:
             collector.fail(error)
             raise
+
+    if original_preprocess is not None:
+        @functools.wraps(original_preprocess)
+        def preprocess(runner, *args, **kwargs):
+            collector = getattr(runner, "_oscar_service_trace", None)
+            if collector is None or collector.control_phase != "numerical":
+                return original_preprocess(runner, *args, **kwargs)
+            try:
+                result = original_preprocess(runner, *args, **kwargs)
+                bound = preprocess_signature.bind(runner, *args, **kwargs)
+                bound.apply_defaults()
+                collector.observe_preprocess(bound.arguments["scheduler_output"],
+                                             bound.arguments["num_input_tokens"], result)
+                return result
+            except BaseException as error:
+                collector.fail(error)
+                raise
+        cls._preprocess = preprocess
 
     @functools.wraps(original_sample)
     def sample(runner, logits, spec_decode_metadata):
@@ -564,10 +805,14 @@ def patch_runner(module, plan, root):
     @functools.wraps(original_execute)
     def execute(runner, scheduler_output, *args, **kwargs):
         collector = getattr(runner, "_oscar_service_trace", None)
-        if collector is not None:
-            collector.active_scheduler = scheduler_output
         try:
+            if collector is not None:
+                collector.start_execute(scheduler_output)
             return original_execute(runner, scheduler_output, *args, **kwargs)
+        except BaseException as error:
+            if collector is not None and (not collector.errors or collector.errors[-1] != f"{type(error).__name__}: {error}"):
+                collector.fail(error)
+            raise
         finally:
             if collector is not None:
                 collector.active_scheduler = None

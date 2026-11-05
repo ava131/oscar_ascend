@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-05 native采集兼容与完整单轮检查（档案#182）：用户021420/020258两轮CPU审计通过后，四rank在首个16,384-token prefill被诊断observer拒绝，未完成PT臂。支持原生文本embedding的`input_ids=None`形态并保留设备ID来源/shape严格门，新增真实AISBench默认/false/true streaming控制先于数值采集，完整旧/新/latest历史输出按独立cohort记录。client接口先CPU stub验证；数值失败可在清理通过后补独立普通臂，保留首因/最终输入验证/合同字段差异。服务与client同容器，两个容器顺序任意先后、仅共享证据目录；生产candidate、PT/CANN/原评分/1024预算保持。仅本地主机验证，新NPU/图回放/模型质量/性能待用户执行，42个checkpoint不变。见[新轮次及命令](service_precision_round_20261105.md#native-capture-failure-and-revised-round)。
+
 2026-11-05 单轮检查JSONL修复（档案#181）：用户015056/015137两次返回同一column146 JSONDecodeError、arms为空，尚未启动诊断NPU服务。新reader文本splitlines拆断合法Unicode分隔符，本地复现相同错误；改为LF字节分帧并对同份bytes认证/解析，原文本/评分/PT/生产配置保持。补阶段checkpoint、源文件/物理record/行列及终端+落盘traceback，真正坏JSON或hash变化仍失败。236项CPU检查通过（其中新增8项），shell/CLI/diff检查通过；尚未真机重试，不能声称该次远端文件已直接复核或accuracy gap已修复。交付同一CPU+NPU两容器顺序任意先后命令，无新增十轮评测。42个稳定checkpoint不变。见[失败与修复](service_precision_round_20261105.md#jsonl-preparation-failure-and-repair-2026-11-05)。
 
 2026-11-05 单轮服务检查交付：新增独立`check_service_precision`入口，CPU+NPU、两容器各一次、顺序但任意先后。按用户确认的candidate命令解析本地配置，六个native/OLD/NEW及重复服务、相同实际token前缀/位置/逻辑metadata的分层/GDN/OSCAR数值采集，另有每臂四题普通不强制输出检查。CPU侧核查完整已保存评测的thinking控制证据、输出格式、记录token数与finish reason，并对照官方LongBenchv2/AISBench说明；无结束marker不当作截断，thinking未知不默认关闭。生产candidate/CANN/PT拟合/原评分/1024预算保持。只有本地CPU测试；新NPU/图回放/质量/性能未验收，42个稳定checkpoint不变。见[范围与完整命令](service_precision_round_20261105.md)。

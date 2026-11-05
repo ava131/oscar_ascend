@@ -1,4 +1,4 @@
-"""Archive #175/#180/#181: one opt-in numerical diagnostic round, not a benchmark.
+"""Archive #175/#180/#181/#182: one opt-in service diagnostic round, not a benchmark.
 
 Preserves saved install_serve argv; six sequential services compare native and
 authenticated OLD/NEW PTs with restart controls. Selected saved continuations
@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import traceback
 import uuid
@@ -83,6 +84,99 @@ def verify(protected):
         actual = list(pool.map(probe.sha, protected))
     if any(value != protected[path] for path, value in zip(protected, actual)):
         raise ValueError("protected input changed; later services withheld")
+
+
+def record_failure(target, error, stage):
+    """Keep the first failure; missing downstream evidence must not replace it."""
+    message = f"{type(error).__name__}: {error}" if isinstance(error, BaseException) else str(error)
+    target.setdefault("error", message)
+    target.setdefault("failed_stage", stage)
+    target.setdefault("errors", []).append(dict(stage=stage, error=message))
+    target["status"] = "failed"
+
+
+def phase_control(path, phase, epoch):
+    atomic_json(path, dict(phase=phase, epoch=epoch))
+
+
+def current_controls(server, arm, cases, config, client_plan, client_evidence, phase_path, numerical=True):
+    """Ordinary AISBench transport first; instrumentation enabled only afterwards."""
+    from tools.service_client_wire import run_client_controls
+    from tools.service_probe import request_with_deadline
+    stages = arm.setdefault("stages", {})
+    stages["ordinary"] = dict(status="running")
+    phase_control(phase_path, "ordinary", 0)
+    try:
+        result = run_client_controls(client_plan, cases, config, Path(arm["directory"]))
+        arm["client_controls"] = result
+        stages["ordinary"] = dict(status=result.get("status", "failed"), report=result.get("report"))
+        if result.get("status") != "completed":
+            raise RuntimeError("ordinary AISBench controls incomplete; see client-controls report")
+    except Exception as error:
+        stages["ordinary"].update(status="failed", error=str(error))
+        stages["numerical"] = dict(status="blocked", reason="ordinary controls failed")
+        record_failure(arm, error, "ordinary")
+        raise
+    if not numerical:
+        stages["numerical"] = dict(status="blocked", reason="prior numerical capture failed; ordinary evidence retained")
+        return
+    phase_control(phase_path, "numerical", 1)
+    stages["numerical"] = dict(status="running")
+    try:
+        for case in cases:
+            body = request_with_deadline(server, request_payload(config, case, client_evidence),
+                label=case["case"], timeout=config.get("phase_timeout_seconds", 1800), quiet=True)
+            if body.get("error") or len(body.get("choices", [])) != 1:
+                raise ValueError("diagnostic HTTP response failed")
+            usage, choice = body.get("usage", {}), body["choices"][0]
+            tokens = usage.get("completion_tokens")
+            if (usage.get("prompt_tokens") != len(case["prompt_token_ids"])
+                    or type(tokens) is not int or not 0 < tokens <= 1024
+                    or choice.get("finish_reason") not in {"length", "stop"}):
+                raise ValueError("diagnostic response token/termination contract differs")
+            arm["responses"][case["case"]] = dict(completion_tokens=tokens,
+                finish_reason=choice["finish_reason"], scope="forced-prefix diagnostic, not benchmark evidence")
+        stages["numerical"] = dict(status="responses_completed", scope="worker capture coverage checked separately")
+    except Exception as error:
+        stages["numerical"] = dict(status="failed", error=str(error))
+        record_failure(arm, error, "numerical")
+        raise
+
+
+def ordinary_bindings(values, controls, expected_ranks):
+    """Require every rank to have observed the same unforced request set."""
+    ids = {r: set(v.get("metadata", {}).get("ordinary_request_ids", [])) for r, v in values.items()}
+    count = controls.get("forwarded_requests")
+    valid = (type(count) is int and count > 0 and set(ids) == {str(i) for i in range(expected_ranks)}
+             and all(len(x) == count for x in ids.values())
+             and len({tuple(sorted(x)) for x in ids.values()}) == 1)
+    return dict(status="passed" if valid else "failed", expected_requests=count,
+        observed_counts={r: len(x) for r, x in ids.items()},
+        request_set_sha256={r: probe.digest(sorted(x)) for r, x in ids.items()},
+        scope="phase-gated unforced worker request counts and cross-rank identities; HTTP evidence saved separately")
+
+
+def rendered_suffixes(controls, tokenizer):
+    """Decode only server-returned token suffixes, never re-render as evidence."""
+    rows = []
+    for mode, result in controls.get("modes", {}).items():
+        for request in result.get("requests", []):
+            render = request.get("render") or {}
+            row = dict(mode=mode, request_sha256=request.get("request_sha256"),
+                status=render.get("status", "unavailable"), fields=[])
+            rows.append(row)
+            for field in render.get("fields", []):
+                item = dict(field)
+                if field.get("kind") == "tokens":
+                    try:
+                        suffix = tokenizer.decode(field["tail"], skip_special_tokens=False)
+                        item.update(decoded_suffix=suffix, ends_with_open_think=suffix.rstrip().endswith("<think>"),
+                            ends_with_empty_think=bool(re.search(r"<think>\s*</think>\s*$", suffix)),
+                            decoding_scope="server-rendered token suffix, decoded by the recorded local model tokenizer")
+                    except Exception as error:
+                        item["decoding_error"] = str(error)
+                row["fields"].append(item)
+    return rows
 
 
 def remap_prediction(path, report_dir):
@@ -223,6 +317,38 @@ def request_payload(config, case, client_plan):
     return result
 
 
+def adapt_numerical_client(tokenizer, cases, client_plan, config):
+    """Render the actual baseline messages; unsupported options block only capture."""
+    supported = {"temperature", "top_p", "top_k", "seed", "min_tokens", "ignore_eos", "stop", "stop_token_ids",
+                 "repetition_penalty", "presence_penalty", "frequency_penalty"}
+    framing = {"messages", "model", "stream", "stream_options", "max_tokens", "chat_template_kwargs", "n"}
+    bodies = client_plan["baseline_bodies_by_case"]
+    adapted, sampling = deepcopy(cases), None
+    for case in adapted:
+        if case["category"] == "synthetic_state_control":
+            continue
+        body = bodies[case["case"]]
+        unknown = set(body) - supported - framing
+        if unknown or body.get("max_tokens") != 1024 or body.get("n", 1) != 1:
+            raise ValueError("baseline options unsupported by numerical completion adapter: " + str(sorted(unknown)))
+        settings = {k: v for k, v in body.items() if k in supported}
+        if sampling is not None and sampling != settings:
+            raise ValueError("selected baseline requests differ in sampling settings")
+        sampling = settings
+        kwargs = body.get("chat_template_kwargs", {})
+        if not isinstance(kwargs, dict) or {"tokenize", "return_dict", "add_generation_prompt"} & set(kwargs):
+            raise ValueError("baseline template overrides conflict with diagnostic token identity")
+        prompt = tokenizer.apply_chat_template(body["messages"], tokenize=True,
+            add_generation_prompt=True, return_dict=False, **kwargs)
+        if not isinstance(prompt, list) or not prompt or any(type(t) is not int or t < 0 for t in prompt):
+            raise ValueError("baseline template did not return token IDs")
+        if len(prompt) + 1024 > config["max_model_len"]:
+            raise ValueError("baseline prompt exceeds unchanged model context; not truncated")
+        case["prompt_token_ids"] = prompt
+        case["numerical_prompt_scope"] = "local template applied to actual baseline client messages/options; server render evidence separate"
+    return adapted, dict(generation_settings=sampling or {}, request_settings={})
+
+
 def injection_directory(output):
     directory = output / "injection"
     directory.mkdir()
@@ -282,18 +408,101 @@ def comparisons(arms, output):
     return rows
 
 
+def ordinary_comparisons(arms, peer=None):
+    """Describe selected output equality without introducing another scorer."""
+    def responses(arm, mode):
+        if arm.get("stages", {}).get("ordinary", {}).get("status") != "completed":
+            return {}
+        if arm.get("route_identity", {}).get("ordinary_bindings", {}).get("status") != "passed":
+            return {}
+        if arm.get("route_identity", {}).get("status") != "passed":
+            return {}
+        result = arm.get("client_controls", {}).get("modes", {}).get(mode, {})
+        if result.get("status") != "completed":
+            return {}
+        return {row["case"]: row for row in result.get("client", {}).get("rows", []) if row.get("success") is True}
+
+    def contrast(left, right, left_mode, right_mode):
+        lrows, rrows = responses(left, left_mode), responses(right, right_mode)
+        keys = sorted(lrows.keys() & rrows.keys())
+        pairs = []
+        for key in keys:
+            a, b = lrows[key], rrows[key]
+            if a.get("prompt_sha256") != b.get("prompt_sha256"):
+                continue
+            pairs.append(dict(case=key,
+                prediction_equal=a.get("prediction") == b.get("prediction"),
+                postprocessed_equal=a.get("model_postprocessed_text") == b.get("model_postprocessed_text")))
+        return dict(left=left["name"], right=right["name"], left_mode=left_mode, right_mode=right_mode,
+            compared=len(pairs), status="completed" if len(pairs) == 4 else "partial",
+            prediction_changes=sum(not p["prediction_equal"] for p in pairs),
+            postprocessed_changes=sum(not p["postprocessed_equal"] for p in pairs), pairs=pairs,
+            scope="selected client text equality; no scoring or quality acceptance")
+
+    rows, by_name = [], {a["name"]: a for a in arms}
+    if peer is not None:
+        for other in peer:
+            if other["name"] in by_name:
+                if other.get("matrix_sha256") != by_name[other["name"]].get("matrix_sha256"):
+                    rows.append(dict(left=other["name"], right=other["name"], status="failed",
+                                     compared=0, reason="saved PT arm identity mismatch"))
+                    continue
+                for mode in ("as_configured", "disabled", "enabled"):
+                    rows.append(contrast(other, by_name[other["name"]], mode, mode))
+        return rows
+    for arm in arms:
+        for mode in ("disabled", "enabled"):
+            rows.append(contrast(arm, arm, "as_configured", mode))
+    for left, right in (("native_a", "old_a"), ("native_a", "new_a"), ("old_a", "new_a"),
+                        ("native_a", "native_b"), ("old_a", "old_b"), ("new_a", "new_b")):
+        if left in by_name and right in by_name:
+            for mode in ("as_configured", "disabled", "enabled"):
+                rows.append(contrast(by_name[left], by_name[right], mode, mode))
+    return rows
+
+
 def compact(report):
     rows = []
     for arm in report.get("arms", []):
-        rows.append({k: arm[k] for k in ("name", "matrix_sha256", "status", "error", "coverage", "route_identity") if k in arm} |
+        rows.append({k: arm[k] for k in ("name", "matrix_sha256", "status", "error", "failed_stage", "stages", "coverage", "route_identity") if k in arm} |
                     dict(cleanup=arm.get("server", {}).get("cleanup_complete"),
                          release=arm.get("release", {}).get("status"),
+                         client_controls={k: arm.get("client_controls", {}).get(k) for k in
+                             ("status", "report", "forwarded_requests", "by_mode")},
                          natural_output={k: arm.get("natural_output_audit", {}).get(k) for k in
                              ("n", "finish_reasons", "recorded_completion_tokens", "output_forms", "reasoning_marker_states")}))
+        rows[-1]["client_controls"]["by_mode"] = {mode: {
+            "status": data.get("status"), "finish_reasons": data.get("finish_reasons"),
+            "termination": data.get("termination"), "render_statuses": data.get("render_statuses"),
+            "first_wire_thinking_controls": (data.get("requests") or [{}])[0].get("thinking_controls"),
+            "output_audit": {k: data.get("output_audit", {}).get(k) for k in
+                ("n", "token_count_vs_cap", "recorded_completion_tokens", "output_forms", "reasoning_marker_states")}}
+            for mode, data in arm.get("client_controls", {}).get("modes", {}).items()}
+        for mode, data in rows[-1]["client_controls"]["by_mode"].items():
+            suffixes = [r for r in arm.get("server_rendered_suffixes", []) if r["mode"] == mode]
+            data["server_prompt_suffixes"] = dict(observed=sum(r["status"] == "observed" for r in suffixes),
+                open_think=sum(any(f.get("ends_with_open_think") is True for f in r["fields"]) for r in suffixes),
+                empty_think=sum(any(f.get("ends_with_empty_think") is True for f in r["fields"]) for r in suffixes))
     value = {k: deepcopy(report[k]) for k in ("status", "phase", "error", "error_context", "error_traceback", "service_checkout", "devices", "port", "benchmark_endpoint",
-        "comparison_identity", "comparisons", "cross_environment", "cross_environment_status", "inputs_unchanged", "report", "output_audit") if k in report}
+        "comparison_identity", "comparisons", "cross_environment", "cross_environment_status", "inputs_unchanged", "report", "output_audit",
+        "historical_output_audit", "numerical_circuit_breaker", "withheld_arms", "input_verification", "missing_details") if k in report}
+    if "contract_review" in report:
+        value["contract_review_report"] = str(Path(report["report"]).with_name("contract-review.json"))
+        review = report["contract_review"]
+        value["contract_review"] = {k: review.get(k) for k in ("compatible", "incompatible", "invalid")}
+        value["contract_review"]["differences"] = [dict(report=r["report"], status=r["status"],
+            fields=[d["path"] for d in r.get("differences", [])[:8]]) for r in review.get("reports", [])[-8:]]
+    if "ordinary_comparisons" in report:
+        value["ordinary_comparisons"] = [{k: v for k, v in r.items() if k not in {"pairs", "scope"}}
+                                         for r in report["ordinary_comparisons"]]
+    if "cross_environment_ordinary" in report:
+        value["cross_environment_ordinary"] = [dict(other_report=row["other_report"],
+            comparisons=[{k: v for k, v in r.items() if k not in {"pairs", "scope"}} for r in row["comparisons"]])
+            for row in report["cross_environment_ordinary"]]
+    if "numerical_preflight" in report:
+        value["numerical_preflight"] = report["numerical_preflight"]
     value.update(arms=rows, max_tokens=1024, controlled_prefix_tokens=report.get("trace_budget", 128),
-        scope="instrumented forced-prefix numerical diagnostic; not original sampling or benchmark acceptance",
+        scope="selected service controls and numerical diagnostic; original benchmark/scorer unchanged; no quality acceptance",
         quality_acceptance="not_measured", performance="not_measured")
     # Never truncate a failure or arrays midway; keep full evidence on disk.
     if len(json.dumps(value)) > 24000:
@@ -319,6 +528,23 @@ def compact(report):
         return item
     value = bounded(value)
     if len(json.dumps(value, ensure_ascii=True)) > 24000:
+        client_counts = []
+        for arm in report.get("arms", []):
+            modes = {}
+            for mode, data in arm.get("client_controls", {}).get("modes", {}).items():
+                audit = data.get("output_audit", {})
+                finishes = data.get("finish_reasons") or {}
+                forms = audit.get("output_forms") or {}
+                renders = data.get("render_statuses") or {}
+                modes[mode] = dict(status=data.get("status"), n=audit.get("n"),
+                    length=finishes.get("length", 0), stop=finishes.get("stop", 0), unknown_finish=finishes.get("unknown", 0),
+                    unknown_token_count=(audit.get("token_count_vs_cap") or {}).get("unknown", 0),
+                    nonempty_region_before_end=audit.get("nonempty_region_before_end"),
+                    required_answer_sentence=forms.get("required_answer_sentence", 0)+forms.get("post_think_required_answer_sentence", 0),
+                    render_observed=renders.get("observed", 0),
+                    render_missing=sum(count for key, count in renders.items() if key != "observed"))
+            client_counts.append(dict(arm=arm["name"], modes=modes))
+        contrasts = report.get("ordinary_comparisons", []) + [c for r in report.get("cross_environment_ordinary", []) for c in r["comparisons"]]
         value = dict(status=report.get("status"), phase=report.get("phase"), report=report.get("report"),
             error_traceback=report.get("error_traceback"),
             error=str(report.get("error", ""))[:160], devices=report.get("devices"), port=report.get("port"),
@@ -327,6 +553,15 @@ def compact(report):
             comparison_status_counts=dict(Counter(r["status"] for r in report.get("comparisons", []))),
             cross_environment_reports=len(report.get("cross_environment", [])),
             inputs_unchanged=report.get("inputs_unchanged"),
+            client_mode_counts=bounded(client_counts),
+            historical_cohorts={side: {k: row.get(k) for k in ("runs", "n", "recorded_token_count_coverage", "nonempty_region_before_end", "thinking_mode")}
+                for side, row in report.get("historical_output_audit", {}).get("cohorts", {}).items()},
+            contract_review={k: report.get("contract_review", {}).get(k) for k in ("compatible", "incompatible", "invalid")},
+            ordinary_comparisons=dict(contrasts=len(contrasts),
+                compared=sum(r.get("compared", 0) for r in contrasts),
+                prediction_changes=sum(r.get("prediction_changes", 0) for r in contrasts),
+                postprocessed_changes=sum(r.get("postprocessed_changes", 0) for r in contrasts),
+                scope="contrast totals overlap; not unique response counts or accuracy"),
             details="Summary reached its size budget; full evidence in report.json.", quality_acceptance="not_measured")
     return value
 
@@ -380,6 +615,33 @@ def launch_configuration(args, output):
 
 
 def execute(args, output, report):
+    """Verify protected inputs even when a service/capture stage raises."""
+    context = {}
+    try:
+        _execute(args, output, report, context)
+    finally:
+        primary = sys.exc_info()[1]
+        if context.get("protected") is not None:
+            try:
+                verify(context["protected"])
+                if context.get("model_identity") is not None:
+                    from tools.service_trace_identity import verify_model_identity
+                    verify_model_identity(context["model_identity"], full=True)
+                report["inputs_unchanged"] = True
+                report["input_verification"] = dict(status="completed", scope="all inputs registered before failure/completion")
+            except Exception as error:
+                report["inputs_unchanged"] = False
+                report["input_verification"] = dict(status="failed", error=str(error))
+                if primary is not None:
+                    record_failure(report, primary, report.get("phase"))
+                record_failure(report, error, "final_input_verification")
+                if primary is None:
+                    raise
+            finally:
+                atomic_json(output / "report.json", report)
+
+
+def _execute(args, output, report, context):
     from tools.accuracy_diagnosis import service_checkout, service_pythonpath, service_command, check_service_imports
     from tools.service_probe import managed_server, load_tokenizer, request_with_deadline, _assert_port_free
     from tools.target_cli import serve_argv, target_env
@@ -395,8 +657,13 @@ def execute(args, output, report):
     if config.get("diagnose_guard") or os.environ.get("OSCAR_STARTUP_CPU_THREADS"):
         raise ValueError("unset inherited startup/trap diagnostic overrides before this symmetric comparison")
     protected = dict(provenance["protected_sha256"])
+    context["protected"] = protected
+    report["protected_sha256"] = protected
+    comprehensive = bool(getattr(args, "client_model_config", None))
     helpers = [ROOT / "tools" / name for name in ("service_precision_round.py", "service_trace_runtime.py",
         "service_trace_boundaries.py", "service_trace_identity.py", "service_trace_compare.py", "service_output_audit.py")]
+    if comprehensive:
+        helpers += [ROOT / "tools" / name for name in ("service_client_wire.py", "service_history_audit.py", "service_contract_audit.py")]
     protected.update({str(p): probe.sha(p) for p in helpers})
     reused_helpers = ("accuracy_diagnosis.py", "accuracy_question_controls.py", "probe_model_regression.py",
         "collect_benchmark_regression.py", "accuracy_saved_benchmark.py", "service_probe.py", "target_cli.py",
@@ -409,9 +676,29 @@ def execute(args, output, report):
     protected.update(history["sources"])
     protected.update(evidence["protected"])
     report["benchmark_endpoint"] = evidence["endpoint"]
+    if comprehensive:
+        from tools.service_history_audit import audit_history
+        checkpoint(report, output, "historical_output_behavior")
+        historical_audit = audit_history(args.shared_dir, history, args.benchmark_report, output)
+        report["historical_output_audit"] = historical_audit["report"]
+        protected.update(historical_audit["protected"])
     checkpoint(report, output, "tokenizer_and_cases")
     tokenizer = load_tokenizer(config["model"])
     cases, rejected = prepare_cases(tokenizer, history, evidence, config)
+    client_plan = None
+    numerical_client = evidence["plan"]
+    if comprehensive:
+        from tools.service_client_wire import prepare_client
+        checkpoint(report, output, "actual_client_cpu_preflight")
+        client_plan = prepare_client(args.client_model_config, args.shared_dir, history, cases, output, config)
+        report["client_preflight"] = {k: v for k, v in client_plan.items() if k not in {"protected_sha256", "cases"}}
+        protected.update(client_plan.get("protected_sha256", {}))
+        try:
+            cases, numerical_client = adapt_numerical_client(tokenizer, cases, client_plan, config)
+            report["numerical_preflight"] = dict(status="completed", source="actual baseline request bodies")
+        except (KeyError, ValueError, TypeError) as error:
+            report["numerical_preflight"] = dict(status="blocked", reason=str(error),
+                action="ordinary streaming checks remain enabled; no guessed completion adaptation")
     trace_budget = min(128, *(len(c["forced_token_ids"]) for c in cases))
     steps = [s for s in STEPS if s < trace_budget]
     # Short direct answers remain usable; never force missing saved tokens or
@@ -439,8 +726,9 @@ def execute(args, output, report):
         prompt_instructions=prompt_flags, configuration_report=str(output / "thinking-output-audit.json"))
     atomic_json(output / "cases.json", dict(cases=cases, rejected=rejected))
     protected[str(output / "cases.json")] = probe.sha(output / "cases.json")
-    for case in cases:
-        request_payload(config, case, evidence["plan"])
+    if report.get("numerical_preflight", {}).get("status") != "blocked":
+        for case in cases:
+            request_payload(config, case, numerical_client)
     checkpoint(report, output, "service_build_and_imports")
     manifest = Path(os.environ.get("OSCAR_BUILD_MANIFEST", ROOT / "build/ascendc/build_manifest.json")).resolve(strict=True)
     build = read_json(manifest, protected)
@@ -470,6 +758,7 @@ def execute(args, output, report):
         protected.update({str(p): probe.sha(p) for p in (output / ("bundle-"+matrix)).rglob("*") if p.is_file()})
     checkpoint(report, output, "model_content_identity")
     model_identity = portable_model_identity(config["model"])
+    context["model_identity"] = model_identity
     atomic_json(output / "model-content-identity.json", model_identity)
     report["model_content_identity"] = dict(identity_sha256=model_identity["identity_sha256"],
         report=str(output / "model-content-identity.json"), scope=model_identity["scope"])
@@ -480,21 +769,36 @@ def execute(args, output, report):
         identity_config["model_resolution"] = {k: v for k,v in identity_config["model_resolution"].items() if k != "model"}
     comparison_identity = dict(config=identity_config, model=model_identity["identity_sha256"],
         cases=[dict(case=c["case"], prompt=probe.digest(c["prompt_token_ids"]), prefix=probe.digest(c["forced_token_ids"])) for c in cases],
-        request_settings=evidence["plan"].get("request_settings"), generation_settings=evidence["plan"].get("generation_settings"),
+        request_settings=numerical_client.get("request_settings"), generation_settings=numerical_client.get("generation_settings"),
         steps=steps, trace_budget=trace_budget, layers=LAYERS, arms=dict(ARMS),
         helper_sha256={p.name: protected[str(p)] for p in helpers})
     report["comparison_identity"] = probe.digest(comparison_identity)
     report["comparison_contract"] = comparison_identity
+    if comprehensive:
+        from tools.service_contract_audit import compare_previous_contracts
+        comparison_identity["client"] = client_plan["comparison_contract"]
+        comparison_identity["stage_order"] = ["ordinary", "numerical"]
+        report["comparison_identity"] = probe.digest(comparison_identity)
+        report["contract_review"] = compare_previous_contracts(args.shared_dir, comparison_identity,
+            report["comparison_identity"], exclude_report=output / "report.json")
+        atomic_json(output / "contract-review.json", report["contract_review"])
     report["instrumentation_policy"] = dict(
         startup_threads="symmetric historical native defaults; install_serve OSCAR-only CPU boost omitted",
-        requests="serial token-ID completions; not original AISBench chat/concurrency replay",
-        sampler="one forced saved-token prefix then ordinary repeat; graph/MTP settings retained",
+        requests=("actual AISBench streaming chat controls followed by token-ID numerical controls; selected serial requests, not full benchmark"
+                  if comprehensive else "serial token-ID completions; not original AISBench chat/concurrency replay"),
+        sampler=("ordinary baseline/false/true controls first, then forced saved-token prefix; graph/MTP retained"
+                 if comprehensive else "one forced saved-token prefix then ordinary repeat; graph/MTP settings retained"),
         graph_cache="isolated per arm to record new diagnostic device copies",
         scope="unchanged serve argv/config apart from explicit native/PT arms; diagnostic execution interventions disclosed")
     report["protected_sha256"] = protected
     injection = injection_directory(output)
     protected[str(injection / "sitecustomize.py")] = probe.sha(injection / "sitecustomize.py")
+    numerical_enabled = report.get("numerical_preflight", {}).get("status") != "blocked"
+    ordinary_completed = set()
     for name, matrix in ARMS:
+        if comprehensive and not numerical_enabled and matrix in ordinary_completed:
+            report.setdefault("withheld_arms", []).append(dict(name=name, reason="prior capture failed; distinct ordinary arm already collected"))
+            continue
         checkpoint(report, output, "service_" + name)
         verify(protected)
         verify_model_identity(model_identity, full=False)
@@ -508,7 +812,12 @@ def execute(args, output, report):
         effective = directory / "effective-config.json"
         atomic_json(effective, arm_config)
         trace_plan = directory / "trace-plan.json"
-        atomic_json(trace_plan, plan)
+        arm_plan = dict(plan)
+        phase_path = directory / "phase-control.json"
+        if comprehensive:
+            arm_plan["phase_file"] = str(phase_path)
+            phase_control(phase_path, "ordinary", 0)
+        atomic_json(trace_plan, arm_plan)
         protected.update({str(p): probe.sha(p) for p in (effective, trace_plan)})
         arm = dict(name=name, matrix_sha256=matrix, directory=str(directory), status="running", server={}, responses={})
         report.setdefault("arms", []).append(arm)
@@ -524,7 +833,10 @@ def execute(args, output, report):
                 with managed_server(arm_config, effective, log_dir=directory, lifecycle=arm["server"],
                     native=matrix is None, quiet=True,
                     command=service_command(checkout, effective, matrix is None, expected_argv)) as server:
-                    for case in cases:
+                    if comprehensive:
+                        current_controls(server, arm, cases, arm_config, client_plan, numerical_client, phase_path,
+                                         numerical=numerical_enabled)
+                    for case in ([] if comprehensive else cases):
                         payload = request_payload(config, case, evidence["plan"])
                         body = request_with_deadline(server, payload, label=case["case"],
                             timeout=config.get("phase_timeout_seconds", 1800), quiet=True)
@@ -543,7 +855,7 @@ def execute(args, output, report):
                     # collection, so these cannot seed its prefix cache.
                     from tools.service_output_audit import observe, summarize
                     natural_rows = []
-                    for case in cases:
+                    for case in ([] if comprehensive else cases):
                         if case["category"] == "synthetic_state_control":
                             continue
                         body = request_with_deadline(server, request_payload(config, case, evidence["plan"]),
@@ -560,11 +872,15 @@ def execute(args, output, report):
                         normalized = dict(prompt_sha256=case.get("prompt_sha256"), response_sha256=probe.digest(text),
                             finish_reason=choice["finish_reason"], completion_tokens=tokens)
                         natural_rows.append(observe(text, normalized, cap=1024))
-                    arm["natural_output_audit"] = dict(summarize(natural_rows),
-                        scope="unforced selected requests, same rendered prompts/settings; not historical wire replay or full benchmark")
+                    if not comprehensive:
+                        arm["natural_output_audit"] = dict(summarize(natural_rows),
+                            scope="unforced selected requests, same rendered prompts/settings; not historical wire replay or full benchmark")
             arm["status"] = "completed"
         except Exception as error:
-            arm.update(status="failed", error=f"{type(error).__name__}: {error}")
+            record_failure(arm, error, arm.get("failed_stage", "startup_or_request"))
+            trace = traceback.format_exc()
+            (directory / "error-traceback.log").write_text(trace)
+            print(trace, file=sys.stderr, flush=True)
         finally:
             arm["release"] = wait_for_release(config, before, log_dir=directory, timeout=30)
         traces = trace_directories(directory / "numerical")
@@ -575,13 +891,19 @@ def execute(args, output, report):
                 all(v is (matrix is not None) for v in flags.values()) else "failed",
             scope="worker enable flag; active boundary captures establish execution coverage separately")
         if arm["route_identity"]["status"] != "passed":
-            arm.update(status="failed", error="worker OSCAR enable identity is missing or differs from arm")
+            record_failure(arm, "worker OSCAR enable identity is missing or differs from arm", "route_identity")
         natural_cases = {c["case"] for c in cases if c["category"] != "synthetic_state_control"}
         natural_observed = {r: set(v.get("metadata", {}).get("natural_repeat_cases", {})) for r,v in values.items()}
-        arm["route_identity"]["natural_repeat"] = "passed" if len(natural_observed) == config["tensor_parallel_size"] and all(
-            names == natural_cases for names in natural_observed.values()) else "failed"
-        if arm["route_identity"]["natural_repeat"] != "passed":
-            arm.update(status="failed", error="natural output controls lack verified unforced worker request bindings")
+        if comprehensive:
+            binding = ordinary_bindings(values, arm.get("client_controls", {}), config["tensor_parallel_size"])
+            arm["route_identity"]["ordinary_bindings"] = binding
+            if binding["status"] != "passed":
+                record_failure(arm, "ordinary controls lack complete unforced worker bindings", "ordinary_bindings")
+        else:
+            arm["route_identity"]["natural_repeat"] = "passed" if len(natural_observed) == config["tensor_parallel_size"] and all(
+                names == natural_cases for names in natural_observed.values()) else "failed"
+            if arm["route_identity"]["natural_repeat"] != "passed":
+                record_failure(arm, "natural output controls lack verified unforced worker request bindings", "natural_repeat")
         arm["coverage"] = dict(ranks=sorted(traces), expected_ranks=config["tensor_parallel_size"],
             trace_statuses={r: v.get("status") for r,v in values.items()},
             families={r: v.get("metadata", {}).get("boundary_coverage", {}) for r,v in values.items()},
@@ -590,22 +912,56 @@ def execute(args, output, report):
                 v != "completed" for v in arm["coverage"]["trace_statuses"].values()):
             if arm["status"] == "completed":
                 arm["status"] = "partial"
+        if comprehensive:
+            stages = arm.setdefault("stages", {})
+            arm["server_rendered_suffixes"] = rendered_suffixes(arm.get("client_controls", {}), tokenizer)
+            for mode, result in arm.get("client_controls", {}).get("modes", {}).items():
+                for status, count in result.get("render_statuses", {}).items():
+                    if status != "observed" and count:
+                        report.setdefault("missing_details", []).append(dict(arm=name, mode=mode,
+                            detail="server rendered prompt", status=status, count=count))
+                unknown = result.get("output_audit", {}).get("token_count_vs_cap", {}).get("unknown", 0)
+                if unknown:
+                    report.setdefault("missing_details", []).append(dict(arm=name, mode=mode,
+                        detail="API completion token count", count=unknown, status="unknown"))
+            numeric_stage = stages.setdefault("numerical", dict(status="not_run"))
+            if numeric_stage["status"] == "responses_completed":
+                numeric_stage["status"] = ("completed" if len(traces) == config["tensor_parallel_size"]
+                    and all(v.get("status") == "completed" for v in values.values()) else "failed")
+                if numeric_stage["status"] == "failed":
+                    record_failure(arm, "numerical capture coverage incomplete; see per-rank errors", "numerical")
+            if stages.get("ordinary", {}).get("status") == "completed" and binding["status"] == "passed":
+                ordinary_completed.add(matrix)
+            if numeric_stage["status"] == "failed":
+                numerical_enabled = False
+                report["numerical_circuit_breaker"] = dict(arm=name, reason=arm.get("error"),
+                    action="skip remaining numerical captures; collect only missing distinct ordinary arms after cleanup")
         atomic_json(output / "report.json", report)
         if not arm["server"].get("cleanup_complete") or arm["release"]["status"] != "passed":
             raise RuntimeError("owned service cleanup/resource release failed; later arms withheld")
+        if comprehensive:
+            # Only a failed numerical stage may continue with distinct ordinary
+            # arms. Startup/client/route failure is not an instrumentation diagnosis.
+            if (arm.get("failed_stage") not in {None, "numerical"}
+                    or arm["route_identity"]["status"] != "passed"
+                    or binding["status"] != "passed"):
+                raise RuntimeError("service/client identity failure; later services withheld: " + arm.get("error", "unknown"))
+            continue
         if not traces:
             raise RuntimeError("no numerical capture; later expensive arms withheld")
         if arm["status"] == "failed" or any(v == "failed" for v in arm["coverage"]["trace_statuses"].values()):
             raise RuntimeError("service/capture failed; later expensive arms withheld")
     checkpoint(report, output, "final_input_verification")
-    verify(protected)
-    verify_model_identity(model_identity, full=True)
-    report["inputs_unchanged"] = True
+    # execute() verifies these in its finally block, including failures.
     checkpoint(report, output, "numerical_comparisons")
     report["comparisons"] = comparisons(report["arms"], output)
+    if comprehensive:
+        report["ordinary_comparisons"] = ordinary_comparisons(report["arms"])
     statuses = [a["status"] for a in report["arms"]] + [c["status"] for c in report["comparisons"]]
     report["status"] = ("failed" if "failed" in statuses else "completed" if all(s == "completed" for s in statuses)
         and len(report["comparisons"]) == 3*config["tensor_parallel_size"] else "partial")
+    if report.get("missing_details") and report["status"] == "completed":
+        report["status"] = "partial"
     cross = []
     from tools.service_trace_compare import compare_traces
     for other_path in sorted(args.shared_dir.glob("oscar-service-check-*/report.json")):
@@ -613,11 +969,23 @@ def execute(args, output, report):
             continue
         raw = other_path.read_bytes()
         other = json.loads(raw)
-        if other.get("comparison_identity") != report["comparison_identity"] or other.get("status") not in {"completed", "partial"}:
+        if other.get("comparison_identity") != report["comparison_identity"] or other.get("status") not in {"completed", "partial", "failed"}:
+            continue
+        if other.get("status") == "failed" and not comprehensive:
             continue
         if other.get("inputs_unchanged") is not True or probe.digest(other.get("comparison_contract")) != other["comparison_identity"]:
             raise ValueError("matching saved diagnostic report has invalid comparison identity/input receipt")
         old_arms = {a["name"]: a for a in other.get("arms", [])}
+        if comprehensive:
+            report.setdefault("cross_environment_ordinary", []).append(dict(other_report=str(other_path),
+                comparisons=ordinary_comparisons(report["arms"], other.get("arms", [])),
+                source_report_sha256=hashlib.sha256(raw).hexdigest()))
+            source_sha = hashlib.sha256(raw).hexdigest()
+            if probe.sha(other_path) != source_sha:
+                raise ValueError("saved cross-environment report changed during ordinary comparison")
+            protected[str(other_path)] = source_sha
+        if other.get("status") == "failed":
+            continue  # Ordinary successes retained; failed capture never paired numerically.
         rows = []
         for arm in report["arms"]:
             if arm["name"] not in old_arms:
@@ -658,6 +1026,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shared-dir", type=Path, required=True)
     parser.add_argument("--benchmark-report", type=Path, required=True)
+    parser.add_argument("--client-model-config", type=Path,
+        help="local AISBench model config; enables actual streaming client and all historical output checks")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--service-config", type=Path)
     selection.add_argument("--install-variant", choices=("candidate", "baseline"),
@@ -674,7 +1044,7 @@ def main(argv=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             execute(args, output, report)
         except BaseException as error:
-            report.update(status="failed", error=f"{type(error).__name__}: {error}")
+            record_failure(report, error, report.get("phase"))
             if isinstance(error, EvidenceJSONError):
                 report["error_context"] = error.context
             trace_path = output / "error-traceback.log"
@@ -682,8 +1052,6 @@ def main(argv=None):
             trace_path.write_text(trace)
             report["error_traceback"] = str(trace_path)
             print(trace, file=sys.stderr, flush=True)
-            if "changed" in str(error):
-                report["inputs_unchanged"] = False
         finally:
             atomic_json(output / "report.json", report)
             line = "SERVICE_CHECK_DONE " + json.dumps(compact(report), allow_nan=False)

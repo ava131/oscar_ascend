@@ -2,6 +2,9 @@
 
 ## 2026-11-05 单轮服务数值与输出检查
 
+- #182：native首个20,570-token请求在16,384 prefill步被诊断collector拒绝，四rank同报`actual scheduled token extent exceeds model input storage`，随后HTTP500；不是OSCAR核质量结论。原生文本embedding路径可合法`input_ids=None`，新observer按原forward签名及已核实preprocess来源绑定当前设备staging IDs，记录shape/extent后严格检查，不能clamp或从旧prompt补ID。真实embedding形态仍需本轮真机证据确认。
+- 新命令显式增加`--client-model-config`。每容器先CPU检查本地实际AISBench配置/接口与历史OLD/NEW/latest输出，再NPU普通streaming chat默认/false/true各4题、1024预算，随后数值采集。服务与client在同一容器，`/workspace`不假定跨容器共享；只有shared-dir共享。普通模式禁用强制/数据采集，预装图拷贝hook仍存在，不能作为生产性能测量。
+- 数值失败保留首因和普通证据，清理通过后只补尚未完成的native/OLD/NEW普通臂，停止数值重试和重复臂；启动/client身份/输入保持/清理失败停止后续服务。最终输入验证放finally。跨环境合同不兼容须列字段，不能按端口/卡号/执行顺序补版本；shared路径需agent事先确定并填完整命令，禁止脚本运行时询问。
 - #181：两容器回传JSONDecodeError且arms为空，诊断未进入NPU服务。新JSONL reader的文本splitlines可将合法字符串中的U+0085/U+2028/U+2029拆断，本地复现相同column146；改用LF字节分帧、同份原始字节hash与解析，保留严格失败，不重写证据。增加阶段、源路径/物理record/行列及实时和落盘traceback。远端原始失败文件未在本机读取，修复不等于模型质量恢复；CPU回归后交付相同两容器任意先后命令，不能要求额外十轮benchmark来验证reader。
 - 用户要求一次批量真机检查，已确认启动命令为`bash scripts/install_serve.sh --variant candidate`。新增独立`scripts/check_service_precision.sh`，CPU+NPU、两个服务容器各一次、顺序执行但任意容器先运行；共享目录必须显式传参，无运行时输入。卡号不作版本标签。正常candidate生产路径/评分/1024预算不改，agent不连接真机。
 - 检查包含native/OLD PT/NEW PT及重复控制、实际token前缀/位置/逻辑状态绑定的logits和层输出、GDN状态与OSCAR内部边界；强制保存文本前缀是显式诊断干预，不能冒充原采样/MTP接受行为或原AISBench协议。另做每臂四题不强制采样的普通请求，记录输出格式、API token数及finish reason。启动线程使用两臂对称原生默认值，不启用正常直启的OSCAR-only启动boost；graph配置保持，使用隔离编译缓存记录诊断拷贝。
