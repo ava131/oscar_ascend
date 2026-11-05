@@ -1,3 +1,11 @@
+# 2026-11-05 explicit non-thinking evaluation
+
+User now authorizes a separate full 127-question, ten-round evaluation with
+4096 output tokens and enable_thinking=false on both sides. Original AISBench
+scoring remains authoritative; this does not certify repair of the old1024 gap.
+See docs/longbench_non_thinking_20261105.md. Agent uses CPU tests only; user runs
+NPU service. Container order and physical IDs remain irrelevant to labels.
+
 # 当前工程约束
 
 ## 2026-11-05 单轮服务数值与输出检查

@@ -3,11 +3,13 @@
 Uses the user's original client command/configuration, adding only an isolated
 output directory. Original AISBench scores stay intact. A separate frozen
 final-answer scorer reads each run's raw predictions, with all 127 denominators.
-No server startup, PT changes, generation overrides, or automatic side labels.
+No server startup, PT changes, or automatic side labels. Explicit output-budget
+and thinking overrides create an isolated new evaluation protocol.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import copy
@@ -90,7 +92,7 @@ def metadata_from_dataset(dataset, samples, expected):
     return metadata
 
 
-def prepare(model_config, shared):
+def prepare(model_config, shared, max_out_len=1024, disable_thinking=False, output=None):
     """CPU preflight using the actual installed client's config/dataset loader."""
     model_config = model_config.resolve(strict=True)
     if model_config.parts[-5:] != ("benchmark", "configs", "models", "vllm_api", "vllm_api_stream_chat.py"):
@@ -162,8 +164,39 @@ def prepare(model_config, shared):
         url = urlsplit(model["url"])
         endpoint["url_without_credentials_or_query"] = dict(scheme=url.scheme, host=url.hostname,
                                                              port=url.port, path=url.path)
+    effective_config = None
+    if max_out_len != 1024 or disable_thinking:
+        if output is None or max_out_len < 1:
+            raise ValueError("positive output limit and isolated output directory required")
+        from tools.service_client_wire import mode_config
+        from ais_bench.benchmark.registry import ICL_RETRIEVERS
+        loaded = build_dataset_from_cfg(copy.deepcopy(dataset))
+        retriever_cfg = copy.deepcopy(dataset["infer_cfg"]["retriever"])
+        retriever_cfg.update(dataset=loaded, prompt_template=dataset["infer_cfg"].get("prompt_template"),
+                             ice_template=dataset["infer_cfg"].get("ice_template"))
+        reader = ICL_RETRIEVERS.build(retriever_cfg).dataset_reader
+        limits = reader.get_max_out_len()
+        if limits is not None and any(v and v != max_out_len for v in limits):
+            raise ValueError("dataset output budgets conflict with requested limit")
+        baseline_config = output / "source-client.py"
+        cfg.dump(str(baseline_config))
+        cfg = Config.fromfile(str(baseline_config), format_python_code=False)
+        model = cfg.models[0]
+        modified = mode_config(model, "disabled" if disable_thinking else "as_configured")
+        modified["max_out_len"] = max_out_len
+        for container in (modified.setdefault("generation_kwargs", {}), modified["generation_kwargs"].get("extra_body", {})):
+            for key in ("max_tokens", "max_completion_tokens", "max_new_tokens"):
+                if key in container:
+                    container[key] = max_out_len
+        cfg.models = [modified]
+        effective_config = str(output / "effective-client.py")
+        cfg.dump(effective_config)
+        reloaded = Config.fromfile(effective_config, format_python_code=False)
+        if canonical(reloaded.models) != canonical(cfg.models):
+            raise ValueError("effective configuration round-trip changed model settings")
+        hashes[effective_config] = sha(effective_config)
     return dict(client_root=str(client_root), command=command, model_config=str(model_config), endpoint=endpoint,
-        max_out_len=1024, requests_per_run=127, runs=RUNS, profile=profile, metadata=metadata,
+        max_out_len=max_out_len, disable_thinking=disable_thinking, effective_config=effective_config, requests_per_run=127, runs=RUNS, profile=profile, metadata=metadata,
         protected_sha256=hashes, policy=final.POLICY,
         client_config_sha256=collector.digest(canonical(dict(models=cfg.models, datasets=cfg.datasets))),
         question_set_sha256=collector.digest(metadata),
@@ -186,8 +219,8 @@ def score_run(directory, plan):
     config_files = [p for p in directory.rglob("*.py") if "configs" in p.relative_to(directory).parts]
     limits = [r["value"] for p in config_files for r in collector.python_settings(p.read_text())
               if r["key"] == "max_out_len" and r.get("literal")]
-    if not limits or any(limit != 1024 for limit in limits):
-        raise ValueError("saved AISBench config does not confirm max_out_len=1024")
+    if not limits or any(limit != plan.get("max_out_len", 1024) for limit in limits):
+        raise ValueError("saved AISBench config does not confirm requested max_out_len")
     candidates = sorted(p for p in directory.rglob("*") if p.is_file() and
                         "predictions" in p.relative_to(directory).parts and p.suffix in (".json", ".jsonl"))
     if len(candidates) != 1:
@@ -242,6 +275,11 @@ def score_run(directory, plan):
         statuses=dict(Counter(r["corrected"]["status"] for r in details)),
         finish_reasons=dict(Counter(r["corrected"]["finish_reason"] or "unknown" for r in details)),
         details=details)
+    if plan.get("disable_thinking"):
+        result["corrected_metrics"] = None
+        for key in ("accepted_answers", "invalid_or_missing_answers", "answer_coverage", "statuses"):
+            result.pop(key, None)
+        result["strict_policy_applicability"] = "inapplicable to non-thinking protocol; original AISBench metrics authoritative"
     atomic_json(directory / "corrected-score.json", result)
     return {k: v for k, v in result.items() if k != "details"}
 
@@ -251,6 +289,8 @@ def summarize(runs):
         return {}
     result = {}
     for policy in ("original_metrics", "corrected_metrics"):
+        if not all(isinstance(r.get(policy), dict) for r in runs):
+            continue
         top = sorted(range(len(runs)), key=lambda i: (-runs[i][policy]["accuracy"], i))[:3]
         result[policy] = dict(mean={k: sum(r[policy][k] for r in runs)/len(runs) for k in METRICS},
             top3_by_accuracy_runs=[i+1 for i in top],
@@ -266,7 +306,7 @@ def execute(plan, output):
     with lock_path.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         report = dict(status="running", runs=[], planned_runs=RUNS, questions_per_run=127,
-            max_out_len=1024, policy=final.POLICY["name"],
+            max_out_len=plan.get("max_out_len", 1024), disable_thinking=plan.get("disable_thinking", False), policy="original_aisbench" if plan.get("disable_thinking") else final.POLICY["name"],
             client_config_sha256=plan["client_config_sha256"],
             endpoint=plan.get("endpoint"),
             question_set_sha256=plan["question_set_sha256"],
@@ -278,10 +318,35 @@ def execute(plan, output):
                 verify_inputs(plan)
                 directory = output / f"round-{index+1:02d}"
                 directory.mkdir()
-                command = [plan["command"], *CLIENT_ARGS, "--work-dir", str(directory / "aisbench")]
+                client_args = [plan["effective_config"], "--debug"] if plan.get("effective_config") else CLIENT_ARGS
+                command = [plan["command"], *client_args, "--work-dir", str(directory / "aisbench")]
                 atomic_json(directory / "command.json", dict(argv=command, cwd=plan["client_root"]))
-                phase = run_phase(f"longbench_{index+1:02d}", command, cwd=Path(plan["client_root"]),
-                    log_dir=directory, timeout=7200, grace=30, heartbeat=60)
+                with ExitStack() as stack:
+                    proxy = None
+                    if plan.get("effective_config"):
+                        from tools.service_client_wire import RecordingProxy
+                        from mmengine.config import Config
+                        cfg = Config.fromfile(plan["effective_config"], format_python_code=False)
+                        model = cfg.models[0]
+                        if model.get("url") or model.get("enable_ssl"):
+                            raise ValueError("wire recording requires the configured local HTTP endpoint")
+                        proxy = stack.enter_context(RecordingProxy(directory / "wire",
+                            target=(model["host_ip"], int(model["host_port"])),
+                            benchmark_cap=plan["max_out_len"], disable_thinking=plan["disable_thinking"]))
+                        model.update(host_ip="127.0.0.1", host_port=proxy.port)
+                        round_config = directory / "effective-client.py"
+                        cfg.dump(str(round_config))
+                        command[1] = str(round_config)
+                        atomic_json(directory / "command.json", dict(argv=command, cwd=plan["client_root"], upstream=plan["endpoint"]))
+                    phase = run_phase(f"longbench_{index+1:02d}", command, cwd=Path(plan["client_root"]),
+                        log_dir=directory, timeout=7200, grace=30, heartbeat=60)
+                if proxy is not None:
+                    atomic_json(directory / "wire-summary.json", dict(attempts=len(proxy.records),
+                        unique_questions=len(proxy.seen), rejected=proxy.rejected,
+                        finish_reasons=dict(Counter(str(r.get("wire", {}).get("finish_reason")) for r in proxy.records))))
+                    verified = {r["messages_sha256"] for r in proxy.records if not r.get("error") and r.get("wire", {}).get("termination") == "verified"}
+                    if proxy.rejected or len(proxy.seen) != 127 or verified != proxy.seen:
+                        raise ValueError("wire coverage or transport verification failed; see wire evidence")
                 if phase.returncode or phase.timed_out or not phase.cleanup_complete:
                     raise RuntimeError(f"round {index+1} client failed: rc={phase.returncode}, timeout={phase.timed_out}, cleanup={phase.cleanup_complete}")
                 verify_inputs(plan)
@@ -309,6 +374,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-config", type=Path)
     parser.add_argument("--shared-dir", type=Path)
+    parser.add_argument("--max-out-len", type=int, default=1024)
+    parser.add_argument("--disable-thinking", action="store_true")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--status", action="store_true", help="CPU-only readout of saved rerun progress/results")
     parser.add_argument("--worker-plan", type=Path, help=argparse.SUPPRESS)
@@ -348,13 +415,21 @@ def main(argv=None):
             return 1
     if not args.model_config or not args.shared_dir:
         parser.error("--model-config and --shared-dir are required; no interactive prompts")
+    if args.max_out_len != 1024 or args.disable_thinking:
+        from tools.service_client_wire import _normal_interpreter
+        command = shutil.which("ais_bench")
+        if not command:
+            parser.error("ais_bench is not on PATH")
+        interpreter = _normal_interpreter(command)
+        if os.path.abspath(sys.executable) != os.path.abspath(interpreter):
+            os.execv(interpreter, [interpreter, "-m", "tools.rerun_longbenchv2", *sys.argv[1:]])
     shared = args.shared_dir.resolve(strict=True)
     if not shared.is_dir():
         parser.error("--shared-dir must be a directory")
-    plan = prepare(args.model_config, shared)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     output = shared / f"oscar-longbench-rerun-{stamp}-{uuid.uuid4().hex[:8]}"
     output.mkdir()
+    plan = prepare(args.model_config, shared, args.max_out_len, args.disable_thinking, output)
     atomic_json(output / "plan.json", plan)
     if args.background:
         log = output / "console.log"
@@ -364,7 +439,7 @@ def main(argv=None):
                 start_new_session=True, env=dict(os.environ, PYTHONUNBUFFERED="1"))
         atomic_json(output / "process.json", dict(pid=child.pid, console=str(log)))
         print("LONGBENCH_STARTED " + json.dumps(dict(pid=child.pid, runs=RUNS, questions=127,
-            max_out_len=1024, output=str(output), console=str(log), summary=str(output / "summary.txt"))), flush=True)
+            max_out_len=plan["max_out_len"], output=str(output), console=str(log), summary=str(output / "summary.txt"))), flush=True)
         return 0
     return execute(plan, output)
 

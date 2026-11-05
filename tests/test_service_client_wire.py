@@ -371,3 +371,17 @@ def test_portable_comparison_excludes_only_transport_placement(tmp_path, live_cl
     assert one["config_sha256"] != two["config_sha256"]
     assert one["endpoint"] != two["endpoint"]
     assert one["comparison_contract"] == two["comparison_contract"]
+
+
+def test_full_benchmark_proxy_allows_concurrency_retries_and_checks_protocol(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    with wire.RecordingProxy(tmp_path, benchmark_cap=4096, disable_thinking=True) as proxy:
+        bodies = [dict(body(i), max_tokens=4096) for i in range(8)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda b: request(proxy.port, b), bodies))
+        assert all(code == 200 for code, _ in results)
+        assert request(proxy.port, bodies[0])[0] == 200
+        assert len(proxy.records) == 9 and len(proxy.seen) == 8
+        wrong = dict(body(9), max_tokens=4096, chat_template_kwargs={'enable_thinking': True})
+        assert request(proxy.port, wrong)[0] == 409
+        assert request(proxy.port, body(10))[0] == 409

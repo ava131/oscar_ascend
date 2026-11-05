@@ -197,10 +197,11 @@ def render_summary(payload):
 
 class RecordingProxy:
     """Owned loopback proxy; generation bytes are forwarded unchanged exactly once."""
-    def __init__(self, directory, target=None, expected=None, model="qwen3.8", timeout=1800):
+    def __init__(self, directory, target=None, expected=None, model="qwen3.8", timeout=1800, benchmark_cap=None, disable_thinking=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.target, self.expected, self.model, self.timeout = target, expected, model, timeout
+        self.benchmark_cap, self.disable_thinking = benchmark_cap, disable_thinking
         self.records, self.rejected, self.seen = [], [], set()
         self.lock = threading.Lock()
         self.connections = set()
@@ -258,12 +259,14 @@ class RecordingProxy:
                     obj = json.loads(body)
                     key = digest(obj.get("messages"))
                     with owner.lock:
-                        if len(owner.seen) >= 4 or key in owner.seen:
+                        if owner.benchmark_cap is None and (len(owner.seen) >= 4 or key in owner.seen):
                             raise ValueError("generation retry/duplicate/budget blocked; no upstream request")
-                        if obj.get("max_tokens") != 1024 or obj.get("stream") is not True or obj.get("n", 1) != 1:
-                            raise ValueError("actual wire must be one streaming completion with max_tokens=1024")
+                        if obj.get("max_tokens") != (owner.benchmark_cap or 1024) or obj.get("stream") is not True or obj.get("n", 1) != 1:
+                            raise ValueError("actual wire output budget/stream/choice count mismatch")
                         if owner.expected is not None and (key not in owner.expected or obj != owner.expected[key]):
                             raise ValueError("wire payload changed since CPU preflight")
+                        if owner.disable_thinking and obj.get("chat_template_kwargs", {}).get("enable_thinking") is not False:
+                            raise ValueError("thinking=false missing from actual wire request")
                         owner.seen.add(key)
                         index = len(owner.records)
                         record = dict(index=index, messages_sha256=key, request_sha256=hashlib.sha256(body).hexdigest(),
@@ -273,7 +276,8 @@ class RecordingProxy:
                         owner.records.append(record)
                     Path(record["request"]).write_bytes(body)
                     if owner.target:
-                        record["render"] = owner.render(body, index)
+                        if owner.benchmark_cap is None or index == 0:
+                            record["render"] = owner.render(body, index)
                         owner.forward(self, body, record)
                     else:
                         data = _stub_bytes()

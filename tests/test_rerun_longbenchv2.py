@@ -204,3 +204,17 @@ def test_background_entry_detaches_real_worker_and_status_is_cpu_only(tmp_path):
     assert result.returncode == 0
     status = json.loads(result.stdout.split(" ", 1)[1])
     assert status["runs"][0]["status"] == "failed"
+
+
+def test_disabled_protocol_scores_original_without_post_think_requirement(tmp_path):
+    plan, rows = fixture(tmp_path)
+    plan.update(max_out_len=4096, disable_thinking=True)
+    for row in rows:
+        row['prediction'] = 'The correct answer is (A)'
+    _, cfg, _ = write_run(tmp_path / 'round', plan, rows)
+    cfg.write_text('models=[dict(max_out_len=4096)]')
+    result = runner.score_run(tmp_path / 'round', plan)
+    assert result['original_metrics']['accuracy'] == 100
+    assert result['corrected_metrics'] is None
+    assert 'answer_coverage' not in result
+    assert set(runner.summarize([result])) == {'original_metrics'}
