@@ -1,10 +1,16 @@
 # 当前工程约束
 
+## 2026-11-05 原AISBench质量门与十轮回传（最新澄清）
+
+- 用户明确要求修复vLLM服务在原LongBenchv2评测下的accuracy gap。验收使用原AISBench命令、原评分、全127题、双方1024输出预算和十轮/top3四指标；`oscar_final_answer_v1`仅为附加离线诊断，不替代原质量门，不以其较小gap宣称服务修复。
+- 用户回传`oscar-longbench-rerun-20261104T092509-e1f20193`已完成10轮，原mean accuracy=41.102362%、top3=43.044619%；历史OLD对应43.385827%/45.931759%，描述性差−2.283465/−2.887139个百分点。原口径仍未达标，不再为确认这个事实要求原样重跑十轮。报告端点为127.0.0.1:9090/qwen3.8；客户端报告未绑定实际server revision/PT，不按端口、容器顺序或设备组推断版本。
+- 后续修复应改变服务在冻结协议下的真实输出并通过原四指标复验；修改提取器、排除无最终答案的响应或提高输出预算都不能充作本任务修复。现有提取错误与选择样本完成性证据保留，但尚未定位全部服务质量差的数值/PT根因。见[最新回传](docs/accuracy_regression_20261031.md#full-rerun-returned-2026-11-05-original-benchmark-gap-remains)。
+
 ## 2026-11-04 全127题评测续行（最新用户选择）
 
 - 用户要求后续实际生成覆盖全部127题，而不是继续五题诊断或历史CPU分账；已确认独立benchmark客户端配置`max_out_len=1024`，并明确选择新一轮双方均保持1024，不采用4096方案。
 - 服务必须沿用用户通过`install_serve.sh`实际启动时的有效配置及显式参数；客户端另行运行。不得把服务`max_num_batched_tokens=16384`或`max_model_len=262144`当成单请求输出上限，也不得为了评测自动切换APC、MTP、graph、线程、PT或窗口。仅脚本默认值不足以证明现场有效配置。
-- 新评分在两侧应用同一`oscar_final_answer_v1`，保留原口径和全分母、缺失/未完成计零，并单独报告答案覆盖率；较小gap不等于恢复截断答案。原十轮/top3均值及accuracy/easy/hard/short四项门仍保持，单轮/平均总分不代替验收。
+- 附加诊断评分在两侧应用同一`oscar_final_answer_v1`，保留原口径和全分母、缺失/未完成计零，并单独报告答案覆盖率；较小gap不等于恢复截断答案。原AISBench评分仍用于十轮/top3均值及accuracy/easy/hard/short四项验收，单轮/平均总分或附加评分不代替验收。
 - 用户已找到1024设置，取消客户端搜索，并给出`ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug`及`/workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py`，说明通常执行十次。新增`scripts/rerun_longbenchv2.sh`运行原客户端十轮（只追加隔离work-dir），每轮独立从raw预测纠正评分并保留原分数；全127题、配置hash、原四指标复现检查失败即停。`--background`脱离终端，`--status`仅CPU查结果；真实服务保持已运行，客户端不切服务、不按顺序/卡号标旧新。客户端证据不单独证明server/PT身份，未自动签质量通过。44项CPU检查通过，NPU由用户运行；详见[完整命令](docs/final_answer_scoring_20261104.md#unattended-ten-run-command)。上述授权覆盖下文“不需全量重跑”的旧待办判断；不授权agent连接真机。
 
 ## 2026-11-04 最终答案评分修复（用户最新授权）

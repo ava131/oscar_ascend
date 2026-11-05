@@ -1,5 +1,14 @@
 # Corrected final-answer scoring (2026-11-04)
 
+**2026-11-05 acceptance clarification:** `oscar_final_answer_v1` is our local
+alternative scoring policy, not the user's original AISBench/LongBenchv2
+acceptance metric. The report field `corrected_metrics` describes an offline
+regrade of the same predictions; it does not mean corrected service outputs.
+Acceptance continues to use `original_metrics`, the unchanged 1,024-token
+client cap, all 127 questions, and the original ten-run/top-three four-metric
+requirement. The latest full rerun still has a gap; see the
+[returned original scores](accuracy_regression_20261031.md#full-rerun-returned-2026-11-05-original-benchmark-gap-remains).
+
 Archive #180. The user explicitly requested a fix after returning the `080634`
 completion inspection. That report repeats verification of the same sixty
 responses as `075444`; it is not another sixty model samples. The observed

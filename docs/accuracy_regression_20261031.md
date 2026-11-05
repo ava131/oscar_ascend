@@ -4,7 +4,63 @@ Archive #163/#174/#175/#176/#177/#178/#179/#180. Source/host investigation and s
 user-executed device diagnostics are recorded separately below. There is no
 accepted model-quality fix. Production behavior is unchanged.
 
-2026-11-04 latest: the user returned completed `082931` corrected scoring
+## Full rerun returned (2026-11-05): original benchmark gap remains
+
+The user returned `LONGBENCH_DONE` for
+`/softwarePlatform/l00918739/oscar-longbench-rerun-20261104T092509-e1f20193/report.json`:
+ten completed runs, 127 questions per run, `max_out_len=1024`, inputs unchanged.
+The endpoint is `127.0.0.1:9090`, model `qwen3.8`. Client config SHA256 is
+`87e4e12cf9998103a3fdbbbf9cb436a57675be686e5a7bfb025174f094c35beb`;
+question-set SHA256 is
+`525123d345a1289f253569445c3e12f389f8e6d87c07b02d5de5a63d1008ae5a`.
+These are user-returned summary facts, not a new local inspection of the
+machine's raw predictions or server process. Server revision and loaded PT
+are not established by this client report. Device IDs, port and execution
+order do not establish them.
+
+| Original AISBench metric | Historical OLD | Returned rerun | Difference (pp) |
+| --- | ---: | ---: | ---: |
+| Ten-run mean accuracy | 43.385827% | 41.102362% | -2.283465 |
+| Top-three mean accuracy | 45.931759% | 43.044619% | -2.887139 |
+| Top-three mean easy | 50.387597% | 53.488372% | +3.100775 |
+| Top-three mean hard | 43.650794% | 37.698413% | -5.952381 |
+| Top-three mean short | 45.931759% | 43.044619% | -2.887139 |
+
+The returned top three are runs 2/7/10, selected by overall accuracy; all
+four metrics use those same runs. The historical OLD selection and its tie
+rule are preserved in the Observed regression section below. This is a
+descriptive comparison against the recorded historical baseline, not a new
+seed-paired or authenticated same-service comparison. The original quality
+gap is still present; the report does not establish quality acceptance.
+
+The actual evaluation chain is AISBench request -> vLLM response -> AISBench
+postprocessing and evaluation. The rerun wrapper executes the user's original
+AISBench command ten times, adding only isolated work directories. It checks
+that independently reproduced original metrics match the saved AISBench
+results. `original_metrics` therefore reports that original evaluation.
+The additional `corrected_metrics` is computed afterward from the same raw
+responses by `oscar_final_answer_v1`. It is not used by vLLM, fed into PT
+calibration, or installed over the user's AISBench evaluator.
+
+The local alternative policy gave a mean of 21.496063% and a top-three mean
+of 22.834646% in this report. Those numbers do not repair the original result.
+Previous evidence that the permissive extractor reads letters from reasoning
+remains useful for diagnosis, but neither regrading those outputs nor the
+five-question 4,096-token experiment satisfies the fixed 1,024-token task.
+Delivering a usable answer within the agreed budget is part of service
+performance under that task. The numerical/PT cause of the remaining service
+gap is unresolved, and no production fix was delivered by the scoring work.
+
+Use the unchanged original AISBench metrics for subsequent acceptance.
+Keep the local policy as a separately named diagnostic only. Do not request
+another unchanged ten-run evaluation merely to confirm this already observed
+gap; a future acceptance rerun needs a concrete service change to evaluate.
+This update records the result and corrects the evaluation priority; it
+changes no service, scorer, client configuration, PT or kernel.
+
+## Earlier historical rescoring (2026-11-04)
+
+2026-11-04: the user returned completed `082931` corrected scoring
 after the partial `082822` export. All twenty historical runs/2,540 responses
 are covered, with unchanged inputs and no missing merged runs or errors.
 OLD/NEW strict final scores are 277/1270 (21.8110%) and 274/1270 (21.5748%):
