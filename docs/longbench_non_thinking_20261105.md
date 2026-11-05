@@ -42,3 +42,24 @@ python3 -m tools.inspect_saved_service_rounds \
 This reads saved rank errors, input diagnostics and disabled responses. The
 latest HTTP500 summaries alone do not establish their underlying worker error.
 No NPU execution is performed by the reader.
+
+## Managed startup and evaluation
+
+CPU+NPU, one container per invocation; run once per container sequentially,
+either container first. Stop any existing service on the configured port first.
+The wrapper refuses an occupied port and never kills an unrelated service.
+
+```bash
+bash scripts/serve_benchmark.sh \
+  --shared-dir /softwarePlatform/l00918739 \
+  --model-config /workspace/benchmark-3.1-20260119-master/ais_bench/benchmark/configs/models/vllm_api/vllm_api_stream_chat.py
+```
+
+This invokes the ordinary install_serve.sh --variant candidate, waits up to two
+hours for health, then runs ten full rounds with 4096 output tokens and thinking
+disabled. It binds the isolated client config to the launched service port,
+leaving installed client files unchanged. --config selects the service target;
+--rear-cards uses the normal launcher's explicit rear-card option. Both streams
+print live and are saved under oscar-managed-benchmark-*/. Ctrl-C or failure
+cleans owned client and service process groups. Existing services are not reused.
+Return LONGBENCH_DONE and MANAGED_BENCHMARK_DONE. This is not a performance test.

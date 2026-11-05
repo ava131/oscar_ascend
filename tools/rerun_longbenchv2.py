@@ -92,7 +92,7 @@ def metadata_from_dataset(dataset, samples, expected):
     return metadata
 
 
-def prepare(model_config, shared, max_out_len=1024, disable_thinking=False, output=None):
+def prepare(model_config, shared, max_out_len=1024, disable_thinking=False, output=None, service_port=None):
     """CPU preflight using the actual installed client's config/dataset loader."""
     model_config = model_config.resolve(strict=True)
     if model_config.parts[-5:] != ("benchmark", "configs", "models", "vllm_api", "vllm_api_stream_chat.py"):
@@ -184,6 +184,9 @@ def prepare(model_config, shared, max_out_len=1024, disable_thinking=False, outp
         model = cfg.models[0]
         modified = mode_config(model, "disabled" if disable_thinking else "as_configured")
         modified["max_out_len"] = max_out_len
+        if service_port is not None:
+            modified.update(host_ip="127.0.0.1", host_port=service_port, url="", enable_ssl=False)
+            endpoint = {k: modified.get(k) for k in ("host_ip", "host_port", "model")}
         for container in (modified.setdefault("generation_kwargs", {}), modified["generation_kwargs"].get("extra_body", {})):
             for key in ("max_tokens", "max_completion_tokens", "max_new_tokens"):
                 if key in container:
@@ -375,6 +378,7 @@ def main(argv=None):
     parser.add_argument("--model-config", type=Path)
     parser.add_argument("--shared-dir", type=Path)
     parser.add_argument("--max-out-len", type=int, default=1024)
+    parser.add_argument("--service-endpoint-port", type=int, help="explicit local service endpoint for managed launch")
     parser.add_argument("--disable-thinking", action="store_true")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--status", action="store_true", help="CPU-only readout of saved rerun progress/results")
@@ -429,7 +433,7 @@ def main(argv=None):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     output = shared / f"oscar-longbench-rerun-{stamp}-{uuid.uuid4().hex[:8]}"
     output.mkdir()
-    plan = prepare(args.model_config, shared, args.max_out_len, args.disable_thinking, output)
+    plan = prepare(args.model_config, shared, args.max_out_len, args.disable_thinking, output, args.service_endpoint_port)
     atomic_json(output / "plan.json", plan)
     if args.background:
         log = output / "console.log"
