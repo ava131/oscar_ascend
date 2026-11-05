@@ -1,6 +1,6 @@
 # Service numerical and output checks (2026-11-05)
 
-Archive #175/#180. The user requested one batch of checks to run on the real
+Archive #175/#180/#181. The user requested one batch of checks to run on the real
 machine, and confirmed `bash scripts/install_serve.sh --variant candidate`.
 The original ten-run LongBenchv2 gap remains unresolved. This entry collects
 evidence for a service fix; it neither replaces AISBench scoring nor changes
@@ -35,6 +35,35 @@ that directory's `summary.txt`; both summaries together fit the 65,535-character
 copy limit. No runtime questions or placeholder paths are required. An explicit
 `--service-config` can replace `--install-variant` for a different already
 confirmed launch; the agent must assemble that full command before execution.
+
+## JSONL preparation failure and repair (2026-11-05)
+
+The returned runs `20261105T015056-b53463c7` (port 9090) and
+`20261105T015137-5f065bea` (port 1010) both failed with
+`JSONDecodeError: Unterminated string starting at: line 1 column 146 (char 145)`.
+Both reported `arms=[]`: no diagnostic service arm started. Their
+`inputs_unchanged=null` is an uncompleted check, not evidence of changed inputs.
+
+Local reproduction found that the new prediction reader used decoded-text
+`splitlines()`. It splits U+0085/U+2028/U+2029 inside otherwise valid JSON
+strings. A valid JSONL fixture reproduced the exact reported column 146 error.
+The earlier successful benchmark reader framed records as bytes. The remote
+failing source file has not been inspected, so the matching reproduction does
+not establish which character was present in that file.
+
+The repaired reader splits only LF bytes, accepts CRLF without rewriting,
+and checks the hash of the same bytes it parses. It preserves Unicode prompt
+and response text and still rejects malformed/truncated records and changed
+inputs. JSON failures now report the source path, physical JSONL record,
+line and column. Phase checkpoints are printed and saved; a failure traceback
+is printed to the terminal and saved as `error-traceback.log`, with its path in
+`SERVICE_CHECK_DONE`. The original scorer, PTs, service settings and output cap
+are unchanged. This fixes a diagnostic preparation defect, not the accuracy gap.
+
+Retry the command above in both containers, sequentially in either order;
+no additional ten-run benchmark is needed for this repair. Preparation is CPU;
+the subsequent six service arms use NPU. The command still takes all paths as
+arguments and asks no runtime questions.
 
 ## What the batch checks
 
@@ -136,11 +165,15 @@ or establish how much of the original accuracy gap a service fix will recover.
 
 ## Validation and decision boundary
 
-Local validation passed **228 CPU tests** across the six new test modules,
+Local validation after the JSONL repair passed **236 CPU tests** across the six test modules,
 plus shell syntax, CLI help and diff checks. These fixtures cover actual-prefix binding, native sampler
 bookkeeping, bounded graph-copy hooks, GDN/storage index validation, source
 identity, unforced-repeat isolation, original-output audits and full six-arm
-orchestration including cleanup failures. No NPU, full graph replay, new model
+orchestration including cleanup failures. Eight added regressions cover real
+10×127 record parsing/scoring with Unicode separators, LF/CRLF JSONL and JSON,
+malformed records, hash rejection and main-entry failure reporting/lock release.
+The 10×127 fixture is synthetic CPU evidence, not a new benchmark run.
+No NPU, full graph replay, new model
 quality or performance acceptance has been run by the agent.
 
 **CPU-only; one local development environment, not both real containers:**

@@ -1,4 +1,4 @@
-"""Archive #175/#180: one opt-in numerical diagnostic round, not a benchmark.
+"""Archive #175/#180/#181: one opt-in numerical diagnostic round, not a benchmark.
 
 Preserves saved install_serve argv; six sequential services compare native and
 authenticated OLD/NEW PTs with restart controls. Selected saved continuations
@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import traceback
 import uuid
 
 from tools import probe_model_regression as probe
@@ -34,11 +35,47 @@ STEPS = [0, 1, 7, 15, 31, 63, 127]
 LAYERS = [0, 3, 4, 7, 8, 15, 23, 31, 35, 47, 55, 63]
 
 
+class EvidenceJSONError(ValueError):
+    """A malformed source stays an error, with its file/record identity."""
+
+    def __init__(self, path, error, record=None):
+        self.context = dict(path=str(path), format="JSONL" if record is not None else "JSON",
+            record=record, line=getattr(error, "lineno", None), column=getattr(error, "colno", None),
+            offset=getattr(error, "pos", getattr(error, "start", None)),
+            reason=getattr(error, "msg", str(error)))
+        location = f"{path}" + (f" JSONL physical record {record}" if record is not None else " JSON")
+        super().__init__(f"{location}: {error}")
+
+
+def parse_evidence_json(raw, path, json_lines=False):
+    """Frame JSONL on LF bytes, preserving Unicode separators inside strings.
+
+    JSON whitespace permits a trailing CR, so CRLF files need no rewriting.
+    str.splitlines() also splits U+0085/U+2028/U+2029, which are legal string
+    contents. Do not strip or repair those input characters or relax parsing.
+    """
+    def parse(record_bytes, number=None):
+        try:
+            return json.loads(record_bytes)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise EvidenceJSONError(path, error, number) from error
+    if json_lines:
+        return [parse(line, number) for number, line in enumerate(raw.split(b"\n"), 1)
+                if line.strip(b" \t\r")]
+    return parse(raw)
+
+
 def read_json(path, protected):
     path = Path(path).resolve(strict=True)
     raw = path.read_bytes()
     protected[str(path)] = hashlib.sha256(raw).hexdigest()
-    return json.loads(raw)
+    return parse_evidence_json(raw, path)
+
+
+def checkpoint(report, output, phase):
+    report["phase"] = phase
+    atomic_json(output / "report.json", report)
+    print("SERVICE_CHECK_PHASE " + phase, flush=True)
 
 
 def verify(protected):
@@ -80,12 +117,12 @@ def benchmark_evidence(report_path, history):
     counts, texts, seen_rounds, output_rows = Counter(), {}, set(), []
     for row in report["runs"]:
         path = remap_prediction(row["prediction"], report_path.parent)
-        if path in seen_rounds or probe.sha(path) != row["prediction_sha256"]:
+        raw = path.read_bytes()
+        if path in seen_rounds or hashlib.sha256(raw).hexdigest() != row["prediction_sha256"]:
             raise ValueError("duplicate or changed benchmark predictions")
         seen_rounds.add(path)
         protected[str(path)] = row["prediction_sha256"]
-        raw = path.read_text()
-        values = [json.loads(line) for line in raw.splitlines() if line.strip()] if path.suffix == ".jsonl" else json.loads(raw)
+        values = parse_evidence_json(raw, path, json_lines=path.suffix == ".jsonl")
         rows, seen, correct = list(collector.records(values)), set(), 0
         if len(rows) != 127:
             raise ValueError("selected rerun has missing raw responses")
@@ -253,7 +290,7 @@ def compact(report):
                          release=arm.get("release", {}).get("status"),
                          natural_output={k: arm.get("natural_output_audit", {}).get(k) for k in
                              ("n", "finish_reasons", "recorded_completion_tokens", "output_forms", "reasoning_marker_states")}))
-    value = {k: deepcopy(report[k]) for k in ("status", "error", "service_checkout", "devices", "port", "benchmark_endpoint",
+    value = {k: deepcopy(report[k]) for k in ("status", "phase", "error", "error_context", "error_traceback", "service_checkout", "devices", "port", "benchmark_endpoint",
         "comparison_identity", "comparisons", "cross_environment", "cross_environment_status", "inputs_unchanged", "report", "output_audit") if k in report}
     value.update(arms=rows, max_tokens=1024, controlled_prefix_tokens=report.get("trace_budget", 128),
         scope="instrumented forced-prefix numerical diagnostic; not original sampling or benchmark acceptance",
@@ -282,7 +319,8 @@ def compact(report):
         return item
     value = bounded(value)
     if len(json.dumps(value, ensure_ascii=True)) > 24000:
-        value = dict(status=report.get("status"), report=report.get("report"),
+        value = dict(status=report.get("status"), phase=report.get("phase"), report=report.get("report"),
+            error_traceback=report.get("error_traceback"),
             error=str(report.get("error", ""))[:160], devices=report.get("devices"), port=report.get("port"),
             arms=[{k: (str(r.get(k, ""))[:160] if k == "error" else bounded(r.get(k)))
                    for k in ("name", "status", "error", "cleanup", "release")} for r in rows],
@@ -348,6 +386,7 @@ def execute(args, output, report):
     from tools.npu_resources import read_npu_resources, wait_for_release
     from oscar_ascend.rotations import rotation_matrix_digest
     from tools.service_trace_identity import portable_model_identity, verify_model_identity
+    checkpoint(report, output, "configuration")
     config_path, config, provenance = launch_configuration(args, output)
     report.update(devices=config["devices"], port=config["port"], configuration_provenance=provenance)
     target_env(config)
@@ -363,11 +402,14 @@ def execute(args, output, report):
         "collect_benchmark_regression.py", "accuracy_saved_benchmark.py", "service_probe.py", "target_cli.py",
         "model_config.py", "serving_variants.py", "compile_cache.py")
     protected.update({str(ROOT / "tools" / name): probe.sha(ROOT / "tools" / name) for name in reused_helpers})
+    checkpoint(report, output, "historical_receipts")
     history = questions.historical(args.shared_dir)
+    checkpoint(report, output, "benchmark_evidence")
     evidence = benchmark_evidence(args.benchmark_report, history)
     protected.update(history["sources"])
     protected.update(evidence["protected"])
     report["benchmark_endpoint"] = evidence["endpoint"]
+    checkpoint(report, output, "tokenizer_and_cases")
     tokenizer = load_tokenizer(config["model"])
     cases, rejected = prepare_cases(tokenizer, history, evidence, config)
     trace_budget = min(128, *(len(c["forced_token_ids"]) for c in cases))
@@ -399,6 +441,7 @@ def execute(args, output, report):
     protected[str(output / "cases.json")] = probe.sha(output / "cases.json")
     for case in cases:
         request_payload(config, case, evidence["plan"])
+    checkpoint(report, output, "service_build_and_imports")
     manifest = Path(os.environ.get("OSCAR_BUILD_MANIFEST", ROOT / "build/ascendc/build_manifest.json")).resolve(strict=True)
     build = read_json(manifest, protected)
     checkout = service_checkout(ROOT, output, manifest)
@@ -414,6 +457,7 @@ def execute(args, output, report):
         target_env(config, dict(os.environ, PYTHONPATH=pythonpath, OSCAR_BUILD_MANIFEST=str(manifest))))
     protected.update({str(p): probe.sha(p) for p in (manifest, manifest.with_name("oscar_build_signature.json"))})
     protected.update({p: value for p, value in build["sha256"].items() if Path(p).is_file()})
+    checkpoint(report, output, "rotation_artifacts")
     source_paths = [args.shared_dir / f"oscar-{matrix}.pt" for matrix in (probe.OLD, probe.NEW)]
     import torch
     bundles = {}
@@ -424,6 +468,7 @@ def execute(args, output, report):
             raise ValueError("saved PT constants identity differs")
         bundles[matrix] = probe.repackage(artifact, output / ("bundle-"+matrix), config)
         protected.update({str(p): probe.sha(p) for p in (output / ("bundle-"+matrix)).rglob("*") if p.is_file()})
+    checkpoint(report, output, "model_content_identity")
     model_identity = portable_model_identity(config["model"])
     atomic_json(output / "model-content-identity.json", model_identity)
     report["model_content_identity"] = dict(identity_sha256=model_identity["identity_sha256"],
@@ -450,6 +495,7 @@ def execute(args, output, report):
     injection = injection_directory(output)
     protected[str(injection / "sitecustomize.py")] = probe.sha(injection / "sitecustomize.py")
     for name, matrix in ARMS:
+        checkpoint(report, output, "service_" + name)
         verify(protected)
         verify_model_identity(model_identity, full=False)
         directory = output / name
@@ -551,9 +597,11 @@ def execute(args, output, report):
             raise RuntimeError("no numerical capture; later expensive arms withheld")
         if arm["status"] == "failed" or any(v == "failed" for v in arm["coverage"]["trace_statuses"].values()):
             raise RuntimeError("service/capture failed; later expensive arms withheld")
+    checkpoint(report, output, "final_input_verification")
     verify(protected)
     verify_model_identity(model_identity, full=True)
     report["inputs_unchanged"] = True
+    checkpoint(report, output, "numerical_comparisons")
     report["comparisons"] = comparisons(report["arms"], output)
     statuses = [a["status"] for a in report["arms"]] + [c["status"] for c in report["comparisons"]]
     report["status"] = ("failed" if "failed" in statuses else "completed" if all(s == "completed" for s in statuses)
@@ -620,13 +668,20 @@ def main(argv=None):
         parser.error("--shared-dir must be an existing directory")
     output = args.shared_dir / ("oscar-service-check-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-"+uuid.uuid4().hex[:8])
     output.mkdir()
-    report = dict(status="running", report=str(output / "report.json"), inputs_unchanged=None, arms=[])
+    report = dict(status="running", phase="acquire_shared_lock", report=str(output / "report.json"), inputs_unchanged=None, arms=[])
     with (args.shared_dir / ".oscar-service-check.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             execute(args, output, report)
         except BaseException as error:
             report.update(status="failed", error=f"{type(error).__name__}: {error}")
+            if isinstance(error, EvidenceJSONError):
+                report["error_context"] = error.context
+            trace_path = output / "error-traceback.log"
+            trace = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+            trace_path.write_text(trace)
+            report["error_traceback"] = str(trace_path)
+            print(trace, file=sys.stderr, flush=True)
             if "changed" in str(error):
                 report["inputs_unchanged"] = False
         finally:

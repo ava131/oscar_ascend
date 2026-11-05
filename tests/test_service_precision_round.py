@@ -1,6 +1,7 @@
-"""Archive #180: evidence selection and one-round protocol remain explicit."""
+"""Archive #180/#181: evidence selection, JSONL framing and explicit protocol."""
 import json
 import os
+import re
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -122,6 +123,110 @@ def test_evidence_uses_raw_original_predictions(tmp_path, monkeypatch):
         roundtrip.benchmark_evidence(source, history)
 
 
+def unicode_benchmark_fixture(tmp_path, suffix=".jsonl", newline=b"\n"):
+    """Real prediction records and original scorer, without a model or NPU."""
+    from test_accuracy_score_audit import PROFILE
+
+    profile = deepcopy(PROFILE)
+    separators = "NEL\x85LS\u2028PS\u2029escaped\nline\rreturn"
+    history = dict(profile=profile, cases={})
+    rows, expected_texts, expected_counts = [], {}, {}
+    for index in range(127):
+        prompt = [dict(role="SYSTEM", prompt="Read " + separators),
+                  dict(role="HUMAN", prompt=f"Question {index}: " + separators)]
+        text = ("<think>Literal separators " + separators + " in analysis.</think>\n"
+                + f"The correct answer is ({'A' if index % 3 == 0 else 'B'})")
+        key = roundtrip.collector.digest(prompt)
+        history["cases"][key] = dict(prompt=prompt, gold="B")
+        rows.append(dict(prompt=prompt, gold=["B"], prediction=text,
+                         finish_reason="stop", usage=dict(completion_tokens=64)))
+        expected_texts[key] = (roundtrip.probe.digest(text), text)
+        expected_counts[key] = 0 if index % 3 == 0 else 10
+    plan = dict(profile=profile, max_out_len=1024,
+                client_config_sha256="client", question_set_sha256="questions")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    report = dict(status="completed", planned_runs=10, questions_per_run=127, max_out_len=1024,
+                  client_config_sha256="client", question_set_sha256="questions",
+                  endpoint=dict(host_ip="127.0.0.1", host_port=9090, model="qwen3.8"), runs=[])
+    for index in range(10):
+        path = tmp_path / f"raw-{index}{suffix}"
+        if suffix == ".jsonl":
+            data = newline.join(json.dumps(row, ensure_ascii=False).encode("utf-8") for row in rows) + newline
+        else:
+            data = json.dumps(rows, ensure_ascii=False, indent=2).encode("utf-8")
+        path.write_bytes(data)
+        report["runs"].append(dict(prediction=str(path), prediction_sha256=roundtrip.probe.sha(path),
+                                   original_metrics=dict(accuracy=100 * 84 / 127)))
+    source = tmp_path / "report.json"
+    source.write_text(json.dumps(report))
+    return source, history, report, expected_texts, expected_counts
+
+
+@pytest.mark.parametrize("suffix,newline", [
+    (".jsonl", b"\n"), (".jsonl", b"\r\n"), (".json", b"\n"),
+], ids=["jsonl-lf", "jsonl-crlf", "json-document"])
+def test_benchmark_unicode_separators_preserve_original_evidence(tmp_path, suffix, newline):
+    source, history, report, texts, counts = unicode_benchmark_fixture(tmp_path, suffix, newline)
+    protected = {str(path): roundtrip.probe.sha(path) for path in tmp_path.iterdir()}
+    result = roundtrip.benchmark_evidence(source, history)
+    assert result["protected"] == protected
+    assert result["texts"] == texts
+    assert result["counts"] == counts
+    assert result["endpoint"] == report["endpoint"]
+    assert sum(result["counts"].values()) == 840
+    audit = result["output_audit"]
+    assert audit["n"] == 1270
+    assert audit["finish_reasons"] == {"stop": 1270}
+    assert audit["recorded_completion_tokens"] == dict(min=64, max=64, mean=64)
+    assert audit["output_forms"] == {"post_think_required_answer_sentence": 1270}
+    assert audit["marker_counts"] == dict(no_end=0, with_start=1270, with_end=1270)
+    assert {str(path): roundtrip.probe.sha(path) for path in tmp_path.iterdir()} == protected
+    roundtrip.verify(result["protected"])
+
+
+@pytest.mark.parametrize("malformed", [
+    b'{"padding": "' + b"x" * 115 + b'", "prediction": "truncated',
+    b'{"prompt": "valid", "prediction": }',
+], ids=["truncated-string", "invalid-value"])
+def test_malformed_benchmark_jsonl_reports_physical_record_without_repair(tmp_path, malformed):
+    source, history, report, _, _ = unicode_benchmark_fixture(tmp_path)
+    path = Path(report["runs"][0]["prediction"])
+    records = path.read_bytes().split(b"\n")
+    records[6] = malformed
+    raw = b"\n".join(records)
+    path.write_bytes(raw)
+    report["runs"][0]["prediction_sha256"] = roundtrip.probe.sha(path)
+    source.write_text(json.dumps(report))
+    with pytest.raises(ValueError) as caught:
+        roundtrip.benchmark_evidence(source, history)
+    message = str(caught.value)
+    assert str(path) in message
+    assert re.search(r"record\D+7\b", message, re.IGNORECASE)
+    assert "line" in message.lower() and "column" in message.lower()
+    assert path.read_bytes() == raw
+
+
+def test_unicode_benchmark_hash_mismatch_is_not_hidden(tmp_path):
+    source, history, report, _, _ = unicode_benchmark_fixture(tmp_path)
+    path = Path(report["runs"][0]["prediction"])
+    raw = path.read_bytes() + b"\n"
+    path.write_bytes(raw)
+    with pytest.raises(ValueError, match="changed benchmark predictions"):
+        roundtrip.benchmark_evidence(source, history)
+    assert path.read_bytes() == raw
+
+
+def test_malformed_whole_json_reports_evidence_path(tmp_path):
+    source = tmp_path / "report.json"
+    raw = b'{"status": "unterminated'
+    source.write_bytes(raw)
+    with pytest.raises(ValueError) as caught:
+        roundtrip.read_json(source, {})
+    assert str(source) in str(caught.value)
+    assert "line" in str(caught.value).lower() and "column" in str(caught.value).lower()
+    assert source.read_bytes() == raw
+
+
 def test_remapped_shared_mount_retains_unique_run_binding(tmp_path):
     root = tmp_path / "oscar-longbench-rerun-unique"
     root.mkdir()
@@ -167,6 +272,51 @@ def test_failure_prints_machine_readable_summary_without_runtime_prompt(tmp_path
     result = json.loads(line.removeprefix("SERVICE_CHECK_DONE "))
     assert result["status"] == "failed" and "unavailable" in result["error"]
     assert Path(result["report"]).exists()
+
+
+def test_evidence_failure_preserves_phase_context_traceback_and_compact_summary(tmp_path, monkeypatch, capsys):
+    import fcntl
+
+    source = tmp_path / "predictions.jsonl"
+    raw = b'{}\n{}\n{"prediction": "truncated'
+    source.write_bytes(raw)
+
+    def fail(args, output, report):
+        # Main must own the real shared lock before entering preparation.
+        with (args.shared_dir / ".oscar-service-check.lock").open("a") as competing:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        roundtrip.checkpoint(report, output, "benchmark_evidence")
+        roundtrip.parse_evidence_json(source.read_bytes(), source, json_lines=True)
+
+    monkeypatch.setattr(roundtrip, "execute", fail)
+    assert roundtrip.main(["--shared-dir", str(tmp_path), "--benchmark-report", str(source)]) == 1
+    captured = capsys.readouterr()
+    lines = captured.out.strip().splitlines()
+    assert lines[0] == "SERVICE_CHECK_PHASE benchmark_evidence"
+    assert len(lines) == 2 and lines[-1].startswith("SERVICE_CHECK_DONE ")
+    assert len(lines[-1]) < 24000
+    summary = json.loads(lines[-1].removeprefix("SERVICE_CHECK_DONE "))
+    report_path = Path(summary["report"])
+    saved = json.loads(report_path.read_bytes())
+    assert summary["status"] == saved["status"] == "failed"
+    assert summary["phase"] == saved["phase"] == "benchmark_evidence"
+    assert summary["error_context"] == saved["error_context"]
+    context = saved["error_context"]
+    assert context["path"] == str(source) and context["format"] == "JSONL"
+    assert context["record"] == 3 and context["line"] == 1 and context["column"] > 0
+    assert "Unterminated string" in context["reason"]
+    trace_path = Path(summary["error_traceback"])
+    assert trace_path == report_path.parent / "error-traceback.log"
+    trace = trace_path.read_text()
+    assert "JSONDecodeError" in trace and "EvidenceJSONError" in trace
+    assert "direct cause" in trace and "JSONL physical record 3" in trace
+    assert trace in captured.err
+    assert summary["arms"] == [] and summary["quality_acceptance"] == "not_measured"
+    assert source.read_bytes() == raw
+    # The failed run releases ownership so a corrected rerun can start.
+    with (tmp_path / ".oscar-service-check.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def test_confirmed_install_command_resolves_same_pipeline(tmp_path, monkeypatch):

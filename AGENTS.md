@@ -2,6 +2,7 @@
 
 ## 2026-11-05 单轮服务数值与输出检查
 
+- #181：两容器回传JSONDecodeError且arms为空，诊断未进入NPU服务。新JSONL reader的文本splitlines可将合法字符串中的U+0085/U+2028/U+2029拆断，本地复现相同column146；改用LF字节分帧、同份原始字节hash与解析，保留严格失败，不重写证据。增加阶段、源路径/物理record/行列及实时和落盘traceback。远端原始失败文件未在本机读取，修复不等于模型质量恢复；CPU回归后交付相同两容器任意先后命令，不能要求额外十轮benchmark来验证reader。
 - 用户要求一次批量真机检查，已确认启动命令为`bash scripts/install_serve.sh --variant candidate`。新增独立`scripts/check_service_precision.sh`，CPU+NPU、两个服务容器各一次、顺序执行但任意容器先运行；共享目录必须显式传参，无运行时输入。卡号不作版本标签。正常candidate生产路径/评分/1024预算不改，agent不连接真机。
 - 检查包含native/OLD PT/NEW PT及重复控制、实际token前缀/位置/逻辑状态绑定的logits和层输出、GDN状态与OSCAR内部边界；强制保存文本前缀是显式诊断干预，不能冒充原采样/MTP接受行为或原AISBench协议。另做每臂四题不强制采样的普通请求，记录输出格式、API token数及finish reason。启动线程使用两臂对称原生默认值，不启用正常直启的OSCAR-only启动boost；graph配置保持，使用隔离编译缓存记录诊断拷贝。
 - 用户补充核查thinking是否关闭、选择题输出是否符合官方说明及是否截断；随后明确“不确定在哪里关闭”，因此thinking状态待证，不默认false。静态config字面值/模板marker/真实HTTP输出分开记账；无`</think>`不等于截断，`finish_reason=length`才直接支持触限。官方直接回答格式是答案句；AISBench发布prompt另含step-by-step指令，不能用“选择题”推断只有一个字母或必然不会触限。此比较不替换原AISBench验收评分。

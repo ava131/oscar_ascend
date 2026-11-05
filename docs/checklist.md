@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-05 单轮检查JSONL修复（档案#181）：用户015056/015137两次返回同一column146 JSONDecodeError、arms为空，尚未启动诊断NPU服务。新reader文本splitlines拆断合法Unicode分隔符，本地复现相同错误；改为LF字节分帧并对同份bytes认证/解析，原文本/评分/PT/生产配置保持。补阶段checkpoint、源文件/物理record/行列及终端+落盘traceback，真正坏JSON或hash变化仍失败。236项CPU检查通过（其中新增8项），shell/CLI/diff检查通过；尚未真机重试，不能声称该次远端文件已直接复核或accuracy gap已修复。交付同一CPU+NPU两容器顺序任意先后命令，无新增十轮评测。42个稳定checkpoint不变。见[失败与修复](service_precision_round_20261105.md#jsonl-preparation-failure-and-repair-2026-11-05)。
+
 2026-11-05 单轮服务检查交付：新增独立`check_service_precision`入口，CPU+NPU、两容器各一次、顺序但任意先后。按用户确认的candidate命令解析本地配置，六个native/OLD/NEW及重复服务、相同实际token前缀/位置/逻辑metadata的分层/GDN/OSCAR数值采集，另有每臂四题普通不强制输出检查。CPU侧核查完整已保存评测的thinking控制证据、输出格式、记录token数与finish reason，并对照官方LongBenchv2/AISBench说明；无结束marker不当作截断，thinking未知不默认关闭。生产candidate/CANN/PT拟合/原评分/1024预算保持。只有本地CPU测试；新NPU/图回放/质量/性能未验收，42个稳定checkpoint不变。见[范围与完整命令](service_precision_round_20261105.md)。
 
 2026-11-05 用户十轮全127题回传：`oscar-longbench-rerun-20261104T092509-e1f20193` completed、1024输出预算、输入保持，端点127.0.0.1:9090/qwen3.8。原AISBench mean41.102362%、top3 accuracy43.044619%，较历史OLD仍低2.283465/2.887139点；原四指标质量门未通过。附加`corrected_metrics`是同预测离线重评分，不是服务修复，也不替代原评分验收。客户端未绑定server/PT身份；本轮只记录用户摘要和验收口径，未本机读取远端原预测、未改代码或运行设备测试。已有十轮不要求原样重复。见[最新证据与边界](accuracy_regression_20261031.md#full-rerun-returned-2026-11-05-original-benchmark-gap-remains)。

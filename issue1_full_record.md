@@ -29011,3 +29011,20 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **#180 原AISBench十轮续评回传（2026-11-05）**：用户返回`oscar-longbench-rerun-20261104T092509-e1f20193/report.json`，实际完成10轮×127题、max_out_len=1024、inputs_unchanged，端点127.0.0.1:9090/qwen3.8。原mean accuracy41.102362%、top3 accuracy43.044619%，较历史OLD43.385827%/45.931759%分别低2.283465/2.887139点；top3按overall选2/7/10，easy53.488372%、hard37.698413%、short43.044619%。这是用户回传摘要，未在本机读取真机raw文件；客户端未认证实际server revision/PT，不能按容器/卡号/端口补身份或作版本因果断言。原质量差仍存在，不能以执行completed冒称质量通过。
 
 **验收口径纠正**：用户强调评测对象是vLLM服务输出。原AISBench先请求服务再按原后处理/评分计算结果；runner保持原命令和1024预算，只额外离线计算`oscar_final_answer_v1`。`corrected_metrics`不是修改后的服务输出，也不是官方评分替代；本次该口径mean21.496063%不能代表原gap闭合。评分修复未交付服务质量修复，数值/PT根因仍未确认。以后原十轮/top3四指标是验收门，局部提取/完成性诊断单列，不能通过增加输出上限或更换评分口径换取达标。不再为确认已存在的gap要求原样十轮重复；下一次质量复验应评估具体服务修复。本轮仅记录文档并做diff检查，无服务、内核、PT、client或scorer变更。见docs/accuracy_regression_20261031.md最新章节。
+
+## [181] 单轮服务检查在JSONL准备阶段失败（2026-11-05 用户回传）
+
+**真实症状**：用户返回两个 `SERVICE_CHECK_DONE`，均 `status=failed`、`arms=[]`、`inputs_unchanged=null`，错误完全相同：`JSONDecodeError: Unterminated string starting at: line 1 column 146 (char 145)`。两次设备均0–3，端口分别9090/1010；报告分别为：
+
+- `/softwarePlatform/l00918739/oscar-service-check-20261105T015056-b53463c7/report.json`
+- `/softwarePlatform/l00918739/oscar-service-check-20261105T015137-5f065bea/report.json`
+
+未开始任何诊断服务臂；不能解释为NPU计算失败、不同端口结果差异或模型质量验证。`inputs_unchanged=null`表示未完成该检查，不能据此认定输入已变更。原摘要没有文件/traceback，本机未读取这两个远端源文件。
+
+**本地复现和定位**：新增 `tools/service_precision_round.py::benchmark_evidence` 对JSONL先 `read_text()` 再 `str.splitlines()`。该方法会在合法JSON字符串中的U+0085/U+2028/U+2029处拆行。构造115字符padding、随后 `prediction="before\u2028after"` 且 `ensure_ascii=False` 的有效JSONL，本地旧reader精确复现line1/column146/char145；原 `rerun_longbenchv2.py` 的bytes分帧可正确读取。此证据确认新reader存在该缺陷并匹配现场症状，但不能代替对远端具体文件/字符的直接检查。
+
+**修复**：只在新诊断reader增加严格 `parse_evidence_json`，JSONL按LF字节分帧，CRLF由JSON whitespace处理；同一份原始bytes用于hash核验和解析，保留Unicode、prompt/response和原scorer结果。不剥离字符、不修补坏JSON、不改评分口径，不修改已被历史receipt认证的collector/scorer模块。异常附带源路径、JSONL物理record、行/列/offset，阶段checkpoint实时输出并落盘；完整异常链打印到终端、保存 `error-traceback.log`，最终摘要含路径和context。仍拒绝坏记录、输入hash变化，失败保持非零退出及后续服务不启动。
+
+**本地验证**：动态发现Python后，六个service诊断模块共236项CPU测试通过（9.00秒）；新增8项覆盖真实collector/original scorer处理十轮×127条合成记录、Unicode prompt/response逐字保持、LF/CRLF与整份JSON、坏JSON第7物理record、旧hash拒绝、main异常链/摘要/阶段/锁释放。shell语法、CLI help及diff检查通过。以上是CPU fixture，不是新增真机1270响应；agent未连接真机、未运行NPU/模型质量/性能。
+
+**交付边界**：相同独立入口在两个服务容器各运行一次，CPU准备后NPU六臂，顺序执行、任意容器先开始；卡号不标识版本，共享路径为显式参数且不在运行时输入。先停止已有服务，不能同时运行install_serve；仅重试该诊断，不为reader修复再要求原十轮benchmark。candidate生产、内核、PT、原AISBench scorer与1024输出预算不变；此次脚本缺陷修复不等于服务accuracy gap闭合。完整命令见 `docs/service_precision_round_20261105.md`。
