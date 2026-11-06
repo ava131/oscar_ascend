@@ -4,6 +4,12 @@
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
+## LongBenchv2 常规手动评测（PC开启、4K、关闭thinking）
+
+**CPU+NPU；任选一个容器启动一次服务。** 使用 `bash scripts/install_serve.sh --variant candidate --enable-prefix-caching`。用户在真机手动设置 AISBench 模型配置的 `max_out_len=4096`、`generation_kwargs.chat_template_kwargs.enable_thinking=False`，保留其余采样设置，并核对服务实际端口。
+
+服务就绪后，在同一容器另一个终端手动执行 `ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug` 十次（顺序执行；CPU客户端调用NPU服务）。每轮全127题、原AISBench评分；不用数值诊断或managed wrapper。详细配置、保存证据和新baseline见[手动流程与4K基线](docs/longbench_non_thinking_20261105.md#current-manual-workflow-2026-11-06)。新baseline日志目前只有6轮，candidate回传10轮；不能据此宣称正式验收或原1024协议已修复。
+
 ## LongBenchv2 已保存预测问题分析
 
 **CPU-only；任选一个能读取结果文件及对应 predictions 的容器运行一次，不必两侧重复。** 不启动 vLLM、不占用 NPU，可与已有 NPU benchmark 并行；分析已完成的结果。

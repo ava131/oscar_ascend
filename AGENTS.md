@@ -1,3 +1,16 @@
+## 2026-11-06 manual PC-on 4K benchmark and updated baseline
+
+User will launch `bash scripts/install_serve.sh --variant candidate --enable-prefix-caching`
+and run the original AISBench command manually ten times. User owns edits to the
+real-machine client config: max_out_len=4096, enable_thinking=false. No wrapper
+or numerical instrumentation is required. Preserve original scoring and service
+settings; one arbitrary container suffices. Baseline PC-on/4096 is user-confirmed,
+but supplied log has only six rounds and does not establish thinking mode.
+Candidate returned ten-round mean64.015748%, top3 overall66.666667%; baseline
+six-round mean62.467192%, top3 overall64.566929%. Full four-metric results and
+identity/comparability limits: docs/longbench_non_thinking_20261105.md.
+Do not claim historical1024 repair or quality acceptance from this comparison.
+
 ## 2026-11-05 self-attention observer repair (#184)
 
 Returned run073804 captured all five128-token prefixes and selected logits on
