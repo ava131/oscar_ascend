@@ -4,6 +4,18 @@
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
+## LongBenchv2 已保存预测问题分析
+
+**CPU-only；任选一个能读取结果文件及对应 predictions 的容器运行一次，不必两侧重复。** 不启动 vLLM、不占用 NPU，可与已有 NPU benchmark 并行；分析已完成的结果。
+
+从仓库目录执行以下一行（现有十轮 accuracy log 示例；最后一个参数替换为要分析的精度结果文件）：
+
+```bash
+git pull --ff-only && bash scripts/analyze_longbench_predictions.sh logs/sink1024_recent2048_bench_c87127409da59b0d0b6e70ed3609095353905600.log
+```
+
+支持 accuracy log、单轮 `summary` 文件或 `results/<model>/LongBenchv2.json`；按其中路径自动找到原始 predictions。输出逐轮统计、每轮平均数量/比例、总数及按响应加权比例，完整逐条证据保存在输入旁的 `*-prediction-issues.json`。统计长度触限、拒答候选、空响应、请求错误、未闭合思考标记、缺少明确答案格式等，**不统计答错、不按正确性过滤**。历史文件没有 finish reason 时标记未知，不能将缺答案或 token 数等于上限直接算作已证实截断。数据搬到共享目录后可追加 `--outputs-root /softwarePlatform/l00918739`，该目录下须有原 round 目录及 predictions；缺失轮次明确报告，不计为零。详情见[统计口径和参数](docs/longbench_prediction_issues.md)。
+
 ## fe0 精度基准与历史复用实验
 
 用户最新candidate完整耗时约19分钟，8分钟目标尚未达到。本轮已实现q4/q1/C4共用的精确fast unpack候选（位平面布局和FP16 metadata批量转换），CANN编译与官方CPU-debug22/22通过；目标NPU精度/图/净收益仍须短probe。完整方案与边界见[fast unpack](docs/fast_unpack.md)。
