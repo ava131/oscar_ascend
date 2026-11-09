@@ -138,11 +138,15 @@ def setup_provider(monkeypatch, *, world=4, rank=2, official=True):
     return provider, name, matrices, means
 
 
-def test_native_tp_rank_owns_its_matrix_mean_and_mtp_has_identity_zero(monkeypatch):
-    provider, name, matrices, means = setup_provider(monkeypatch)
+@pytest.mark.parametrize('rank', range(4))
+@pytest.mark.parametrize('physical_ids', ['0,1,2,3', '4,5,6,7'])
+def test_native_tp_rank_owns_its_matrix_mean_and_mtp_has_identity_zero(monkeypatch, rank, physical_ids):
+    # #175: moving to rear cards must not offset the global KV-head index.
+    monkeypatch.setenv('ASCEND_RT_VISIBLE_DEVICES', physical_ids)
+    provider, name, matrices, means = setup_provider(monkeypatch, rank=rank)
     prepared = provider._prepare_rotations(256, "cpu")
-    assert torch.equal(prepared[name].key_transposed.T, matrices[2])
-    assert torch.equal(provider.bf16_key_means[("cpu", 256)][name], means[2].bfloat16())
+    assert torch.equal(prepared[name].key_transposed.T, matrices[rank])
+    assert torch.equal(provider.bf16_key_means[("cpu", 256)][name], means[rank].bfloat16())
     assert torch.equal(prepared[None].key_transposed, torch.eye(256))
     assert torch.count_nonzero(provider.bf16_key_means[("cpu", 256)][None]) == 0
     assert provider._prepare_rotations(256, "cpu") is prepared
