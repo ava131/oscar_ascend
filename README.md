@@ -15,7 +15,7 @@
 **CPU-only；任选一个能读取 benchmark 日志的容器运行一次，不必两侧重复，无需 NPU 或 predictions 文件。** 在仓库目录运行（仅需 Python 3 标准库）：
 
 ```bash
-python3 tools/analyze_longbench_results.py logs/bf16_acc_baseline_pc_output4k_20261105.log
+bash scripts/analyze_longbench_results.sh logs/bf16_acc_baseline_pc_output4k_20261105.log
 ```
 
 将参数替换为同一评测配置的原始 AISBench console log。脚本打印每轮全部 `accuracy*` 百分比分数、输出目录、执行开始/结束时间、warmup 和 testing 秒数，以及最高/最低 overall accuracy 的轮次与目录（并列全部列出）。对每项 accuracy 输出轮数、均值、中位数及去掉 overall accuracy 最高/最低各一轮后的均值。并列时移除最早最低轮和最晚最高轮；所有指标使用同一组保留轮次。少于三轮时去极值均值为 `N/A`，CSV 对应字段为空。
@@ -29,6 +29,10 @@ python3 tools/analyze_longbench_results.py logs/bf16_acc_baseline_pc_output4k_20
 时间使用日志原有时区，不推断 UTC：`started_at` 是 `Current exp folder` 时间，`finished_at` 是 `write summary to` 时间，`round_elapsed_seconds` 为两者之差（不含进程最早启动开销）。`warmup_seconds` 为 `Start warmup` 到 `Warmup finished`；`testing_seconds` 为 `Debug mode, run with concurrency` 到 `Api infer task time elapsed`，不含前面的 warmup 和后面的评分阶段。CSV 还保存 warmup/testing 各自起止时间，以及 AISBench 原报 `api_infer_reported_seconds`；原报计时范围可能包含 warmup/其他开销，不能直接当作纯 testing 时间。缺失时间显示 `N/A`/CSV 空值，不猜测、不记零。
 
 单次顺序扫描，按最多 256 KiB 分块读取长行，仅保留每轮小型元数据，内存随轮数而非日志体积增长，适用于超过 1 GB、100 轮以上日志。不加载预测正文或依赖 pandas。仅解析完整精度 `Task .../LongBenchv2: {...}` 分数，不重复计算后续文本/Markdown 四舍五入表格；缺分数的轮次警告并排除，重复目录、冲突分数、不同 model/指标集合及异常元数据直接报错。仅有汇总表的日志不支持。此工具复述原评分；不会重评分、确认服务/PT/配置身份或认定质量验收通过，请分别分析不同实验配置的日志。
+
+终端按逐轮详情、最高/最低轮、汇总表、top/bottom 10% 和 CSV 路径分区显示；分数列对齐，时长使用 `HH:MM:SS.mmm`，长输出目录单独一行完整显示。交互终端自动启用彩色标题及最高/最低分高亮；重定向或管道输出默认无 ANSI 颜色。可追加 `--color always` 强制颜色，或 `--color never` 禁用；自动模式也遵循 `NO_COLOR` 和 `TERM=dumb`。颜色不影响 CSV 内容或原有统计口径。
+
+Bash 入口内部调用 Python 3 标准库流式解析器，无需安装额外包；默认使用 `python3`，也可通过 `OSCAR_PYTHON` 指定解释器。从其他工作目录调用时，日志相对路径仍相对于当前目录解析。
 
 ## LongBenchv2 已保存预测问题分析
 

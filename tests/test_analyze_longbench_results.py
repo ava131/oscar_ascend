@@ -1,6 +1,9 @@
 import csv
 import io
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -46,10 +49,10 @@ def test_csv_statistics_ties_and_times(tmp_path, capsys):
     assert stats[0]["trimmed_out_rounds"] == "[1, 4]"
     assert float(stats[0]["mean_acc_without_lowest_highest_10pct"]) == 27.5
     assert stats[0]["trimmed_10pct_out_rounds"] == "[]"
-    assert "mean_without_lowest_highest_10pct=27.500000" in output
+    assert "Trim 10%/end" in output and "27.500000" in output
     assert stats[0]["top_10pct_mean_acc"] == ""
     assert stats[0]["bottom_10pct_scores"] == "[]"
-    assert "top_10pct_mean=N/A" in output
+    assert "Top 10%: 0 rounds" in output and "N/A" in output
 
 
 @pytest.mark.parametrize("count", [1, 9, 10, 19, 20, 101])
@@ -84,8 +87,8 @@ def test_tail_scores_means_and_directories(tmp_path, capsys):
     output = capsys.readouterr().out
     assert "Bottom 10%: 2 rounds" in output
     assert "Top 10%: 2 rounds" in output
-    assert "bottom_10pct_mean=0.500000" in output
-    assert "top_10pct_mean=18.500000" in output
+    assert "0.500000" in output
+    assert "18.500000" in output
     with log.with_name("tails-analysis.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     assert rows[0]["bottom_10pct_scores"] == "[0, 1]"
@@ -94,6 +97,42 @@ def test_tail_scores_means_and_directories(tmp_path, capsys):
     assert rows[0]["top_10pct_output_dirs"] == '["/workspace/outputs/1", "/workspace/outputs/0"]'
     assert float(rows[0]["top_10pct_mean_acc"]) == 18.5
     assert float(rows[1]["bottom_10pct_mean_acc"]) == pytest.approx(75.123456789)
+
+
+def test_bash_entry_colors_and_csv_stability(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts/analyze_longbench_results.sh"
+    log = tmp_path / "benchmark with spaces.log"
+    log.write_text(round_log(1, 40))
+    env = dict(os.environ, OSCAR_PYTHON=sys.executable, NO_COLOR="1")
+    def run(*args):
+        return subprocess.run(["bash", str(script), str(log), *args], cwd=tmp_path,
+                              env=env, capture_output=True, text=True)
+    plain = run()
+    assert plain.returncode == 0, plain.stderr
+    assert "\x1b[" not in plain.stdout
+    assert "00:00:10.250" in plain.stdout and "00:01:00.500" in plain.stdout
+    assert "Overall analysis (%)" in plain.stdout
+    assert str(log.parent / "benchmark with spaces-analysis.csv") in plain.stdout
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+    colored = run("--color", "always")
+    assert colored.returncode == 0 and "\x1b[1;36m" in colored.stdout
+    assert analysis.ANSI.sub(b"", colored.stdout.encode()).decode() == plain.stdout
+    assert before == {p.name: p.read_bytes() for p in tmp_path.glob("*.csv")}
+    never = run("--color", "never")
+    assert never.returncode == 0 and "\x1b[" not in never.stdout
+    assert run("--invalid-option").returncode != 0
+
+
+def test_auto_color_obeys_terminal_and_environment(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    assert analysis.color_enabled("auto")
+    monkeypatch.setenv("TERM", "dumb")
+    assert not analysis.color_enabled("auto")
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("NO_COLOR", "")
+    assert not analysis.color_enabled("auto")
 
 
 @pytest.mark.parametrize("count", [1, 2])

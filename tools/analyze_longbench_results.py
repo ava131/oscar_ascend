@@ -7,6 +7,7 @@ import csv
 from datetime import datetime
 import json
 import math
+import os
 from pathlib import Path
 import re
 import statistics
@@ -171,10 +172,85 @@ def display(value):
     return "N/A" if value is None else f"{value:.6f}"
 
 
+def color_enabled(mode):
+    return mode == "always" or (mode == "auto" and sys.stdout.isatty()
+                                and "NO_COLOR" not in os.environ
+                                and os.environ.get("TERM") != "dumb")
+
+
+def print_report(rounds, stats, extrema, tails, round_csv, overall_csv, color):
+    def paint(text, code):
+        return f"\033[{code}m{text}\033[0m" if color else text
+
+    def heading(title):
+        print("\n" + paint(title, "1;36"))
+        print(paint("-" * len(title), "36"))
+
+    def table(headers, rows):
+        widths = [max(len(str(row[i])) for row in [headers, *rows]) for i in range(len(headers))]
+        def line(row):
+            return "  ".join(str(value).ljust(width) for value, width in zip(row, widths))
+        print(paint(line(headers), "1"))
+        for row in rows:
+            print(line(row))
+
+    def duration(value):
+        if value is None:
+            return "N/A"
+        milliseconds = round(value * 1000)
+        hours, remainder = divmod(milliseconds, 3600000)
+        minutes, remainder = divmod(remainder, 60000)
+        seconds, millis = divmod(remainder, 1000)
+        return f"{hours:02}:{minutes:02}:{seconds:02}.{millis:03}"
+
+    metrics = [row["metric"] for row in stats]
+    labels = ["Overall" if k == "accuracy" else k.removeprefix("accuracy_") for k in metrics]
+    heading("LongBenchv2 results")
+    print(f"Round count: {len(rounds)}  |  Model: {rounds[0]['model']}  |  Scores: percent")
+    print("Times use the log's timezone; durations are HH:MM:SS.mmm. Missing values: N/A.")
+    heading("Per-round scores and timing")
+    for i, row in enumerate(rounds, 1):
+        print(paint(f"Round {i}", "1"))
+        table(labels, [[display(row['scores'][k]) for k in metrics]])
+        print(f"  Executed : {row['started_at'] or 'N/A'} -> {row['finished_at'] or 'N/A'}")
+        print(f"  Duration : {duration(row['round_elapsed_seconds'])}  |  "
+              f"Warmup: {duration(row['warmup_seconds'])}  |  Testing: {duration(row['testing_seconds'])}")
+        print(f"  API timer: {duration(row['api_infer_reported_seconds'])} (AISBench-reported interval)")
+        print(f"  Output   : {row['output_dir']}\n")
+    heading("Highest and lowest rounds")
+    for label, indices in extrema.items():
+        for i in indices:
+            print(paint(f"{label.title()} round {i + 1}: {display(rounds[i]['scores']['accuracy'])}%",
+                        "32" if label == "highest" else "33"))
+            print(f"  Output: {rounds[i]['output_dir']}")
+    heading("Overall analysis (%)")
+    table(["Metric", "Mean", "Trim 1/end", "Trim 10%/end", "Median", "Bottom 10%", "Top 10%"],
+          [[row['metric'], *[display(row[k]) for k in (
+              "mean_acc", "mean_acc_without_highest_lowest", "mean_acc_without_lowest_highest_10pct",
+              "median_acc", "bottom_10pct_mean_acc", "top_10pct_mean_acc")]] for row in stats])
+    print("\nTrim 1/end removes one lowest and one highest round; N/A below 3 rounds.")
+    print(f"Trim 10%/end removes {len(tails['bottom'])} rounds per end (floor(count / 10)).")
+    print("Groups use overall accuracy ranking; ties use log order. Below 10 rounds,")
+    print("the 10% trimmed mean equals the mean and top/bottom group means are N/A.")
+    for label, indices in tails.items():
+        heading(f"{label.title()} 10%: {len(indices)} rounds")
+        if not indices:
+            print("N/A: fewer than 10 rounds")
+        else:
+            table(["Round", *labels], [[str(i + 1), *[display(rounds[i]['scores'][k])
+                                                   for k in metrics]] for i in indices])
+            for i in indices:
+                print(f"  Round {i + 1} output: {rounds[i]['output_dir']}")
+    heading("CSV files")
+    print(f"  Per-round: {round_csv}\n  Analysis : {overall_csv}")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="bash scripts/analyze_longbench_results.sh", description=__doc__)
     parser.add_argument("log", type=Path, help="AISBench console log for one comparable cohort")
     parser.add_argument("--output-dir", type=Path, help="CSV destination (default: beside input log)")
+    parser.add_argument("--color", choices=("auto", "always", "never"), default="auto",
+                        help="terminal colors (default: auto; honors NO_COLOR and TERM=dumb)")
     args = parser.parse_args(argv)
     try:
         rounds = parse_log(args.log, lambda message: print(f"WARNING: {message}", file=sys.stderr))
@@ -215,39 +291,7 @@ def main(argv=None):
             writer = csv.DictWriter(stream, fieldnames=[*stats[0], *extra])
             writer.writeheader()
             writer.writerows(dict(row, **extra) for row in stats)
-        print("Accuracy scores are percentages; full precision is retained in CSVs.")
-        for i, row in enumerate(rounds, 1):
-            scores = "  ".join(f"{k}={display(row['scores'][k])}" for k in metrics)
-            print(f"Round {i}: {scores}  output_dir={row['output_dir']}")
-            print(f"  executed={row['started_at'] or 'N/A'} -> {row['finished_at'] or 'N/A'}  "
-                  f"round_elapsed_seconds={display(row['round_elapsed_seconds'])}  "
-                  f"warmup_seconds={display(row['warmup_seconds'])}  "
-                  f"testing_seconds={display(row['testing_seconds'])}  "
-                  f"api_infer_reported_seconds={display(row['api_infer_reported_seconds'])}")
-        for label, indices in extrema.items():
-            for i in indices:
-                print(f"{label.title()} round {i + 1}: accuracy={display(rounds[i]['scores']['accuracy'])}  "
-                      f"output_dir={rounds[i]['output_dir']}")
-        print(f"Round count: {len(rounds)}")
-        print("Trimmed mean excludes one lowest and one highest overall-accuracy round "
-              "(ties: first lowest, last highest); fewer than 3 rounds: N/A.")
-        print(f"10% trimmed mean excludes {trim_count} rounds per tail "
-              "(floor(round_count / 10)), ranked by overall accuracy; "
-              "fewer than 10 rounds: same as mean.")
-        for label, indices in tails.items():
-            print(f"{label.title()} 10%: {len(indices)} rounds" +
-                  (" (N/A: fewer than 10 rounds)" if not indices else ""))
-            for i in indices:
-                scores = "  ".join(f"{k}={display(rounds[i]['scores'][k])}" for k in metrics)
-                print(f"  Round {i + 1}: {scores}  output_dir={rounds[i]['output_dir']}")
-        for row in stats:
-            print(f"{row['metric']}: mean={display(row['mean_acc'])}  "
-                  f"mean_without_highest_lowest={display(row['mean_acc_without_highest_lowest'])}  "
-                  f"mean_without_lowest_highest_10pct={display(row['mean_acc_without_lowest_highest_10pct'])}  "
-                  f"bottom_10pct_mean={display(row['bottom_10pct_mean_acc'])}  "
-                  f"top_10pct_mean={display(row['top_10pct_mean_acc'])}  "
-                  f"median={display(row['median_acc'])}")
-        print(f"Per-round CSV: {round_csv}\nOverall analysis CSV: {overall_csv}")
+        print_report(rounds, stats, extrema, tails, round_csv, overall_csv, color_enabled(args.color))
         return 0
     except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
