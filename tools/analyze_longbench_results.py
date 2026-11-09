@@ -147,12 +147,17 @@ def parse_log(path, warn):
 def summarize(rounds):
     order = sorted(range(len(rounds)), key=lambda i: (rounds[i]["scores"]["accuracy"], i))
     trimmed = order[1:-1]
+    trim_count = len(rounds) // 10
+    trimmed_10pct = order[trim_count:len(order) - trim_count]
     rows = []
     for metric in sorted(rounds[0]["scores"], key=lambda k: (k != "accuracy", k)):
         values = [r["scores"][metric] for r in rounds]
         rows.append(dict(metric=metric, round_count=len(values), mean_acc=statistics.fmean(values),
                          mean_acc_without_highest_lowest=(statistics.fmean(
                              rounds[i]["scores"][metric] for i in trimmed) if trimmed else None),
+                         mean_acc_without_lowest_highest_10pct=statistics.fmean(
+                             rounds[i]["scores"][metric] for i in trimmed_10pct),
+                         trim_10pct_count_per_tail=trim_count,
                          median_acc=statistics.median(values)))
     return rows, order
 
@@ -193,6 +198,9 @@ def main(argv=None):
             extra[f"{label}_rounds"] = json.dumps([i + 1 for i in indices])
             extra[f"{label}_output_dirs"] = json.dumps([rounds[i]["output_dir"] for i in indices], ensure_ascii=False)
         extra["trimmed_out_rounds"] = json.dumps([order[0] + 1, order[-1] + 1]) if len(rounds) > 2 else "[]"
+        trim_count = len(rounds) // 10
+        extra["trimmed_10pct_out_rounds"] = json.dumps(
+            [i + 1 for i in order[:trim_count] + order[len(order) - trim_count:]])
         with overall_csv.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=[*stats[0], *extra])
             writer.writeheader()
@@ -213,9 +221,13 @@ def main(argv=None):
         print(f"Round count: {len(rounds)}")
         print("Trimmed mean excludes one lowest and one highest overall-accuracy round "
               "(ties: first lowest, last highest); fewer than 3 rounds: N/A.")
+        print(f"10% trimmed mean excludes {trim_count} rounds per tail "
+              "(floor(round_count / 10)), ranked by overall accuracy; "
+              "fewer than 10 rounds: same as mean.")
         for row in stats:
             print(f"{row['metric']}: mean={display(row['mean_acc'])}  "
                   f"mean_without_highest_lowest={display(row['mean_acc_without_highest_lowest'])}  "
+                  f"mean_without_lowest_highest_10pct={display(row['mean_acc_without_lowest_highest_10pct'])}  "
                   f"median={display(row['median_acc'])}")
         print(f"Per-round CSV: {round_csv}\nOverall analysis CSV: {overall_csv}")
         return 0

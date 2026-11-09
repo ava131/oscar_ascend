@@ -44,6 +44,32 @@ def test_csv_statistics_ties_and_times(tmp_path, capsys):
     assert float(stats[0]["mean_acc_without_highest_lowest"]) == 30
     assert stats[0]["highest_rounds"] == "[3, 4]"
     assert stats[0]["trimmed_out_rounds"] == "[1, 4]"
+    assert float(stats[0]["mean_acc_without_lowest_highest_10pct"]) == 27.5
+    assert stats[0]["trimmed_10pct_out_rounds"] == "[]"
+    assert "mean_without_lowest_highest_10pct=27.500000" in output
+
+
+@pytest.mark.parametrize("count", [1, 9, 10, 19, 20, 101])
+def test_ten_percent_trim_uses_overall_ranking(count):
+    rounds = [dict(scores={"accuracy": float(i), "accuracy_easy": float(i * i)})
+              for i in range(count)]
+    stats, _ = analysis.summarize(rounds)
+    trim = count // 10
+    retained = list(range(trim, count - trim))
+    for row, values in zip(stats, (retained, [i * i for i in retained])):
+        assert row["trim_10pct_count_per_tail"] == trim
+        assert row["mean_acc_without_lowest_highest_10pct"] == pytest.approx(sum(values) / len(values))
+
+
+def test_ten_percent_csv_records_tied_tail_rounds(tmp_path):
+    log = tmp_path / "ties.log"
+    log.write_text("".join(round_log(i, 50) for i in range(20)))
+    assert analysis.main([str(log)]) == 0
+    with log.with_name("ties-analysis.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["trimmed_10pct_out_rounds"] == "[1, 2, 19, 20]"
+    assert rows[0]["trim_10pct_count_per_tail"] == "2"
+    assert float(rows[0]["mean_acc_without_lowest_highest_10pct"]) == 50
 
 
 @pytest.mark.parametrize("count", [1, 2])
