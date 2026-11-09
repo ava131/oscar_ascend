@@ -10,6 +10,22 @@
 
 服务就绪后，在同一容器另一个终端手动执行 `ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug` 十次（顺序执行；CPU客户端调用NPU服务）。每轮全127题、原AISBench评分；不用数值诊断或managed wrapper。详细配置、保存证据和新baseline见[手动流程与4K基线](docs/longbench_non_thinking_20261105.md#current-manual-workflow-2026-11-06)。新baseline日志目前只有6轮，candidate回传10轮；不能据此宣称正式验收或原1024协议已修复。
 
+## LongBenchv2 逐轮准确率与耗时汇总
+
+**CPU-only；任选一个能读取 benchmark 日志的容器运行一次，不必两侧重复，无需 NPU 或 predictions 文件。** 在仓库目录运行（仅需 Python 3 标准库）：
+
+```bash
+python3 tools/analyze_longbench_results.py logs/bf16_acc_baseline_pc_output4k_20261105.log
+```
+
+将参数替换为同一评测配置的原始 AISBench console log。脚本打印每轮全部 `accuracy*` 百分比分数、输出目录、执行开始/结束时间、warmup 和 testing 秒数，以及最高/最低 overall accuracy 的轮次与目录（并列全部列出）。对每项 accuracy 输出轮数、均值、中位数及去掉 overall accuracy 最高/最低各一轮后的均值。并列时移除最早最低轮和最晚最高轮；所有指标使用同一组保留轮次。少于三轮时去极值均值为 `N/A`，CSV 对应字段为空。
+
+默认在日志旁生成两个 CSV，保留输入 basename 并使用不同后缀，例如 `example.log` → `example-rounds.csv`（逐轮分数、目录、时间）及 `example-analysis.csv`（每项指标的统计、最高/最低 accuracy、所有并列轮次和目录、移除轮次）。再次运行覆盖这两个派生文件；可用 `--output-dir` 指定其他目录。终端分数显示六位小数，CSV 保留日志原始浮点精度。
+
+时间使用日志原有时区，不推断 UTC：`started_at` 是 `Current exp folder` 时间，`finished_at` 是 `write summary to` 时间，`round_elapsed_seconds` 为两者之差（不含进程最早启动开销）。`warmup_seconds` 为 `Start warmup` 到 `Warmup finished`；`testing_seconds` 为 `Debug mode, run with concurrency` 到 `Api infer task time elapsed`，不含前面的 warmup 和后面的评分阶段。CSV 还保存 warmup/testing 各自起止时间，以及 AISBench 原报 `api_infer_reported_seconds`；原报计时范围可能包含 warmup/其他开销，不能直接当作纯 testing 时间。缺失时间显示 `N/A`/CSV 空值，不猜测、不记零。
+
+单次顺序扫描，按最多 256 KiB 分块读取长行，仅保留每轮小型元数据，内存随轮数而非日志体积增长，适用于超过 1 GB、100 轮以上日志。不加载预测正文或依赖 pandas。仅解析完整精度 `Task .../LongBenchv2: {...}` 分数，不重复计算后续文本/Markdown 四舍五入表格；缺分数的轮次警告并排除，重复目录、冲突分数、不同 model/指标集合及异常元数据直接报错。仅有汇总表的日志不支持。此工具复述原评分；不会重评分、确认服务/PT/配置身份或认定质量验收通过，请分别分析不同实验配置的日志。
+
 ## LongBenchv2 已保存预测问题分析
 
 **CPU-only；任选一个能读取结果文件及对应 predictions 的容器运行一次，不必两侧重复。** 不启动 vLLM、不占用 NPU，可与已有 NPU benchmark 并行；分析已完成的结果。

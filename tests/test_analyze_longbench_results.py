@@ -1,0 +1,101 @@
+import csv
+import io
+from pathlib import Path
+
+import pytest
+
+from tools import analyze_longbench_results as analysis
+
+
+def round_log(index, accuracy):
+    return (
+        f"[2026-11-05 23:59:00,000] Current exp folder: outputs/{index}\n"
+        "[2026-11-05 23:59:05,000] Start warmup, run with concurrency: 32\n"
+        "[2026-11-05 23:59:15,250] Warmup finished Total Count: 1\n"
+        "[2026-11-05 23:59:16,000] Debug mode, run with concurrency: 32\n"
+        "[2026-11-06 00:00:16,500] Api infer task time elapsed: 71.50s\n"
+        f"Task model/LongBenchv2: {{'accuracy': {accuracy}, 'accuracy_easy': 75.123456789}}\n"
+        f"LongBenchv2 324293 accuracy gen {accuracy:.2f}\n"
+        f"| LongBenchv2 | 324293 | accuracy | gen | {accuracy:.2f} |\n"
+        f"[2026-11-06 00:00:20,000] write summary to /workspace/outputs/{index}/summary/s.txt\n"
+    )
+
+
+def test_csv_statistics_ties_and_times(tmp_path, capsys):
+    log = tmp_path / "benchmark.log"
+    log.write_text("".join(round_log(i, a) for i, a in enumerate([10, 20, 40, 40])))
+    assert analysis.main([str(log)]) == 0
+    output = capsys.readouterr().out
+    assert "Highest round 3:" in output and "Highest round 4:" in output
+    assert "Lowest round 1:" in output and "Round count: 4" in output
+    with log.with_name("benchmark-rounds.csv").open() as stream:
+        rounds = list(csv.DictReader(stream))
+    assert len(rounds) == 4
+    assert rounds[0]["accuracy_easy"] == "75.123456789"
+    assert rounds[0]["output_dir"] == "/workspace/outputs/0"
+    assert rounds[0]["warmup_seconds"] == "10.25"
+    assert rounds[0]["testing_seconds"] == "60.5"
+    assert rounds[0]["round_elapsed_seconds"] == "80.0"
+    assert rounds[0]["api_infer_reported_seconds"] == "71.5"
+    with log.with_name("benchmark-analysis.csv").open() as stream:
+        stats = list(csv.DictReader(stream))
+    assert float(stats[0]["mean_acc"]) == 27.5
+    assert float(stats[0]["median_acc"]) == 30
+    assert float(stats[0]["mean_acc_without_highest_lowest"]) == 30
+    assert stats[0]["highest_rounds"] == "[3, 4]"
+    assert stats[0]["trimmed_out_rounds"] == "[1, 4]"
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_small_sample_missing_times_and_incomplete_round(tmp_path, count):
+    path = tmp_path / "a.log"
+    path.write_text("".join(f"Current exp folder: r{i}\nTask m/LongBenchv2: {{'accuracy': 0}}\n"
+                            for i in range(count)) + "Current exp folder: unfinished\n")
+    warnings = []
+    rounds = analysis.parse_log(path, warnings.append)
+    stats, _ = analysis.summarize(rounds)
+    assert stats[0]["mean_acc_without_highest_lowest"] is None
+    assert rounds[0]["warmup_seconds"] is None
+    assert len(warnings) == 1 and "unfinished" in warnings[0]
+
+
+@pytest.mark.parametrize("body,match", [
+    ("Task m/LongBenchv2: {'accuracy': 20}\n", "missing Current"),
+    ("Current exp folder: r\nTask m/LongBenchv2: {'accuracy'}\n", "expected score dictionary"),
+    ("Current exp folder: r\nTask m/LongBenchv2: {'accuracy': True}\n", "finite percentages"),
+    ("Current exp folder: r\nTask m/LongBenchv2: {'accuracy': 101}\n", "finite percentages"),
+    (round_log(1, 20) + round_log(1, 30), "repeated output"),
+    (round_log(1, 20).replace("/workspace/outputs/1/", "/workspace/outputs/2/"), "mismatch"),
+    ("Current exp folder: r\nTask m/LongBenchv2: {'accuracy': 10}\n"
+     "Task m/LongBenchv2: {'accuracy': 20}\n", "conflicting"),
+])
+def test_invalid_evidence_fails(tmp_path, body, match):
+    path = tmp_path / "a.log"
+    path.write_text(body)
+    with pytest.raises(ValueError, match=match):
+        analysis.parse_log(path, lambda _: None)
+
+
+def test_bounded_reads_and_ansi():
+    class BoundedStream(io.BytesIO):
+        def readline(self, size=-1):
+            assert 0 < size <= analysis.LINE_LIMIT + 1
+            return super().readline(size)
+
+    noise = b"x" * (analysis.LINE_LIMIT * 5) + b"\n"
+    stream = BoundedStream(noise + b"\x1b[32mCurrent exp folder: r\x1b[0m\n")
+    assert list(analysis.relevant_lines(stream)) == [(2, "Current exp folder: r")]
+    with pytest.raises(ValueError, match="exceeds"):
+        list(analysis.relevant_lines(BoundedStream(b"Current exp folder: " + noise)))
+
+
+def test_real_six_round_fixture():
+    path = Path(__file__).resolve().parents[1] / "logs/bf16_acc_baseline_pc_output4k_20261105.log"
+    if not path.exists():
+        pytest.skip("local raw example unavailable")
+    rounds = analysis.parse_log(path, lambda _: None)
+    stats, _ = analysis.summarize(rounds)
+    assert len(rounds) == 6
+    assert stats[0]["mean_acc"] == pytest.approx(62.46719160104987)
+    assert rounds[0]["warmup_seconds"] == pytest.approx(55.952)
+    assert rounds[0]["testing_seconds"] == pytest.approx(1655.583)
