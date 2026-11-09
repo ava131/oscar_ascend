@@ -47,6 +47,9 @@ def test_csv_statistics_ties_and_times(tmp_path, capsys):
     assert float(stats[0]["mean_acc_without_lowest_highest_10pct"]) == 27.5
     assert stats[0]["trimmed_10pct_out_rounds"] == "[]"
     assert "mean_without_lowest_highest_10pct=27.500000" in output
+    assert stats[0]["top_10pct_mean_acc"] == ""
+    assert stats[0]["bottom_10pct_scores"] == "[]"
+    assert "top_10pct_mean=N/A" in output
 
 
 @pytest.mark.parametrize("count", [1, 9, 10, 19, 20, 101])
@@ -70,6 +73,27 @@ def test_ten_percent_csv_records_tied_tail_rounds(tmp_path):
     assert rows[0]["trimmed_10pct_out_rounds"] == "[1, 2, 19, 20]"
     assert rows[0]["trim_10pct_count_per_tail"] == "2"
     assert float(rows[0]["mean_acc_without_lowest_highest_10pct"]) == 50
+    assert rows[0]["bottom_10pct_rounds"] == "[1, 2]"
+    assert rows[0]["top_10pct_rounds"] == "[19, 20]"
+
+
+def test_tail_scores_means_and_directories(tmp_path, capsys):
+    log = tmp_path / "tails.log"
+    log.write_text("".join(round_log(i, 19 - i) for i in range(20)))
+    assert analysis.main([str(log)]) == 0
+    output = capsys.readouterr().out
+    assert "Bottom 10%: 2 rounds" in output
+    assert "Top 10%: 2 rounds" in output
+    assert "bottom_10pct_mean=0.500000" in output
+    assert "top_10pct_mean=18.500000" in output
+    with log.with_name("tails-analysis.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["bottom_10pct_scores"] == "[0, 1]"
+    assert rows[0]["top_10pct_scores"] == "[18, 19]"
+    assert rows[0]["top_10pct_rounds"] == "[2, 1]"
+    assert rows[0]["top_10pct_output_dirs"] == '["/workspace/outputs/1", "/workspace/outputs/0"]'
+    assert float(rows[0]["top_10pct_mean_acc"]) == 18.5
+    assert float(rows[1]["bottom_10pct_mean_acc"]) == pytest.approx(75.123456789)
 
 
 @pytest.mark.parametrize("count", [1, 2])

@@ -159,6 +159,11 @@ def summarize(rounds):
                              rounds[i]["scores"][metric] for i in trimmed_10pct),
                          trim_10pct_count_per_tail=trim_count,
                          median_acc=statistics.median(values)))
+        for label, indices in (("bottom", order[:trim_count]),
+                               ("top", order[len(order) - trim_count:])):
+            rows[-1][f"{label}_10pct_mean_acc"] = (
+                statistics.fmean(values[i] for i in indices) if indices else None)
+            rows[-1][f"{label}_10pct_scores"] = json.dumps([values[i] for i in indices])
     return rows, order
 
 
@@ -201,6 +206,11 @@ def main(argv=None):
         trim_count = len(rounds) // 10
         extra["trimmed_10pct_out_rounds"] = json.dumps(
             [i + 1 for i in order[:trim_count] + order[len(order) - trim_count:]])
+        tails = {"bottom": order[:trim_count], "top": order[len(order) - trim_count:]}
+        for label, indices in tails.items():
+            extra[f"{label}_10pct_rounds"] = json.dumps([i + 1 for i in indices])
+            extra[f"{label}_10pct_output_dirs"] = json.dumps(
+                [rounds[i]["output_dir"] for i in indices], ensure_ascii=False)
         with overall_csv.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=[*stats[0], *extra])
             writer.writeheader()
@@ -224,10 +234,18 @@ def main(argv=None):
         print(f"10% trimmed mean excludes {trim_count} rounds per tail "
               "(floor(round_count / 10)), ranked by overall accuracy; "
               "fewer than 10 rounds: same as mean.")
+        for label, indices in tails.items():
+            print(f"{label.title()} 10%: {len(indices)} rounds" +
+                  (" (N/A: fewer than 10 rounds)" if not indices else ""))
+            for i in indices:
+                scores = "  ".join(f"{k}={display(rounds[i]['scores'][k])}" for k in metrics)
+                print(f"  Round {i + 1}: {scores}  output_dir={rounds[i]['output_dir']}")
         for row in stats:
             print(f"{row['metric']}: mean={display(row['mean_acc'])}  "
                   f"mean_without_highest_lowest={display(row['mean_acc_without_highest_lowest'])}  "
                   f"mean_without_lowest_highest_10pct={display(row['mean_acc_without_lowest_highest_10pct'])}  "
+                  f"bottom_10pct_mean={display(row['bottom_10pct_mean_acc'])}  "
+                  f"top_10pct_mean={display(row['top_10pct_mean_acc'])}  "
                   f"median={display(row['median_acc'])}")
         print(f"Per-round CSV: {round_csv}\nOverall analysis CSV: {overall_csv}")
         return 0

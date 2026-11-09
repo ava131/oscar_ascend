@@ -24,6 +24,8 @@ python3 tools/analyze_longbench_results.py logs/bf16_acc_baseline_pc_output4k_20
 
 另输出去掉最低 10% 和最高 10% 轮次后的均值 `mean_acc_without_lowest_highest_10pct`：按 overall accuracy 排序，每端移除 `floor(轮数 / 10)` 轮，所有指标使用相同保留轮次，并列按日志顺序排序。例如 100 轮每端去掉 10 轮，19 轮每端去掉 1 轮；不足 10 轮不移除，结果等于普通均值。analysis CSV 同时记录每端移除数量 `trim_10pct_count_per_tail` 和被移除的轮次 `trimmed_10pct_out_rounds`。
 
+终端还单独列出 bottom/top 10% 两组中每轮全部 accuracy 分数、轮次和输出目录，以及每组各项 accuracy 的均值。analysis CSV 对应保存 `bottom_10pct_mean_acc` / `top_10pct_mean_acc`、各指标的 `*_10pct_scores`、`*_10pct_rounds` 和 `*_10pct_output_dirs`；数组按 overall accuracy 升序一一对应。组内均值不等于去掉两组后的均值。不足 10 轮时两组为空，组均值为 `N/A`（CSV 空值），数组为 `[]`。
+
 时间使用日志原有时区，不推断 UTC：`started_at` 是 `Current exp folder` 时间，`finished_at` 是 `write summary to` 时间，`round_elapsed_seconds` 为两者之差（不含进程最早启动开销）。`warmup_seconds` 为 `Start warmup` 到 `Warmup finished`；`testing_seconds` 为 `Debug mode, run with concurrency` 到 `Api infer task time elapsed`，不含前面的 warmup 和后面的评分阶段。CSV 还保存 warmup/testing 各自起止时间，以及 AISBench 原报 `api_infer_reported_seconds`；原报计时范围可能包含 warmup/其他开销，不能直接当作纯 testing 时间。缺失时间显示 `N/A`/CSV 空值，不猜测、不记零。
 
 单次顺序扫描，按最多 256 KiB 分块读取长行，仅保留每轮小型元数据，内存随轮数而非日志体积增长，适用于超过 1 GB、100 轮以上日志。不加载预测正文或依赖 pandas。仅解析完整精度 `Task .../LongBenchv2: {...}` 分数，不重复计算后续文本/Markdown 四舍五入表格；缺分数的轮次警告并排除，重复目录、冲突分数、不同 model/指标集合及异常元数据直接报错。仅有汇总表的日志不支持。此工具复述原评分；不会重评分、确认服务/PT/配置身份或认定质量验收通过，请分别分析不同实验配置的日志。
