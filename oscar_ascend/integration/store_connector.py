@@ -106,14 +106,22 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             self.status.emit("INITIALIZING", backend="memcache", identity=self.identity,
                              host_pool_gib_total=extra["host_pool_gib_total"])
             self.transport = MemcacheTransport(parallel, metadata_only=not worker)
+            self.files = None
+            if extra.get("file_cache"):
+                from .offload_files import FileCache
+                settings = extra["file_cache"]
+                self.files = FileCache(settings["directory"], settings["capacity_bytes"], settings["headroom_bytes"])
             if worker:
                 self._save_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oscar-save")
                 self._load_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oscar-load")
             else:
                 self.scheduler = CheckpointScheduler(self.groups, self.world_size,
                                                       self.identity, self.transport, self.status)
+                self.scheduler.files = self.files
         except Exception as error:
-            self.status.emit("ERROR", phase="initialization", reason=f"{type(error).__name__}: {error}")
+            import traceback
+            self.status.emit("ERROR", phase="initialization", traceback=traceback.format_exc(),
+                             reason=f"{type(error).__name__}: {error}")
             raise
 
     def bind_gpu_block_pool(self, gpu_block_pool):
@@ -213,6 +221,7 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
         if job.identity != self.identity:
             raise ValueError("OSCAR transfer identity changed")
         keys, pointers, lengths = [], [], []
+        object_ranges = []
         for page in job.pages:
             group = self.groups[page.group]
             ranges = [r for name in sorted(group.layer_names)
@@ -220,6 +229,18 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             keys.append(page.rank_key(self.rank))
             pointers.append([r.address for r in ranges])
             lengths.append([r.size_bytes for r in ranges])
+            object_ranges.append(ranges)
+        if self.files is not None:
+            disk_bytes = 0
+            for key, ptrs, sizes, ranges in zip(keys, pointers, lengths, object_ranges):
+                if job.operation == "save":
+                    self.transport.put([key], [ptrs], [sizes])
+                    self.files.transfer(key, ranges, "save")
+                elif self.transport.exists([key])[0]:
+                    self.transport.get([key], [ptrs], [sizes])
+                else:
+                    disk_bytes += self.files.transfer(key, ranges, "load")
+            return sum(sum(sizes) for sizes in lengths), disk_bytes
         operation = self.transport.put if job.operation == "save" else self.transport.get
         operation(keys, pointers, lengths)
         return sum(sum(sizes) for sizes in lengths)
@@ -271,7 +292,10 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             del self._futures[event_id]
             try:
                 count = future.result()
-                self._receipts.append(Receipt(event_id, self.rank, True, count))
+                disk_bytes = 0
+                if isinstance(count, tuple):
+                    count, disk_bytes = count
+                self._receipts.append(Receipt(event_id, self.rank, True, count, file_bytes=disk_bytes))
                 if job.operation == "load":
                     self._receiving.add(job.request_id)
             except Exception as error:

@@ -115,6 +115,7 @@ def test_backend_exception_chain_and_lookup_error_are_preserved():
     with pytest.raises(OffloadTransportError, match="put raised ConnectionError") as caught:
         client.put(["opaque-key"], [[16]], [[4]])
     assert isinstance(caught.value.__cause__, ConnectionError)
+
     assert "opaque-key" not in str(caught.value)
 
 
@@ -135,6 +136,7 @@ def test_store_initialization_must_complete():
     with pytest.raises(OffloadTransportError, match="initialization failed") as caught:
         MemcacheTransport(None, backend_factory=fail_init)
     assert isinstance(caught.value.__cause__, ConnectionError)
+    assert "ConnectionError: metadata service unavailable" in str(caught.value)
 
 
 def test_metadata_client_never_initializes_local_pool_or_transfers():

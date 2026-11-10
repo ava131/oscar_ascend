@@ -28875,3 +28875,23 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 **根因边界**：#173的旋转往返反例只证明局部有限精度差异，不能证明模型收益；本次反馈不支持继续以它作为默认改动的交付依据。没有逐层激活、设备相位或同轮对照，不将单轮分数与耗时全部归因到某个算子，也不以RPS差异解释结果。后续代码审计与合成协议反例必须单列本地证据，不写成本条已确认的现场根因。
 
 **回归检查**：撤下验证固定current-only完整源码身份、candidate配置与614c快照一致、旧配置残留不能重新启用退役policy；保留原q4/q1/C4/C16源码与原路由门。具体主机结果见本轮withdrawal_validation.json；不将恢复源码或主机通过写成新的NPU/质量/性能验收。
+
+
+## [175] node93 Memcache initialization failure (2026-11-10 user trace)
+
+Worker_TP3 pid13625/device3 failed at 03:35:59 in
+HcclCommInitClusterInfoMemConfig with ret19 (HCCL_E_NETWORK), followed by
+PrepareOpenDevice, smem_bm_create2 and local-service initialization failures.
+The native Python backend asserted res==0 and OSCAR wrapped the empty
+AssertionError as Memcache initialization failed. Other three workers
+allocated 42949672960 bytes each. Shared HCOM warnings and MTP identity
+warnings are not established causes. MemFabric reports1.2.1 commit310e14e;
+its exact source was unavailable.
+
+The user subsequently mounted a writable2MiB hugetlbfs at/dev/hugepages
+with a192GiB limit. The new single-node profile uses host_shm to avoid the
+MemFabric RDMA initialization path, and preserves native initialization
+return codes/error chains. This is an implementation change, not a claim
+of successful real-machine restart. Normal TP4 HCCL remains enabled.
+See docs/host_shm_startup_20261110.md for implementation and verification
+boundaries. No new real-device success or performance result is recorded.

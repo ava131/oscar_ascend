@@ -178,6 +178,17 @@ def make_fixture(folder: Path, family: str, *, cold: bool = False, cores: int = 
     files = {}
     for name, tensor in data.items():
         payload = tensor_bytes(tensor)
+        if name == "pool":
+            # Host fixture preparation only: feed the simulator file-restored
+            # packed bytes without changing the oracle or production kernels.
+            from oscar_ascend.integration.offload_files import FileCache
+            cache = FileCache(folder / "file-roundtrip", max(len(payload) * 2, 1 << 20), 0)
+            with cache.engine_session():
+                cache.put("fixture/pool", [memoryview(payload)], len(payload))
+                restored = b"".join(bytes(chunk) for chunk in cache.read("fixture/pool", bytearray(1 << 20)))
+                if restored != payload:
+                    raise ValueError("file-restored simulator payload differs")
+                payload = restored
         (folder / (name + ".bin")).write_bytes(payload)
         files[name] = {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
     manifest = {"schema": 1, "family": family, "soc": "ascend910b4", "dequant_mode": 0,

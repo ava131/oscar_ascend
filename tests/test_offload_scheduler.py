@@ -98,6 +98,28 @@ def save(h):
     return jobs[0]
 
 
+def test_dram_eviction_retains_file_checkpoint_and_load_lease(harness, tmp_path):
+    from oscar_ascend.integration.offload_files import FileCache
+    h = harness
+    h.connector.files = FileCache(tmp_path, 1024, 0)
+    job = save(h)
+    keys = [p.rank_key(r) for p in job.pages for r in range(2)]
+    for key in keys:
+        h.connector.files.put(key, [b"data"], 4)
+    ack(h, job, 0)
+    ack(h, job, 1)
+    h.transport.missing.update(keys)
+    request, load = repeat(h)
+    with h.connector.files.transaction() as db:
+        assert db.execute("SELECT SUM(count) FROM leases").fetchone()[0] == 1
+    ack(h, load, 0)
+    with h.connector.files.transaction() as db:
+        assert db.execute("SELECT SUM(count) FROM leases").fetchone()[0] == 1
+    ack(h, load, 1)
+    with h.connector.files.transaction() as db:
+        assert db.execute("SELECT SUM(count) FROM leases").fetchone()[0] == 0
+
+
 def test_unpublished_full_hash_can_be_observed_again_once_ready(harness):
     h = harness
     original = h.full[-1].block_hash

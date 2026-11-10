@@ -1,0 +1,10 @@
+{
+  "host_tests": {"passed": 472, "failed": 0},
+  "scope": ["file byte integrity", "capacity and checkpoint leases", "DRAM miss routing", "strict transfer errors", "launcher propagation", "cache directory override", "simulator fixture generation", "frozen production source identities"],
+  "hardware_transport": "not_run",
+  "new_camodel_execution": "not_run",
+  "live_service": "not_run",
+  "model_quality": "not_run",
+  "performance": "not_run",
+  "notes": "Host tests disable accelerator backend autoload. Staging tests use CPU tensors and mocked streams; they do not establish NPU event or MemFabric completion. Simulator fixture pool bytes pass through the file cache; production kernels and tolerances are unchanged."
+}

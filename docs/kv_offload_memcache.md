@@ -1,5 +1,12 @@
 # OSCAR prefix offload with Ascend Store and Memcache
 
+> November 10 update: the `install_serve.sh --kv-offload-host-gib 160`
+> profile now selects single-node `host_shm` and a connector-managed file tier
+> at `/home/kvcache_lxl`. See [startup and file-tier guide](host_shm_startup_20261110.md)
+> for the hugepage mount, generated configuration, capacity accounting and
+> validation boundaries. Historical RDMA-only requirements below describe the
+> initial integration; they do not apply to this new launcher profile.
+
 This optional integration keeps reusable OSCAR prompt checkpoints in host DRAM
 after their NPU pages can be evicted. It uses the native Ascend Store Memcache
 backend through `OscarAscendStoreConnector`, with the existing native scheduler

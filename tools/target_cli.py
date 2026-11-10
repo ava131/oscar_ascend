@@ -139,6 +139,28 @@ def main(argv=None) -> int:
 
 
 def _run_service(config: dict, config_path: Path, command: list[str], *, native: bool) -> int:
+    settings = config.get("oscar_kv_offload", {}).get("file_cache")
+    if settings and config.get("oscar_kv_offload", {}).get("enabled"):
+        properties = config["oscar_kv_offload"].get("memcache_properties", {})
+        if properties.get("ock.mmc.local_service.protocol") == "host_shm":
+            mounts = Path("/proc/self/mountinfo").read_text().splitlines()
+            huge = any(line.split()[4] == "/dev/hugepages" and
+                       line.split(" - ", 1)[1].split()[0] == "hugetlbfs" for line in mounts)
+            backing = "/dev/hugepages" if huge else "/dev/shm"
+            space = os.statvfs(backing)
+            available = space.f_bavail * space.f_frsize
+            required = config["oscar_kv_offload"]["host_pool_gib"] * (1 << 30)
+            if available < required:
+                raise RuntimeError(f"host_shm backing {backing} has {available} bytes; requires {required}. Mount the shared hugepage pool before launch.")
+            print(f"[oscar-offload] SHARED_MEMORY backing={backing} available_bytes={available} required_bytes={required}", flush=True)
+        from oscar_ascend.integration.offload_files import FileCache
+        cache = FileCache(settings["directory"], settings["capacity_bytes"], settings["headroom_bytes"])
+        with cache.engine_session():
+            return _run_service_inner(config, config_path, command, native=native)
+    return _run_service_inner(config, config_path, command, native=native)
+
+
+def _run_service_inner(config: dict, config_path: Path, command: list[str], *, native: bool) -> int:
     env = target_env(config)
     # Outer AOT lookup precedes the inner backend hash. Bind both namespaces
     # before plugin/torch/vLLM imports; keep the complete serving argv unchanged.

@@ -83,6 +83,16 @@ def normalize_offload_config(config: dict, *, cli_host_pool_gib: int | None = No
              "save_decode_cache": False, "host_pool_gib_total": budget,
              "host_pool_bytes_per_rank": budget * GIB // tp,
              "memcache_config_path": local_path}
+    for key in ("memcache_properties", "file_cache"):
+        if key in options:
+            extra[key] = options[key]
+    files = extra.get("file_cache")
+    if files is not None:
+        if not isinstance(files, dict) or not isinstance(files.get("directory"), str) or not Path(files["directory"]).is_absolute():
+            raise ValueError("file_cache requires an absolute directory")
+        for key in ("capacity_bytes", "headroom_bytes"):
+            if type(files.get(key)) is not int or files[key] < (1 if key == "capacity_bytes" else 0):
+                raise ValueError(f"file_cache.{key} must be a valid byte budget")
     if meta_path is not None:
         extra["memcache_meta_config_path"] = meta_path
     if namespace is not None:
@@ -127,7 +137,7 @@ def validate_memcache_config(extra: dict) -> dict:
     MetaService is still required even for local DRAM. This validates supplied
     configuration only; connecting to it belongs to the normal backend startup.
     """
-    local = _read_properties(extra["memcache_config_path"])
+    local = dict(extra.get("memcache_properties") or _read_properties(extra["memcache_config_path"]))
     expected = extra["host_pool_bytes_per_rank"]
     for key in ("ock.mmc.local_service.dram.size", "ock.mmc.local_service.max.dram.size"):
         if key not in local or _memory_bytes(local[key], key) != expected:
@@ -135,8 +145,8 @@ def validate_memcache_config(extra: dict) -> dict:
     for key in ("ock.mmc.local_service.hbm.size", "ock.mmc.local_service.max.hbm.size"):
         if _memory_bytes(local.get(key, "0"), key) != 0:
             raise ValueError(f"DRAM-only KV offload requires {key}=0; do not reserve an additional HBM pool")
-    if local.get("ock.mmc.local_service.protocol") != "device_rdma":
-        raise ValueError("Ascend910B4 Memcache requires ock.mmc.local_service.protocol=device_rdma")
+    if local.get("ock.mmc.local_service.protocol") not in {"device_rdma", "host_shm"}:
+        raise ValueError("Ascend910B4 Memcache protocol must be host_shm (single node) or device_rdma")
     if local.get("ock.mmc.local_service.storage.enabled", "").lower() != "false":
         raise ValueError("DRAM-only KV offload requires ock.mmc.local_service.storage.enabled=false")
     for key in ("ock.mmc.meta_service_url", "ock.mmc.local_service.config_store_url"):
@@ -158,6 +168,8 @@ def offload_summary(config: dict) -> dict:
         return {"enabled": False, "state": "DISABLED"}
     extra = config["kv_transfer_config"]["kv_connector_extra_config"]
     return {"enabled": True, "state": "CONFIGURED", "backend": "memcache",
+            "protocol": validate_memcache_config(extra)["local"]["ock.mmc.local_service.protocol"],
+            "file_cache": extra.get("file_cache"),
             "connector": CONNECTOR_NAME, "host_pool_gib_total": extra["host_pool_gib_total"],
             "host_pool_bytes_per_rank": extra["host_pool_bytes_per_rank"],
             "reuse_verified": False}

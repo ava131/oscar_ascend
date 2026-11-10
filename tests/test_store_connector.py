@@ -231,11 +231,34 @@ def worker(module):
     connector._load_executor = ManualExecutor()
     connector.trace = []
     connector.transport = Transport(connector.trace)
+    connector.files = None
     connector.descriptors = {}
     for index, name in enumerate(("full_a", "full_b", "gdn")):
         connector.descriptors[name] = NS(ranges=lambda blocks, base=1000 * (index + 1):
             [NS(address=base + block * 16, size_bytes=8) for block in blocks])
     return connector
+
+
+def test_file_restore_on_confirmed_dram_miss(connector_module):
+    item = worker(connector_module)
+    item.transport.exists = lambda keys: (False,)
+    copies = []
+    item.files = NS(transfer=lambda key, ranges, operation:
+                    copies.append((key, operation)) or sum(r.size_bytes for r in ranges))
+    assert item._transfer(transfer()) == (24, 24)
+    assert copies == [("full/r2", "load"), ("gdn/r2", "load")]
+    assert item.transport.calls == []
+
+
+def test_dram_error_does_not_silently_fall_back_to_file(connector_module):
+    item = worker(connector_module)
+    item.transport.exists = lambda keys: (True,)
+    def fail(*args):
+        raise RuntimeError("ambiguous transfer failure")
+    item.transport.get = fail
+    item.files = NS(transfer=lambda *args: pytest.fail("unexpected file fallback"))
+    with pytest.raises(RuntimeError, match="ambiguous"):
+        item._transfer(transfer())
 
 
 def transfer(operation="load", event="event-1", **changes):

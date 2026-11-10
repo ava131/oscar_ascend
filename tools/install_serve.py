@@ -37,6 +37,8 @@ def main(argv=None) -> int:
                         help="pass the native prefix-cache switch; disabled by default on aisbench-stable")
     parser.add_argument("--kv-offload-host-gib", type=int,
                         help="enable Memcache KV offload with this TOTAL TP4 host RAM budget in GiB (multiple of 4); requires MMC config")
+    parser.add_argument("--kv-offload-cache-dir", type=Path,
+                        help="ordinary-file KV cache directory (default /home/kvcache_lxl); requires enabled KV offload")
     parser.add_argument("--diagnose-trap", action="store_true",
                         help="attribute guard site/family/code with host sync and eager service; timings are invalid for performance")
     add_model_arguments(parser)
@@ -58,6 +60,31 @@ def main(argv=None) -> int:
         if args.diagnose_trap:
             config["diagnose_guard"] = True
         from oscar_ascend.offload_config import normalize_offload_config, offload_enabled, offload_summary
+        if args.kv_offload_host_gib is not None:
+            from oscar_ascend.offload_config import _read_properties
+            options = dict(config.get("oscar_kv_offload", {}))
+            source = options.get("memcache_config_path") or os.environ.get("MMC_LOCAL_CONFIG_PATH") or str(ROOT / "configs/mmc-local.tp4-host-shm.conf")
+            properties = _read_properties(source)
+            properties.update({"ock.mmc.local_service.protocol": "host_shm",
+                               "ock.mmc.local_service.storage.enabled": "false",
+                               "ock.mmc.ubs_io.enable": "false"})
+            options.update(memcache_properties=properties, memcache_config_path=source)
+            options.setdefault("file_cache", {"directory": "/home/kvcache_lxl", "capacity_bytes": 1 << 40,
+                                               "headroom_bytes": 256 << 30})
+            if not args.plan:
+                local = log_dir / "mmc-local.conf"
+                local.write_text("".join(f"{k} = {v}\n" for k, v in properties.items()))
+                options["memcache_config_path"] = str(local)
+            config["oscar_kv_offload"] = options
+        if args.kv_offload_cache_dir is not None:
+            options = dict(config.get("oscar_kv_offload", {}))
+            if args.kv_offload_host_gib is None and not options.get("enabled", False):
+                raise ValueError("--kv-offload-cache-dir requires --kv-offload-host-gib or enabled offload in --config")
+            files = dict(options.get("file_cache", {"capacity_bytes": 1 << 40,
+                                                     "headroom_bytes": 256 << 30}))
+            files["directory"] = str(args.kv_offload_cache_dir.expanduser().resolve())
+            options["file_cache"] = files
+            config["oscar_kv_offload"] = options
         config = normalize_offload_config(config, cli_host_pool_gib=args.kv_offload_host_gib,
                                           prefix_override=args.enable_prefix_caching)
         config = variant_config(config, args.variant)
@@ -158,8 +185,13 @@ def main(argv=None) -> int:
     status["status"] = "serving"
     atomic_json(log_dir / "status.json", status)
     terminal_line("[oscar] build complete; starting formal service in the foreground (no probes)")
-    os.execvpe(sys.executable, serve_command, env)
-    return 127  # unreachable: execvpe replaces this process
+    result = run_phase("serve", serve_command, cwd=ROOT, log_dir=log_dir,
+                       timeout=float("inf"), env=env,
+                       grace=config["shutdown_timeout_seconds"], heartbeat=60)
+    status.update(status="stopped" if result.returncode == 0 else "failed",
+                  service_returncode=result.returncode)
+    atomic_json(log_dir / "status.json", status)
+    return result.returncode
 
 
 if __name__ == "__main__":

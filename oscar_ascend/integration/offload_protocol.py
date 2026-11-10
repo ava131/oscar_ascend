@@ -63,6 +63,7 @@ class Receipt:
     success: bool
     byte_count: int
     error: str = ""
+    file_bytes: int = 0
 
 
 @dataclass(frozen=True)

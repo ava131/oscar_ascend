@@ -25,7 +25,21 @@ def _native_backend_factory():
     from vllm_ascend.distributed.kv_transfer.kv_pool.ascend_store.backend.memcache_backend import (
         MemcacheBackend,
     )
-    return MemcacheBackend
+    class CheckedMemcacheBackend(MemcacheBackend):
+        # Archive #125: preserve the return code lost by the native assertion.
+        def _setup_store(self):
+            import time
+            from memcache_hybrid import DistributedObjectStore
+            store = DistributedObjectStore()
+            result = store.init(self.local_rank, init_bm=self._init_bm)
+            if isinstance(result, bool) or not isinstance(result, Integral) or result != 0:
+                raise OffloadTransportError(
+                    f"Memcache store.init returned {result!r}; "
+                    f"local_rank={self.local_rank} init_bm={self._init_bm}"
+                )
+            time.sleep(0.1)  # Preserve the native startup settling interval.
+            return store
+    return CheckedMemcacheBackend
 
 
 def _positive_int(value: Any, name: str) -> int:
@@ -88,7 +102,9 @@ class MemcacheTransport:
                 lazy_init=False,
             )
         except Exception as error:
-            raise OffloadTransportError("Memcache initialization failed") from error
+            raise OffloadTransportError(
+                f"Memcache initialization failed: {type(error).__name__}: {error}"
+            ) from error
         self.store = self.backend.store
         if self.store is None:
             raise OffloadTransportError("Memcache initialization did not create a store")

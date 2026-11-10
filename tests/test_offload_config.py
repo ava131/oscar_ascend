@@ -52,6 +52,38 @@ def test_missing_invalid_or_unaligned_budget_fails(configured, budget):
         normalize_offload_config(configured)
 
 
+def test_single_node_host_shm_reaches_service_environment(configured):
+    local = Path(configured["oscar_kv_offload"]["memcache_config_path"])
+    local.write_text(local.read_text().replace("device_rdma", "host_shm"))
+    effective = normalize_offload_config(configured)
+    assert target_env(effective, {})["MMC_LOCAL_CONFIG_PATH"] == str(local)
+    assert normalize_offload_config(effective) == effective
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom):
+    source = Path(configured["oscar_kv_offload"]["memcache_config_path"])
+    before = source.read_bytes()
+    target = tmp_path / "target.json"
+    target.write_text(json.dumps(configured))
+    logs = tmp_path / "not-created"
+    args = ["--config", str(target), "--log-dir", str(logs),
+            "--kv-offload-host-gib", "16", "--plan"]
+    cache_dir = tmp_path / "custom cache"
+    if custom:
+        args += ["--kv-offload-cache-dir", str(cache_dir)]
+    assert install_serve.main(args) == 0
+    plan = json.loads(capsys.readouterr().out)
+    argv = plan["vllm_argv"]
+    extra = json.loads(argv[argv.index("--kv-transfer-config") + 1])["kv_connector_extra_config"]
+    assert extra["file_cache"]["directory"] == (str(cache_dir) if custom else "/home/kvcache_lxl")
+    assert extra["file_cache"]["capacity_bytes"] == 1 << 40
+    assert extra["memcache_properties"]["ock.mmc.local_service.protocol"] == "host_shm"
+    assert source.read_bytes() == before
+    assert not logs.exists()
+    assert not cache_dir.exists()
+
+
 def test_actual_memcache_budget_cannot_exceed_declared_total(configured):
     configured["oscar_kv_offload"]["host_pool_gib"] = 8
     with pytest.raises(ValueError, match="explicit per-rank budget"):
@@ -130,7 +162,12 @@ def test_same_launcher_forwards_log_directory_to_foreground_service(configured, 
         assert effective["enable_prefix_caching"] is True
         assert effective["kv_transfer_config"]["kv_connector"] == "OscarAscendStoreConnector"
         raise Launched
-    monkeypatch.setattr(install_serve.os, "execvpe", launch)
+    def phase(name, command, **kwargs):
+        if name == "serve":
+            assert kwargs["timeout"] == float("inf")
+            return launch(command[0], command, kwargs["env"])
+        return PhaseResult(name, command, 0, 0, False, False, name, True)
+    monkeypatch.setattr(install_serve, "run_phase", phase)
     with pytest.raises(Launched):
         install_serve.main(["--config", str(path), "--log-dir", str(logs)])
 

@@ -39,6 +39,20 @@ class CheckpointScheduler:
         self.admissions = {}
         self._save_reported = False
         self._reuse_reported = False
+        self._file_reuse_reported = False
+        self.files = None
+        self.file_leases = {}
+        self.file_reads = {}
+
+    def _lease_files(self, token, keys):
+        if self.files is not None:
+            self.files.lease(keys, 1)
+            self.file_leases[token] = keys
+
+    def _release_files(self, token):
+        keys = self.file_leases.pop(token, None)
+        if keys is not None:
+            self.files.lease(keys, -1)
 
     def bind(self, scheduler):
         policy = scheduler._oscar_prefix_checkpoint_policy
@@ -98,10 +112,12 @@ class CheckpointScheduler:
         self.jobs[event_id] = job
         self.save_keys[event_id] = (endpoint, key_hash)
         self.outgoing.append(job)
+        self._lease_files(event_id, [p.rank_key(r) for p in pages for r in range(self.world_size)])
 
     def lookup(self, request, local_tokens):
         if not self.ready:
             raise RuntimeError("OSCAR offload worker handshake incomplete")
+        self._release_files("select:" + request.request_id)
         self.selected.pop(request.request_id, None)
         self.lookup_local[request.request_id] = local_tokens
         if getattr(request, "skip_reading_prefix_cache", False):
@@ -120,7 +136,12 @@ class CheckpointScheduler:
             if checkpoint is None:
                 continue
             keys = [page.rank_key(rank) for page in checkpoint.pages for rank in range(self.world_size)]
-            if not all(self.transport.exists(keys)):
+            self._lease_files("select:" + request.request_id, keys)
+            present = self.transport.exists(keys)
+            if self.files is not None:
+                present = tuple(a or b for a, b in zip(present, self.files.exists(keys)))
+            if not all(present):
+                self._release_files("select:" + request.request_id)
                 del self.checkpoints[key]
                 self.status.record_counter("evicted_checkpoints")
                 continue
@@ -152,6 +173,9 @@ class CheckpointScheduler:
                        local, tuple(pages), self.identity, request.num_preemptions)
         self.jobs[job.event_id] = job
         self.outgoing.append(job)
+        keys = self.file_leases.pop("select:" + request.request_id, None)
+        if keys is not None:
+            self.file_leases[job.event_id] = keys
 
     def metadata(self):
         result, self.outgoing = tuple(self.outgoing), []
@@ -165,6 +189,7 @@ class CheckpointScheduler:
             if complete is None:
                 continue
             job = self.jobs.pop(receipt.event_id)
+            self._release_files(job.event_id)
             saved_key = self.save_keys.pop(job.event_id, None)
             if job.operation == "save" and job.request_id in self.deferred:
                 self.deferred.remove(job.request_id)
@@ -196,8 +221,10 @@ class CheckpointScheduler:
                 self._save_reported = True
             else:
                 self.loaded[job.request_id] = job
+                self.file_reads[job.request_id] = sum(r.file_bytes for r in complete)
 
     def finished(self, request):
+        self._release_files("select:" + request.request_id)
         delayed = any(j.operation == "save" and j.request_id == request.request_id
                       for j in self.jobs.values())
         if delayed:
@@ -230,14 +257,21 @@ class CheckpointScheduler:
         reused = job.endpoint - job.local_tokens
         self.status.record_counter("external_hits")
         self.status.record_counter("external_tokens_reused", reused)
-        self.status.emit("WORKING", verified=True, source="memcache",
+        file_bytes = self.file_reads.pop(request.request_id, 0)
+        self.status.record_counter("file_restore_bytes", file_bytes)
+        self.status.emit("WORKING", verified=True, source="file" if file_bytes else "memcache", file_bytes=file_bytes,
                          external_tokens=reused, local_tokens=job.local_tokens,
                          remaining_prefill=request.num_prompt_tokens - job.endpoint,
-                         ranks=f"{self.world_size}/{self.world_size}", terminal=not self._reuse_reported)
+                         ranks=f"{self.world_size}/{self.world_size}",
+                         terminal=not (self._file_reuse_reported if file_bytes else self._reuse_reported))
+        if file_bytes:
+            self._file_reuse_reported = True
         self._reuse_reported = True
         return delayed
 
     def freed(self, request_id):
+        self._release_files("select:" + request_id)
+        self.file_reads.pop(request_id, None)
         self.attempted.discard(request_id)
         self.selected.pop(request_id, None)
         self.loaded.pop(request_id, None)
@@ -247,6 +281,9 @@ class CheckpointScheduler:
     def reset(self):
         if self.jobs:
             return False
+        for token in tuple(self.file_leases):
+            self._release_files(token)
+        self.file_reads.clear()
         self.checkpoints.clear()
         self.selected.clear()
         self.loaded.clear()
