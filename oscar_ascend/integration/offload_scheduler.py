@@ -1,0 +1,256 @@
+"""Scheduler half of the external joint-checkpoint connector.
+
+Archive #37-49/#127/#128/#171: retain real native pages until every TP DMA
+finishes. #163: external hits resume through native warm-prefill semantics.
+No device work, native hash replacement, or synthetic GDN checkpoint.
+"""
+from collections import OrderedDict
+from uuid import uuid4
+
+from .offload_protocol import Checkpoint, Page, ReceiptBarrier, Transfer, prefix_hash
+
+
+class CheckpointScheduler:
+    MAX_CHECKPOINTS = 4096
+    MAX_LOADS = 4
+
+    def __init__(self, groups, world_size, identity, transport, status):
+        self.groups = groups
+        self.world_size = world_size
+        self.identity = identity
+        self.transport = transport
+        self.status = status
+        self.session = uuid4().hex
+        self.native = None
+        self.pool = None
+        self.ready = False
+        self.checkpoints = OrderedDict()
+        self.jobs = {}
+        self.pinned = {}
+        self.outgoing = []
+        self.attempted = set()
+        self.selected = {}
+        self.loaded = {}
+        self.barrier = ReceiptBarrier(world_size)
+        self.save_keys = {}
+        self.deferred = set()
+        self.releases = []
+        self.lookup_local = {}
+        self.admissions = {}
+        self._save_reported = False
+        self._reuse_reported = False
+
+    def bind(self, scheduler):
+        policy = scheduler._oscar_prefix_checkpoint_policy
+        if policy is None:
+            raise ValueError("OSCAR offload requires native prefix caching in align mode")
+        self.native = scheduler
+        self.policy = policy
+        self.coordinator = scheduler.kv_cache_manager.coordinator
+        self.pool = self.coordinator.block_pool
+
+    def observe(self, request, computed):
+        if not self.ready or request.request_id in self.attempted:
+            return
+        endpoint = self.policy.terminal_position(request.num_prompt_tokens)
+        if not endpoint or computed < endpoint:
+            return
+        # Only the real terminal state retained by the existing native lease
+        # is eligible, never a later mutable decode state.
+        leases = self.coordinator._oscar_prefix_checkpoint_leases
+        if request.request_id not in leases.blocks_by_request:
+            return
+        if any(job.operation == "save" for job in self.jobs.values()):
+            self.attempted.add(request.request_id)
+            self.status.record_counter("skipped_saves")
+            self.status.emit("DEGRADED", reason="save_busy", action="skip_new_save")
+            return
+        key_hash = prefix_hash(request, endpoint, self.coordinator.hash_block_size)
+        if (endpoint, key_hash) in self.checkpoints:
+            self.attempted.add(request.request_id)
+            return
+        event_id = uuid4().hex
+        pages, owners = [], {}
+        from vllm.v1.kv_cache_interface import MambaSpec
+        from vllm.v1.core.kv_cache_utils import BlockHashListWithBlockSize, make_block_hash_with_group_id
+        for group_id, manager in enumerate(self.coordinator.single_type_managers):
+            block_size = manager.block_size
+            stop = endpoint // block_size
+            indices = (stop - 1,) if isinstance(manager.kv_cache_spec, MambaSpec) else range(stop)
+            blocks = manager.req_to_blocks.get(request.request_id, ())
+            hashes = request.block_hashes
+            if block_size != self.coordinator.hash_block_size:
+                hashes = BlockHashListWithBlockSize(hashes, self.coordinator.hash_block_size, block_size)
+            for index in indices:
+                if index >= len(blocks) or blocks[index].is_null:
+                    return
+                block = blocks[index]
+                if index >= len(hashes) or block.block_hash != make_block_hash_with_group_id(hashes[index], manager.kv_cache_group_id):
+                    return
+                key = f"oscar/{self.identity}/{self.session}/{event_id}/g{group_id}/b{index}"
+                pages.append(Page(group_id, index, block.block_id, key))
+                owners[block.block_id] = block
+        job = Transfer(event_id, request.request_id, "save", endpoint, 0,
+                       tuple(pages), self.identity, request.num_preemptions)
+        self.attempted.add(request.request_id)
+        self.pool.touch(list(owners.values()))
+        self.pinned[event_id] = tuple(owners.values())
+        self.jobs[event_id] = job
+        self.save_keys[event_id] = (endpoint, key_hash)
+        self.outgoing.append(job)
+
+    def lookup(self, request, local_tokens):
+        if not self.ready:
+            raise RuntimeError("OSCAR offload worker handshake incomplete")
+        self.selected.pop(request.request_id, None)
+        self.lookup_local[request.request_id] = local_tokens
+        if getattr(request, "skip_reading_prefix_cache", False):
+            # Prompt-logprob and explicit bypass requests must compute tokens
+            # even when the external store has a compatible checkpoint.
+            self.status.record_counter("external_read_bypasses")
+            return 0, False
+        if sum(job.operation == "load" for job in self.jobs.values()) >= self.MAX_LOADS:
+            return None, False
+        terminal = self.policy.terminal_position(request.num_prompt_tokens)
+        if local_tokens:
+            self.status.record_counter("local_lookup_hits")
+        for endpoint in range(terminal, local_tokens, -self.policy.alignment_tokens):
+            key = (endpoint, prefix_hash(request, endpoint, self.coordinator.hash_block_size))
+            checkpoint = self.checkpoints.get(key)
+            if checkpoint is None:
+                continue
+            keys = [page.rank_key(rank) for page in checkpoint.pages for rank in range(self.world_size)]
+            if not all(self.transport.exists(keys)):
+                del self.checkpoints[key]
+                self.status.record_counter("evicted_checkpoints")
+                continue
+            self.checkpoints.move_to_end(key)
+            self.selected[request.request_id] = (checkpoint, local_tokens)
+            return endpoint - local_tokens, True
+        self.status.record_counter("external_lookup_misses")
+        return 0, False
+
+    def allocated(self, request, blocks, external_tokens):
+        local = self.lookup_local.pop(request.request_id, 0)
+        self.admissions[request.request_id] = (local, external_tokens, request.num_preemptions)
+        if not external_tokens:
+            return
+        checkpoint, local = self.selected.pop(request.request_id)
+        if checkpoint.endpoint - local != external_tokens:
+            raise ValueError("offload allocation changed the selected checkpoint")
+        from vllm.v1.kv_cache_interface import MambaSpec
+        pages = []
+        for page in checkpoint.pages:
+            manager = self.coordinator.single_type_managers[page.group]
+            if not isinstance(manager.kv_cache_spec, MambaSpec) and (page.logical_index + 1) * manager.block_size <= local:
+                continue  # Never write to shared local-prefix blocks.
+            destination = blocks.blocks[page.group][page.logical_index]
+            if destination.is_null:
+                raise ValueError("offload destination is a null native block")
+            pages.append(Page(page.group, page.logical_index, destination.block_id, page.key))
+        job = Transfer(uuid4().hex, request.request_id, "load", checkpoint.endpoint,
+                       local, tuple(pages), self.identity, request.num_preemptions)
+        self.jobs[job.event_id] = job
+        self.outgoing.append(job)
+
+    def metadata(self):
+        result, self.outgoing = tuple(self.outgoing), []
+        return result
+
+    def completed(self, receipts):
+        for receipt in receipts:
+            if receipt.event_id not in self.jobs:
+                continue  # Late/duplicate completion cannot publish or free again.
+            complete = self.barrier.add(receipt)
+            if complete is None:
+                continue
+            job = self.jobs.pop(receipt.event_id)
+            saved_key = self.save_keys.pop(job.event_id, None)
+            if job.operation == "save" and job.request_id in self.deferred:
+                self.deferred.remove(job.request_id)
+                self.releases.append(job.request_id)
+            refs = self.pinned.pop(job.event_id, ())
+            if refs:
+                self.pool.free_blocks(refs)
+            failed = [r for r in complete if not r.success]
+            if failed:
+                self.status.record_counter("transfer_failures")
+                self.status.emit("ERROR" if job.operation == "load" else "DEGRADED",
+                                 operation=job.operation, reason=failed[0].error)
+                if job.operation == "load":
+                    raise RuntimeError("OSCAR external checkpoint load failed; refusing partial hybrid state")
+                continue
+            byte_count = sum(r.byte_count for r in complete)
+            self.status.record_counter(job.operation + "_bytes", byte_count)
+            if job.operation == "save":
+                # Source request may already be finished. Resolve the token hash
+                # captured with the transaction, not a new request with reused ID.
+                key = saved_key
+                self.checkpoints[key] = Checkpoint(job.endpoint, key[1], job.pages)
+                while len(self.checkpoints) > self.MAX_CHECKPOINTS:
+                    self.checkpoints.popitem(last=False)
+                self.status.record_counter("saved_checkpoints")
+                self.status.emit("SAVE_COMPLETE", checkpoint_tokens=job.endpoint,
+                                 ranks=f"{self.world_size}/{self.world_size}", bytes=byte_count,
+                                 terminal=not self._save_reported)
+                self._save_reported = True
+            else:
+                self.loaded[job.request_id] = job
+
+    def finished(self, request):
+        delayed = any(j.operation == "save" and j.request_id == request.request_id
+                      for j in self.jobs.values())
+        if delayed:
+            self.deferred.add(request.request_id)
+        # Native WAITING_FOR_REMOTE_KVS also retains canceled loads. Returning
+        # True here preserves the same ownership if called directly; release
+        # comes ONLY through finished_recving, never a duplicate send release.
+        delayed = delayed or any(j.operation == "load" and j.request_id == request.request_id
+                                 for j in self.jobs.values())
+        job = self.loaded.pop(request.request_id, None)
+        self.selected.pop(request.request_id, None)
+        admission = self.admissions.pop(request.request_id, None)
+        status_name = getattr(request.status, "name", "")
+        successful = status_name in {"FINISHED_STOPPED", "FINISHED_LENGTH_CAPPED"}
+        if (admission is not None and successful and request.num_preemptions == admission[2]
+                and request.num_computed_tokens >= request.num_prompt_tokens):
+            local, external, _ = admission
+            self.status.record_counter("completed_prefill_tokens", request.num_prompt_tokens - local - external)
+            self.status.record_counter("completed_local_prefix_tokens", local)
+            if local:
+                self.status.record_counter("completed_local_hit_requests")
+        if job is None:
+            return delayed
+        # A normal successful completion, not receipt/allocation/HTTP headers,
+        # establishes that a continuation actually consumed the restored state.
+        if (not successful
+                or request.num_preemptions != job.preemptions
+                or request.num_computed_tokens <= job.endpoint):
+            return delayed
+        reused = job.endpoint - job.local_tokens
+        self.status.record_counter("external_hits")
+        self.status.record_counter("external_tokens_reused", reused)
+        self.status.emit("WORKING", verified=True, source="memcache",
+                         external_tokens=reused, local_tokens=job.local_tokens,
+                         remaining_prefill=request.num_prompt_tokens - job.endpoint,
+                         ranks=f"{self.world_size}/{self.world_size}", terminal=not self._reuse_reported)
+        self._reuse_reported = True
+        return delayed
+
+    def freed(self, request_id):
+        self.attempted.discard(request_id)
+        self.selected.pop(request_id, None)
+        self.loaded.pop(request_id, None)
+        self.lookup_local.pop(request_id, None)
+        self.admissions.pop(request_id, None)
+
+    def reset(self):
+        if self.jobs:
+            return False
+        self.checkpoints.clear()
+        self.selected.clear()
+        self.loaded.clear()
+        self.attempted.clear()
+        self.lookup_local.clear()
+        self.admissions.clear()
+        return True

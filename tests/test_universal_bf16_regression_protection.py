@@ -6,6 +6,9 @@ while retaining the independently changed C16 from 34bc2b75. No context-length
 parameter or new threshold is permitted in those pinned dispatch/runtime files.
 This does not assert that every 32K stage is original: warm C16 still differs
 from 232b563b, and no source/host check proves device or end-to-end speed.
+The explicitly authorized Memcache host seams are reverse-applied from a
+bounded, reviewable before/after fixture before checking the ORIGINAL hashes.
+No CANN, math, query route, timer or default-configuration hash is replaced.
 """
 from __future__ import annotations
 
@@ -45,9 +48,21 @@ def digest(data):
     return hashlib.sha256(data.encode() if isinstance(data, str) else data).hexdigest()
 
 
+def without_offload_host_extensions(path):
+    text = (ROOT / path).read_text()
+    extensions = json.loads((ROOT / 'tests/data/offload_host_extensions.json').read_text())
+    assert set(extensions) == {'oscar_ascend/runtime.py', 'tools/target_cli.py', 'tools/serving_variants.py'}
+    for extension in extensions.get(path, ()):
+        # Match the complete authorized seam exactly. Never strip arbitrary
+        # code based on comments, keywords or an open-ended AST whitelist.
+        assert text.count(extension['after']) == 1, f'offload seam changed: {path}'
+        text = text.replace(extension['after'], extension['before'], 1)
+    return text
+
+
 @pytest.mark.parametrize("path,expected", sorted(BASE_232B_SHA256.items()))
 def test_restored_and_unchanged_production_bytes_match_232b(path, expected):
-    assert digest((ROOT / path).read_bytes()) == expected
+    assert digest(without_offload_host_extensions(path)) == expected
 
 
 @pytest.mark.parametrize("path,expected", sorted(RETAINED_34BC_SHA256.items()))
@@ -69,7 +84,7 @@ def test_default_and_packaged_generation_cannot_reenable_decode_cast_experiment(
 
 
 def test_variant_source_only_adds_retired_policy_cleanup_to_accepted_source():
-    text = (ROOT / 'tools/serving_variants.py').read_text()
+    text = without_offload_host_extensions('tools/serving_variants.py')
     cleanup = """    # User withdrew the unsuccessful exact-current delivery. A reused
     # generated config must not carry its retired policy into any variant.
     selected.pop('oscar_current_only_policy', None)

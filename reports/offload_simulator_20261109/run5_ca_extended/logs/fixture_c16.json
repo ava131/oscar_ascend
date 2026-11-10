@@ -1,0 +1,17 @@
+{
+  "phase": "fixture_c16",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/fixture.py",
+    "--family",
+    "c16",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/fixtures/c16"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 2.407409,
+  "timed_out": false,
+  "interrupted": false,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/logs/fixture_c16.log",
+  "cleanup_complete": true
+}

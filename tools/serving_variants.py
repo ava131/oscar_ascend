@@ -213,7 +213,8 @@ def variant_config(config: dict, variant: str | None) -> dict:
     if selected.get('oscar_dequant_policy') == 'fp32_metadata' and not all(selected.get(flag, False)
             for flag in ('experimental_official_math', 'experimental_aligned_math', 'experimental_bf16_attention')):
         raise ValueError('FP32 metadata reconstruction requires the official BF16 reader bundle')
-    return selected
+    from oscar_ascend.offload_config import normalize_offload_config
+    return normalize_offload_config(selected)
 
 
 def variant_features(config: dict) -> dict:
@@ -224,7 +225,9 @@ def variant_features(config: dict) -> dict:
 
 def runtime_feature_summary(config: dict, variant: str | None) -> dict:
     """One compact startup line shows the actual effective feature selection."""
+    from oscar_ascend.offload_config import offload_summary
     return {"variant":variant,"optimizations":variant_features(config),
+            "kv_offload": offload_summary(config),
             **({"aligned_c16_operator": ("attention_cv_official_cluster16_out" if config.get("experimental_official_math",False) else "attention_cv_aligned_cluster16_out"
                                         if config.get("experimental_c16_tuned", False)
                                         else "attention_cv_aligned_cluster16_control_out")}

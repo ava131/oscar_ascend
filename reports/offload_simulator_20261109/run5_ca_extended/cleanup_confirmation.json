@@ -1,0 +1,12 @@
+{
+  "status": "complete_no_owned_processes",
+  "checked_at_utc": "2026-11-09T12:08:25.730777+00:00",
+  "signals_sent_by_finalizer": [],
+  "runner_pid_gone": 1354111,
+  "c16_pid_gone": 1373948,
+  "owned_processes_remaining": [],
+  "all_old_phase_cleanup_complete": true,
+  "old_aggregate_status": "failed",
+  "old_aggregate_error": "RuntimeError: operator/test source or library changed during validation",
+  "note": "The stop helper/monitor could not use pidfd_open with its default Python, and the intended early stop was not confirmed. During the interruption the serial C16 and queued cases finished naturally. Their numerical phase receipts passed; the original aggregate correctly failed its source-change gate. No signal was needed on resumption."
+}

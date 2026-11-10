@@ -1,0 +1,11 @@
+START phase=configure cwd=/home/luxinliang/hw_projects/new_oscar_ascend command=["cmake", "-S", "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4", "-B", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build", "-DSOC_VERSION=ascend910b4", "-DASCEND_HOME_PATH=/home/luxinliang/Ascend/cann-9.3.0", "-DCMAKE_CXX_COMPILER=/usr/bin/c++"]
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build
+RESULT {"phase": "configure", "command": ["cmake", "-S", "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4", "-B", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build", "-DSOC_VERSION=ascend910b4", "-DASCEND_HOME_PATH=/home/luxinliang/Ascend/cann-9.3.0", "-DCMAKE_CXX_COMPILER=/usr/bin/c++"], "returncode": 0, "elapsed_seconds": 0.703698, "timed_out": false, "interrupted": false, "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/logs/configure.log", "cleanup_complete": true}

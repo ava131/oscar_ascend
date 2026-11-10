@@ -1,0 +1,19 @@
+{
+  "phase": "configure",
+  "command": [
+    "cmake",
+    "-S",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4",
+    "-B",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/build",
+    "-DSOC_VERSION=ascend910b4",
+    "-DASCEND_HOME_PATH=/home/luxinliang/Ascend/cann-9.3.0",
+    "-DCMAKE_CXX_COMPILER=/usr/bin/c++"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 0.703628,
+  "timed_out": false,
+  "interrupted": false,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/logs/configure.log",
+  "cleanup_complete": true
+}

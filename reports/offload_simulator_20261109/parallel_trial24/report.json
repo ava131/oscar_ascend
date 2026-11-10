@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "backend": "CANN_dav_2201_CAModel",
+  "purpose": "local simulator host-thread qualification, no hardware performance claim",
+  "real_device": "not_run",
+  "hardware_performance": "not_measured",
+  "baseline_phase": {
+    "phase": "simulate_q1",
+    "command": [
+      "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+      "--family",
+      "q1",
+      "--fixture",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/fixtures/q1",
+      "--library",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/build/lib/liboscar_offload_910b4.so",
+      "--output",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/cases/q1"
+    ],
+    "returncode": 0,
+    "elapsed_seconds": 222.510539,
+    "timed_out": false,
+    "interrupted": false,
+    "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/logs/simulate_q1.log",
+    "cleanup_complete": true
+  },
+  "baseline_config_sha256": {
+    "config.json": "a40e5d810b94c539c4b62d14ad758dfacfd88b36b8ad0a3fe5249050723a1044",
+    "config_stars.json": "7dfc3f2e24b11112ae78540759d07d9d8e3a66b16bd4721978f1b21bd03f3120"
+  },
+  "selected_config_sha256": {
+    "config.json": "a40e5d810b94c539c4b62d14ad758dfacfd88b36b8ad0a3fe5249050723a1044",
+    "config_stars.json": "5b7c0a3fe1280b19f4a18b271b48fc0775a3e556ea7db9617f749d138010416c"
+  },
+  "selected_stars": {
+    "stars": {
+      "ffts_mode": 1
+    },
+    "model_top": {
+      "sim_type": 0,
+      "num_aic": 24,
+      "num_aiv": 48
+    },
+    "pem": {
+      "parsim": 1,
+      "parsim_thd_limit": 24
+    }
+  },
+  "config_diff_from_serial": {
+    "pem.parsim": [
+      0,
+      1
+    ],
+    "pem.parsim_thd_limit": [
+      0,
+      24
+    ]
+  },
+  "detail_config_byte_identical": true,
+  "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+  "fixture_sha256": "267642a8755226878b48f8bcff2940efa67957d7abae0c8f8155944647b6d66b",
+  "replay_sha256": "a4a0b8ab2d112dfc97d170df8193d230a840edfdb3da081c5b2bcd6861dbf101",
+  "sdk_simulator_version": "Version=9.2.0\nversion_dir=cann\ntimestamp=20261009_000323778\n",
+  "host_cpu_count": 96,
+  "host_affinity_count": 96,
+  "contention_caveat": "A separate serial CAModel C4 case was already running; this is one non-isolated local wall-time comparison.",
+  "official_recipe_source": "https://www.hiascend.com/document/detail/zh/mindstudio/70RC3/ODtools/Operatordevelopmenttools/msopdev_16_0151.html",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+    "--family",
+    "q1",
+    "--fixture",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/fixtures/q1",
+    "--library",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build/lib/liboscar_offload_910b4.so",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/parallel_trial24/case"
+  ],
+  "child_cwd": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/parallel_trial24/work",
+  "phase": {
+    "phase": "simulate_q1_parallel24",
+    "command": [
+      "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+      "--family",
+      "q1",
+      "--fixture",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run3/fixtures/q1",
+      "--library",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build/lib/liboscar_offload_910b4.so",
+      "--output",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/parallel_trial24/case"
+    ],
+    "returncode": 0,
+    "elapsed_seconds": 233.840838,
+    "timed_out": false,
+    "interrupted": false,
+    "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/parallel_trial24/logs/simulate_q1_parallel24.log",
+    "cleanup_complete": true
+  },
+  "case": {
+    "schema": 1,
+    "status": "passed",
+    "family": "q1",
+    "backend": "CANN_dav_2201_CAModel",
+    "simulation_mode": "ca",
+    "soc": "ascend910b4",
+    "checks": {
+      "writer_packed_snapshots_and_unused_bytes_exact": true,
+      "writer_nonfinite_no_publication": true,
+      "query_nonfinite_and_padding": true,
+      "prepare_logical_identity_before_after": true,
+      "saved_source_overwritten": true,
+      "descriptor_components_restored_exactly": true,
+      "unused_bytes_and_local_prefix_unchanged": true,
+      "cv_merge_bitwise_before_after": true,
+      "independent_v4_oracle": true,
+      "padding_zero_and_negative_infinity": true,
+      "stable_addresses": true,
+      "all_allocation_canaries": true,
+      "readonly_inputs": true
+    },
+    "real_npu": "not_run",
+    "performance": "not_measured",
+    "graph": "not_run",
+    "memcache_transport": "not_run",
+    "model_quality": "not_run",
+    "final_bf16_inverse": "not_run",
+    "fixture_sha256": "267642a8755226878b48f8bcff2940efa67957d7abae0c8f8155944647b6d66b",
+    "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+    "scope": "synthetic physical256 SoA, unchanged production kernels; no GDN arithmetic, graph, model or service qualification",
+    "runtime": {
+      "mode": "ca",
+      "backend": "CANN_dav_2201_CAModel",
+      "preload": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "selected_driver": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_camodel.so",
+      "mapped_runtimes": [
+        "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime.so",
+        "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime_common.so",
+        "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so"
+      ],
+      "global_symbol_bindings": {
+        "rtSetDevice": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "rtMalloc": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "rtMemcpy": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "rtSetSocVersion": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "aclrtSetDeviceImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "aclrtMallocImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+        "aclrtMemcpyImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so"
+      },
+      "mapped_drivers": [
+        "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv.so",
+        "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_camodel.so"
+      ],
+      "simulated_device": 0,
+      "runtime_soc": "Ascend910B4"
+    },
+    "writer": {
+      "intervals": [
+        [
+          0,
+          64
+        ],
+        [
+          237,
+          275
+        ],
+        [
+          493,
+          512
+        ]
+      ],
+      "chunks": [
+        {
+          "begin": 0,
+          "end": 64,
+          "offset_rows": 0,
+          "tokens": 65
+        },
+        {
+          "begin": 237,
+          "end": 275,
+          "offset_rows": 65,
+          "tokens": 39
+        },
+        {
+          "begin": 493,
+          "end": 512,
+          "offset_rows": 104,
+          "tokens": 20
+        }
+      ],
+      "live_rows": 121,
+      "padding_rows": 3,
+      "independently_preseeded_packed_rows": 391,
+      "all_snapshots_produced_by_real_writer": true
+    },
+    "numerics": {
+      "before": {
+        "partial": {
+          "max_abs": 2.980232238769531e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "lse": {
+          "max_abs": 4.76837158203125e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "output": {
+          "max_abs": 7.450580596923828e-08,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "output_lse": {
+          "max_abs": 4.76837158203125e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        }
+      },
+      "after": {
+        "partial": {
+          "max_abs": 2.980232238769531e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "lse": {
+          "max_abs": 4.76837158203125e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "output": {
+          "max_abs": 7.450580596923828e-08,
+          "atol": 0.005,
+          "rtol": 0.005
+        },
+        "output_lse": {
+          "max_abs": 4.76837158203125e-07,
+          "atol": 0.005,
+          "rtol": 0.005
+        }
+      }
+    },
+    "transfer": {
+      "source_ids": [
+        3
+      ],
+      "target_ids": [
+        4
+      ],
+      "local_prefix_ids": [
+        1
+      ],
+      "component_bytes": [
+        36864,
+        85656
+      ],
+      "bytes": 122520
+    },
+    "cleanup_errors": []
+  },
+  "parallel_enable_log": [
+    ">> Start ModelParsim with 24 threads for 25 thread units, mode is 0"
+  ],
+  "local_wall_comparison": {
+    "serial_seconds": 222.510539,
+    "parallel24_seconds": 233.840838,
+    "serial_over_parallel": 0.9515469620409075,
+    "single_trial_with_contention": true,
+    "elapsed_change_percent": 5.092028022996242
+  },
+  "serial_parallel_output_bytes_equal": {
+    "after_lse.bin": true,
+    "after_merge_status.bin": true,
+    "after_output.bin": true,
+    "after_output_lse.bin": true,
+    "after_partial.bin": true,
+    "after_status.bin": true,
+    "before_lse.bin": true,
+    "before_merge_status.bin": true,
+    "before_output.bin": true,
+    "before_output_lse.bin": true,
+    "before_partial.bin": true,
+    "before_status.bin": true,
+    "saved_0_packed.bin": true,
+    "saved_1_snapshot.bin": true,
+    "writer_pool.bin": true
+  },
+  "host_cpu_sample_path": "host_cpu_sample.json"
+}

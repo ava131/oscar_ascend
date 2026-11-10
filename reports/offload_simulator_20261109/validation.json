@@ -1,0 +1,821 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "date": "2026-11-09",
+  "evidence_path_base": "repository_root",
+  "git_head_at_draft": "fdb8eba90522bd8942333bc27472bb3e6808649b",
+  "scope": "Local Ascend910B4/A2 CAModel operator, opaque-byte restore and simulator-runner validation; not production offload acceptance.",
+  "completion_gate": {
+    "required_cases": [
+      "q1",
+      "q4",
+      "c4",
+      "c16",
+      "q1_cold"
+    ],
+    "pending": [],
+    "rule": "Do not mark overall passed while a required case or fresh-wrapper acceptance remains incomplete. Preserve individual source/config/ELF provenance across runs.",
+    "fresh_wrapper_status": "passed_four_cases",
+    "matrix_provenance": "Four cases through the fresh current runner plus a separately bound full C16 case; not a single five-case wrapper invocation."
+  },
+  "not_run": [
+    "real_NPU_execution",
+    "Memcache_MemFabric_RDMA_transport",
+    "GDN_native_arithmetic",
+    "graph_capture_replay",
+    "final_BF16_inverse_rotation",
+    "TP4_communication",
+    "model_quality",
+    "service_throughput"
+  ],
+  "hardware_performance": "not_measured",
+  "host_validation": {
+    "simulator_runner_fixture_supervisor": {
+      "status": "passed",
+      "passed": 210,
+      "failed": 0,
+      "exit_code": 0,
+      "observed_pytest_summary_seconds": 6.45,
+      "command": "TORCH_DEVICE_BACKEND_AUTOLOAD=0 /home/luxinliang/miniconda3/envs/llm_deploy/bin/python -m pytest -q tests/test_offload_simulator.py tests/test_offload_simulator_fixture.py tests/test_offload_simulator_parallel.py",
+      "evidence": "Observed successful local host tool execution in this work session; no simulator or NPU was executed by these tests.",
+      "test_files_sha256": {
+        "tests/test_offload_simulator.py": "597c6963673de8f07b0aeba401d5f502182da3a0bf4730e05854c55bf33fa01a",
+        "tests/test_offload_simulator_fixture.py": "6410e3051c2fd1a263f91a23aeebefd7bd5e7c5c0531bc7b5bc6e6de6b80296e",
+        "tests/test_offload_simulator_parallel.py": "8fe35ad09e464643b49f8080d4dffcc13b2a666c1d2c26e37c42a28b548924bb"
+      }
+    },
+    "broader_focused_regression": {
+      "status": "passed",
+      "passed": 443,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "reports/offload_simulator_20261109/host_acceleration.xml",
+      "junit_suite_seconds": 7.916,
+      "reported_pytest_summary_seconds": 8.21,
+      "scope": "All offload tests plus store connector, install_serve, serving variants and universal BF16 source protection; includes the 210-test simulator subset, counts are not additive.",
+      "execution_note": "An initial sandbox wrapper failed before execution. The identical local CPU command completed after automatic escalation; that pre-execution failure is not a test failure.",
+      "junit_sha256": "b0fc162103a0341fb722c8a61262e29b74ed5183a3758836e947b79134c50acd",
+      "junit_timestamp": "2026-11-09T16:43:53.242345+08:00"
+    }
+  },
+  "build_identity": {
+    "status": "passed",
+    "sdk_install_directory": "/home/luxinliang/Ascend/cann-9.3.0",
+    "directory_label_is_not_package_version": true,
+    "reported_compiler_version": "9.2.0",
+    "reported_simulator_version": "9.2.0",
+    "reported_devkit_version": "9.2.0",
+    "version_timestamp": "20261009_000323778",
+    "soc": "ascend910b4",
+    "simulator_architecture": "dav_2201",
+    "compiled_cube_vector_flags": [
+      "--cce-aicore-arch=dav-c220-cube",
+      "--cce-aicore-arch=dav-c220-vec"
+    ],
+    "compiled_library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+    "fresh_build_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/report.json",
+    "fresh_build_completed": true,
+    "production_kernels_unchanged": true,
+    "version_note": "Installed version.info values establish the package version; the cann-9.3.0 directory name does not.",
+    "production_kernel_sha256": {
+      "csrc/kernels/store_aligned_int2.cpp": "b9c44ddd1cf6c003173c6470d8596e5d1b8d10d8a51862a22694077d4050e134",
+      "csrc/kernels/attention_official_tasks.cpp": "bfcc571b3917fd7f8ee187fe46aac64b5246acfcba0bb6118e5f71ef723cf06c",
+      "csrc/kernels/attention_cv_official_decode.cpp": "817a5cbb7738e9ad572e39796838cd915a902c98301c452e21caefe6ceaebc22",
+      "csrc/kernels/attention_cv_official_cluster4.cpp": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858",
+      "csrc/kernels/attention_cv_official_cluster16.cpp": "1bcf9ccfe0181f3103b255f67589845a9d83b4e232baa9aa11561b61326d8264",
+      "csrc/kernels/merge_lse.cpp": "8b32602f0efa94e5e1ec23ec03471e17b53c94fb4b45b867aca7e4f1c9af1723"
+    },
+    "installed_version_evidence": {
+      "compiler": "Version=9.2.0\nversion_dir=cann\ntimestamp=20261009_000323778\n",
+      "simulator": "Version=9.2.0\nversion_dir=cann\ntimestamp=20261009_000323778\n",
+      "asc_devkit": "Version=9.2.0\nversion_dir=cann\nrequired_package_runtime_version=\"9.2\"\nrequired_package_ge-executor_version=\"9.2\"\nrequired_package_metadef_version=\"9.2\"\nrequired_package_bisheng-compiler_version=\"9.2\"\nrequired_package_tbe-tik_version=\"9.2\"\ntimestamp=20261009_000323778\n"
+    }
+  },
+  "fixture_and_acceptance": {
+    "geometry_summary": "D256/Hkv1/Hq6;512-token prefix;two complete physical256 pages;metadata128;recent16+speculative3;shared native-style SoA allocation.",
+    "metadata_policy": "Current candidate mode0, FP32 metadata; frozen v4 atol=rtol=0.005.",
+    "oracle": "tools/official_reference.py; generated before device-model execution.",
+    "required_case_checks": [
+      "writer_packed_snapshots_and_unused_bytes_exact",
+      "writer_nonfinite_no_publication",
+      "query_nonfinite_and_padding",
+      "prepare_logical_identity_before_after",
+      "saved_source_overwritten",
+      "descriptor_components_restored_exactly",
+      "unused_bytes_and_local_prefix_unchanged",
+      "cv_merge_bitwise_before_after",
+      "independent_v4_oracle",
+      "padding_zero_and_negative_infinity",
+      "stable_addresses",
+      "all_allocation_canaries",
+      "readonly_inputs"
+    ],
+    "restore_protocol": "Production descriptor ranges copied to host, old source overwritten, destination physical IDs remapped. Both resident/restored arms pass independent numerics and match each other bitwise; full-pool/local bytes, addresses, canaries, padding and statuses are checked.",
+    "limits": "Synthetic physical256/recent16, not deployment physical2304/recent256. Actual writer quantizes121 live rows+3 poison-padding rows;391 packed history rows are independently preseeded. Every snapshot starts empty and is generated by the actual writer."
+  },
+  "required_case_evidence": {
+    "q1": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/cases/q1/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/logs/simulate_q1.json",
+      "manifest": "reports/offload_simulator_20261109/run6_parallel_acceptance/fixtures/q1/manifest.json",
+      "case_report_sha256": "480b8d4456485323354adf9d7c6eb2dc002976b9d72e3b8875597c25a211070d",
+      "fixture_sha256": "e440aa4760b119624e9a009959e1daccdd6aa15b73e23f36043d73d3c8114534",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q1",
+      "cold": false,
+      "kernel_cores": 20,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 208.534971,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": [],
+      "numerics": {
+        "before": {
+          "partial": {
+            "max_abs": 2.980232238769531e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 7.450580596923828e-08,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        },
+        "after": {
+          "partial": {
+            "max_abs": 2.980232238769531e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 7.450580596923828e-08,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        }
+      },
+      "source_wrapper": "fresh run6_parallel_acceptance"
+    },
+    "q4": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/cases/q4/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/logs/simulate_q4.json",
+      "manifest": "reports/offload_simulator_20261109/run6_parallel_acceptance/fixtures/q4/manifest.json",
+      "case_report_sha256": "2d1725aec9338723830cff02420756bff81c8879d62027858b1198bcee814f8f",
+      "fixture_sha256": "85681f14428b85e5bfcdd7f1a40fec97b27022d93066edf051baafaf284e3e8a",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q4",
+      "cold": false,
+      "kernel_cores": 20,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 237.098998,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": [],
+      "numerics": {
+        "before": {
+          "partial": {
+            "max_abs": 3.729574382305145e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 3.201235085725784e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        },
+        "after": {
+          "partial": {
+            "max_abs": 3.729574382305145e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 3.201235085725784e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        }
+      },
+      "source_wrapper": "fresh run6_parallel_acceptance"
+    },
+    "c4": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/cases/c4/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/logs/simulate_c4.json",
+      "manifest": "reports/offload_simulator_20261109/run6_parallel_acceptance/fixtures/c4/manifest.json",
+      "case_report_sha256": "1a6432945b5a80a3fcd096dce94a0f5d09c8213d5d43842a74224e1c969da604",
+      "fixture_sha256": "b53653ae41dac75ddc1436b1d5c211bc932de3fb16d83948355a479a73783822",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "c4",
+      "cold": false,
+      "kernel_cores": 20,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 1018.303459,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": [],
+      "numerics": {
+        "before": {
+          "partial": {
+            "max_abs": 0.0003747977316379547,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 6.327778100967407e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        },
+        "after": {
+          "partial": {
+            "max_abs": 0.0003747977316379547,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 6.327778100967407e-05,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        }
+      },
+      "source_wrapper": "fresh run6_parallel_acceptance"
+    },
+    "q1_cold": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/cases/q1_cold/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run6_parallel_acceptance/logs/simulate_q1_cold.json",
+      "manifest": "reports/offload_simulator_20261109/run6_parallel_acceptance/fixtures/q1_cold/manifest.json",
+      "case_report_sha256": "f73437221983baca0e4ae722f4aef6764d9e664359e9db6188255181d1be93d3",
+      "fixture_sha256": "2c3479d9f94d17b00f04e50993c5d15c6770fa648af67faa23b14d5280fcc467",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q1",
+      "cold": true,
+      "kernel_cores": 20,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 214.884779,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": [],
+      "numerics": {
+        "before": {
+          "partial": {
+            "max_abs": 2.980232238769531e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 7.450580596923828e-08,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        },
+        "after": {
+          "partial": {
+            "max_abs": 2.980232238769531e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 7.450580596923828e-08,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        }
+      },
+      "source_wrapper": "fresh run6_parallel_acceptance"
+    },
+    "c16": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/grid20_c16_trial/case/report.json",
+      "phase_report": "reports/offload_simulator_20261109/grid20_c16_trial/report.json#phase",
+      "manifest": "reports/offload_simulator_20261109/grid20_c16_trial/fixture/manifest.json",
+      "case_report_sha256": "9ad436eb69a852b44dff74812a34bb6ebc63ddbefcd1dbd1e78a6c03444d358f",
+      "fixture_sha256": "d82502660945b059b5d2dbbec0e8ee4172e258b050509ac9fec25dbb91fc46a2",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "c16",
+      "cold": false,
+      "kernel_cores": 20,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 2614.95237,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": [],
+      "numerics": {
+        "before": {
+          "partial": {
+            "max_abs": 0.0006062686443328857,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 9.5367431640625e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 0.0001007765531539917,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        },
+        "after": {
+          "partial": {
+            "max_abs": 0.0006062686443328857,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "lse": {
+            "max_abs": 9.5367431640625e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output": {
+            "max_abs": 0.0001007765531539917,
+            "atol": 0.005,
+            "rtol": 0.005
+          },
+          "output_lse": {
+            "max_abs": 4.76837158203125e-07,
+            "atol": 0.005,
+            "rtol": 0.005
+          }
+        }
+      },
+      "cluster_ownership": {
+        "before": [
+          1,
+          16,
+          1,
+          16
+        ],
+        "after": [
+          1,
+          16,
+          1,
+          16
+        ]
+      },
+      "source_wrapper": "independent bound C16 replay",
+      "current_fixture_bridge": "reports/offload_simulator_20261109/grid20_c16_trial/current_fixture_bridge.json",
+      "full_serial_comparison": "reports/offload_simulator_20261109/grid20_c16_trial/cross_grid_final_artifacts.json"
+    }
+  },
+  "acceleration_trials": {
+    "q1_host_threads_2": {
+      "status": "passed",
+      "report": "reports/offload_simulator_20261109/parallel_trial2/report.json",
+      "serial_seconds": 222.510539,
+      "selected_seconds": 205.563166,
+      "elapsed_change_percent": -7.616436091595647,
+      "all_recorded_output_bytes_identical": true
+    },
+    "q1_host_threads_24": {
+      "status": "passed",
+      "report": "reports/offload_simulator_20261109/parallel_trial24/report.json",
+      "serial_seconds": 222.510539,
+      "selected_seconds": 233.840838,
+      "elapsed_change_percent": 5.092028022996242,
+      "all_recorded_output_bytes_identical": true
+    },
+    "c4_grid20_threads24": {
+      "status": "passed",
+      "report": "reports/offload_simulator_20261109/grid20_trial/report.json",
+      "baseline_seconds": 1584.162007,
+      "selected_seconds": 845.87216,
+      "local_host_wall_speedup": 1.872814926312269,
+      "all_fixture_binary_files_identical": true,
+      "note": "Only fixture geometry.cores2->20 and pem.parsim0->1/parsim_thd_limit0->24 changed; compiled ELF and all numerical inputs/goldens remained identical.",
+      "cross_grid_output_bytes_exact": {
+        "before_partial.bin": true,
+        "before_lse.bin": true,
+        "before_status.bin": true,
+        "before_output.bin": true,
+        "before_output_lse.bin": true,
+        "before_merge_status.bin": true,
+        "after_partial.bin": true,
+        "after_lse.bin": true,
+        "after_status.bin": true,
+        "after_output.bin": true,
+        "after_output_lse.bin": true,
+        "after_merge_status.bin": true
+      }
+    },
+    "concurrent_q4_q1_cold": {
+      "status": "passed",
+      "report": "reports/offload_simulator_20261109/concurrent_cases_trial2/report.json",
+      "case_jobs": 2,
+      "simulator_threads_per_case": 2,
+      "kernel_cores": 2,
+      "concurrent_case_wall_seconds": 269.7220577749831,
+      "completed_cases": [
+        "q4",
+        "q1_cold"
+      ],
+      "isolated_cwd_TMPDIR_logs": true
+    },
+    "timing_scope": "Single local host-wall trials with concurrent background simulator work. No repeated isolated benchmark, device-cycle speedup or service-throughput claim.",
+    "c16_grid20_threads24": {
+      "status": "passed",
+      "serial_case": "reports/offload_simulator_20261109/run5_ca_extended/cases/c16/report.json",
+      "accelerated_case": "reports/offload_simulator_20261109/grid20_c16_trial/case/report.json",
+      "all_15_artifacts_bit_identical": {
+        "after_lse.bin": {
+          "sha256": "7bfe5c2c86d09dd938eebc3d0e52c9ceb5e50f070b6b27ef538ad3e0a48dd7b3",
+          "bytes": 24336
+        },
+        "after_merge_status.bin": {
+          "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+          "bytes": 8112
+        },
+        "after_output.bin": {
+          "sha256": "37b2c645a25434c01ae2dbfce5cc23d21bd7dd1f5f566c949f5bed466cd832e4",
+          "bytes": 2076672
+        },
+        "after_output_lse.bin": {
+          "sha256": "868138b69929daf52c65c88f7bc94ab82cd7b0e2dffea8001e43a8617d70d034",
+          "bytes": 8112
+        },
+        "after_partial.bin": {
+          "sha256": "d17f4044a246deb38ae8e7c568fefe1a0fd8ba06cb87bff461b67c5d53c3265d",
+          "bytes": 6230016
+        },
+        "after_status.bin": {
+          "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+          "bytes": 8112
+        },
+        "before_lse.bin": {
+          "sha256": "7bfe5c2c86d09dd938eebc3d0e52c9ceb5e50f070b6b27ef538ad3e0a48dd7b3",
+          "bytes": 24336
+        },
+        "before_merge_status.bin": {
+          "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+          "bytes": 8112
+        },
+        "before_output.bin": {
+          "sha256": "37b2c645a25434c01ae2dbfce5cc23d21bd7dd1f5f566c949f5bed466cd832e4",
+          "bytes": 2076672
+        },
+        "before_output_lse.bin": {
+          "sha256": "868138b69929daf52c65c88f7bc94ab82cd7b0e2dffea8001e43a8617d70d034",
+          "bytes": 8112
+        },
+        "before_partial.bin": {
+          "sha256": "d17f4044a246deb38ae8e7c568fefe1a0fd8ba06cb87bff461b67c5d53c3265d",
+          "bytes": 6230016
+        },
+        "before_status.bin": {
+          "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+          "bytes": 8112
+        },
+        "saved_0_packed.bin": {
+          "sha256": "d6b1e1dff860a8bf69af49d6cb76092916fecf705597ca5891ede1f44bc3d583",
+          "bytes": 36864
+        },
+        "saved_1_snapshot.bin": {
+          "sha256": "26b33f5ef3299dfb377a243220900726cfb205282a08fafb82bfeca8962dbdc2",
+          "bytes": 85656
+        },
+        "writer_pool.bin": {
+          "sha256": "12575debb62893d19daf12b2e17b632fd8ba34886290a801c413741f0da28c38",
+          "bytes": 982272
+        }
+      },
+      "serial_host_seconds": 5131.442609,
+      "accelerated_host_seconds": 2614.95237,
+      "host_wall_ratio": 1.962346491611241,
+      "scope": "Single local trials with other simulator work running; not real NPU or serving performance.",
+      "old_aggregate_status": "failed",
+      "old_aggregate_error": "RuntimeError: operator/test source or library changed during validation",
+      "old_harness_changes_bound_by_saved_snapshots": [
+        "csrc/experiments/offload_910b4/fixture.py",
+        "tools/test_offload_simulator.py"
+      ]
+    }
+  },
+  "pending_executions": {},
+  "historical_incomplete_or_failed_attempts": [
+    {
+      "run": "run1",
+      "status": "interrupted",
+      "report": "reports/offload_simulator_20261109/run1/report.json",
+      "phase": "build",
+      "exit_code": 130,
+      "note": "Stopped intentionally for harness runtime-binding and snapshot-alignment correction; not an operator pass or device failure."
+    },
+    {
+      "run": "run2",
+      "status": "interrupted",
+      "report": "reports/offload_simulator_20261109/run2/report.json",
+      "phase": "simulate_q1",
+      "exit_code": 130,
+      "elapsed_seconds": 418.636563,
+      "note": "Stopped intentionally after full-writer and resident q1 work to reduce repeated fixture quantization. Restored-arm completion was not established."
+    },
+    {
+      "run": "run3",
+      "status": "failed_timeout",
+      "report": "reports/offload_simulator_20261109/run3/report.json",
+      "phase": "simulate_c4",
+      "exit_code": 124,
+      "elapsed_seconds": 901.505461,
+      "note": "q1/q4 passed individually. C4 resident arm completed, then the former900-second whole-case deadline expired during restoration; the aggregate did not pass."
+    },
+    {
+      "run": "run4_pv",
+      "status": "failed_numerics",
+      "report": "reports/offload_simulator_20261109/run4_pv/report.json",
+      "case_report": "reports/offload_simulator_20261109/run4_pv/cases/q1/report.json",
+      "phase": "simulate_q1",
+      "exit_code": 1,
+      "error": "AssertionError: before partial[0] actual=4.494523887327503e-36 expected=0.06785903126001358 exceeds frozen v4 tolerance",
+      "note": "PVModel mixed Cube/Vector q1 failed with byte-identical ELF/inputs and unconsumed completion-flag messages. No root cause or loader/config fix established; PV remains explicit diagnostics only."
+    },
+    {
+      "run": "run5_ca_extended",
+      "status": "failed_source_guard_after_all_phases_passed",
+      "report": "reports/offload_simulator_20261109/run5_ca_extended/report.json",
+      "error": "RuntimeError: operator/test source or library changed during validation",
+      "note": "Original runner/fixture source snapshots preserve completed C4/C16 case provenance. This old aggregate is not accepted as a current-tree pass."
+    }
+  ],
+  "provenance_limits": {
+    "run5_harness_snapshot": "reports/offload_simulator_20261109/run5_ca_extended/harness_snapshot/receipt.json",
+    "run5_current_tree_aggregate_acceptance": "not_eligible",
+    "note": "Run5 loaded the prior serial runner/fixture before planned acceleration changes. Its original aggregate source guard cannot qualify the current tree. Completed cases retain exact-ELF, fixture, runtime and numerical receipts; saved old-harness and fresh-run6 provenance remain separate."
+  },
+  "stable_checklist": {
+    "path": "docs/checklist.md",
+    "checkpoint_count": 42,
+    "table_rows_sha256": "5ceed29a885299de74289b1d536902b12a896965c1f37b0908b99e20277049f1",
+    "IDs_and_statuses_changed": false
+  },
+  "updated_at_utc": "2026-11-09T12:08:25.731206+00:00",
+  "earlier_passed_case_evidence": {
+    "q1": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run3/cases/q1/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run3/logs/simulate_q1.json",
+      "manifest": "reports/offload_simulator_20261109/run3/fixtures/q1/manifest.json",
+      "case_report_sha256": "20bd68031a42d41e079a2e3cc2a8ae9b2567814e2a8f0c724076ed9dd380d5ab",
+      "fixture_sha256": "267642a8755226878b48f8bcff2940efa67957d7abae0c8f8155944647b6d66b",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q1",
+      "cold": false,
+      "kernel_cores": 2,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 222.510539,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": []
+    },
+    "q4": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run3/cases/q4/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run3/logs/simulate_q4.json",
+      "manifest": "reports/offload_simulator_20261109/run3/fixtures/q4/manifest.json",
+      "case_report_sha256": "33b7f7e6c9dcc7ed35bd972dc87b968002e8fa02007ec290abea57d63c07fb8c",
+      "fixture_sha256": "8fe7238d114c3d5c8f1691f4aee1995f689b358b6c73e0be8e284a96227ec15f",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q4",
+      "cold": false,
+      "kernel_cores": 2,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 262.235308,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": []
+    },
+    "c4": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/run5_ca_extended/cases/c4/report.json",
+      "phase_report": "reports/offload_simulator_20261109/run5_ca_extended/logs/simulate_c4.json",
+      "manifest": "reports/offload_simulator_20261109/run5_ca_extended/fixtures/c4/manifest.json",
+      "case_report_sha256": "58ca498436ef14a6fb2c57a678cce4dc03e4bbdde98d2d47137edcf3b22a32b2",
+      "fixture_sha256": "bc690d3a26034fed4881459b141cf367f015445a18968620b43c5be5c3c92007",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "c4",
+      "cold": false,
+      "kernel_cores": 2,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 1584.162007,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": []
+    },
+    "q1_cold": {
+      "status": "passed",
+      "case_report": "reports/offload_simulator_20261109/concurrent_cases_trial2/cases/q1_cold/report.json",
+      "phase_report": "reports/offload_simulator_20261109/concurrent_cases_trial2/logs/simulate_q1_cold.json",
+      "manifest": "reports/offload_simulator_20261109/concurrent_cases_trial2/fixtures/q1_cold/manifest.json",
+      "case_report_sha256": "813824cd6e2c42ef1d58f490714905dfebfc5178805d1d7ecd58a8bf82d4d4d0",
+      "fixture_sha256": "2f2d5c5476eb0beddd7781293c7e5675aa55c55019359cfa72ffd741c5d073ca",
+      "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+      "family": "q1",
+      "cold": true,
+      "kernel_cores": 2,
+      "backend": "CANN_dav_2201_CAModel",
+      "elapsed_host_seconds": 231.140005,
+      "all_13_required_checks_true": true,
+      "cleanup_errors": []
+    }
+  },
+  "completed_current_wrapper": {
+    "status": "passed",
+    "report": "reports/offload_simulator_20261109/run6_parallel_acceptance/report.json",
+    "report_sha256": "8e26c60b7c453196580c9e16495249c86ead178d6e4baf8ac9a3326c0e273882",
+    "wrapper_exit_code": 0,
+    "exit_code_evidence": "Parent observed actual session82048 exit0; all recorded phases returned0 with complete cleanup.",
+    "cases": [
+      "q1",
+      "q4",
+      "c4",
+      "q1_cold"
+    ],
+    "case_count": 4,
+    "full_five_case_invocation": false,
+    "execution": {
+      "simulator_threads": 24,
+      "kernel_cores": 20,
+      "case_jobs": 2,
+      "build_jobs": 2,
+      "host_cpu_count": 96,
+      "host_affinity_count": 96,
+      "simulation_wall_seconds": 1018.307804
+    },
+    "source_binding": {
+      "file_count": 33,
+      "all_match_current_tree": true,
+      "source_sha256": {
+        "csrc/kernels/store_aligned_int2.cpp": "b9c44ddd1cf6c003173c6470d8596e5d1b8d10d8a51862a22694077d4050e134",
+        "csrc/kernels/attention_official_tasks.cpp": "bfcc571b3917fd7f8ee187fe46aac64b5246acfcba0bb6118e5f71ef723cf06c",
+        "csrc/kernels/attention_cv_official_decode.cpp": "817a5cbb7738e9ad572e39796838cd915a902c98301c452e21caefe6ceaebc22",
+        "csrc/kernels/attention_cv_official_cluster4.cpp": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858",
+        "csrc/kernels/attention_cv_official_cluster16.cpp": "1bcf9ccfe0181f3103b255f67589845a9d83b4e232baa9aa11561b61326d8264",
+        "csrc/kernels/merge_lse.cpp": "8b32602f0efa94e5e1ec23ec03471e17b53c94fb4b45b867aca7e4f1c9af1723",
+        "csrc/kernels/attention_aligned_unpack.h": "ad8e7aee0a6521a71e9346fa12eac81f4b4356c01507a4257e5c72c866376e07",
+        "csrc/kernels/attention_bf16_cast.h": "a83070f6737096c864a6be9f603a45dfbc8cfeb06dd1a0bb3e306b238fc5740f",
+        "csrc/kernels/attention_c16_cast.h": "28ae39446d4321d16ecf02b24b1e977804d32bd13e27e572eda50fcdbe422bd7",
+        "csrc/kernels/attention_c16_softmax_helpers.h": "ceb949f6550a7b288ef6fedf9d8dc3924f14e1c890fca5aaa0d1f7f73e070b58",
+        "csrc/kernels/attention_fast_unpack.h": "f2366ee6fa895139524bb49e85f7d522a65d1f11c1d11e690f6d97099a1f2566",
+        "csrc/kernels/attention_hybrid_l1_unpack.h": "c6ea519cb28b8ee7fb35c13ac333941b6ba28c7ceabb49bcd8041b22a084cd94",
+        "csrc/kernels/attention_official_finite.h": "776e507213aba7e7089dcc5c4706944859f4916929e9ad1688a22b90d1abd695",
+        "csrc/kernels/attention_range_mask.h": "c1608937a57a0d74159f236b823a38682024bb3ea1893d75a9d1f3652788aa84",
+        "csrc/kernels/attention_striped_unpack.h": "2f03998b9ac66474acaab70563b1608c4f3646369b7767a76ccd171eecbf3e21",
+        "csrc/kernels/attention_striped_unpack32.h": "c0aeab7e8fb9e078d37147ca411013f1c42e1547bd0a1d066ed3aece0c5514ca",
+        "csrc/kernels/attention_striped_unpack_padded.h": "1551af143666d7465352426dbbe7024af8a86d81ee12d7ccfd9840c328e4ceee",
+        "csrc/kernels/attention_striped_unpack_simd.h": "8baeac1d37395bd445f87b1f913b85e6d61bd1c681f5df0cfa21d04e0c6396ad",
+        "csrc/kernels/hadamard_indices.h": "5c9b3905e89ebfd73bd6947d2f6d15f225e0d55ac19d0eba547dd2f4c132520f",
+        "csrc/kernels/oscar_common.h": "20574a83f919df5bd6450cd581d1dba5a5a6f169768e7e237ba62f51b7499964",
+        "csrc/kernels/striped_store_pack.h": "95c2936c4e2f31bd444bb9126928e7cd270f3eaf38978b0a7801c107a5eb7f3e",
+        "csrc/experiments/offload_910b4/fixture.py": "214f27f236571a7bb173cb7929c76dccc57c245533efc244625ab277246c001b",
+        "csrc/experiments/offload_910b4/replay.py": "a4a0b8ab2d112dfc97d170df8193d230a840edfdb3da081c5b2bcd6861dbf101",
+        "csrc/experiments/offload_910b4/CMakeLists.txt": "aa2d820bf0afda73bbc9f4bcf615ede7d82f9556bd50db12a8e3ef125bfb3f7b",
+        "tools/test_offload_simulator.py": "c6ee6d344a6ea6c67df340745b428bc498046b5a68da5a9e269f67b9793f2f58",
+        "tools/offload_simulator_parallel.py": "c43104fdecd423019fce4bed91523530a1d70ea0ff5b36f31b7fb0fd9ecd4d85",
+        "tools/official_reference.py": "605083aa91d0e5296df3aa78ec72d54e3c87f015bd2fcf69a6e2e972fdabbb96",
+        "tools/phase.py": "0480af2ea4132b9db95329d8b3bc0ace39a4ded5a2835d093556bdd103e1ce8b",
+        "oscar_ascend/layout.py": "8d0504b03367ca982968e3f92b80af3c47c231b0a6a8607c453e3d6e118db96e",
+        "oscar_ascend/lifecycle.py": "8791998aabe84dd076e9366b87d0d158722135e5370e2ede09f443c6f67a314d",
+        "oscar_ascend/integration/offload_payload.py": "5d28c3b43e3ec08466ab09440a3f5e86fb2c07b1efa1301d032ab43dd6245255",
+        "configs/acceptance_official_bf16.json": "02c2765fac7d582d833ffca88841658af81b51f037ea86052fa0d34d0c38fed7",
+        "configs/acceptance_fp32_dequant_bf16.json": "d1a1be1bf0711e99810260234bd409ac60b52fb6160da0c9cdafbd31f7bdf45c"
+      }
+    },
+    "config_sha256": {
+      "config.json": "a40e5d810b94c539c4b62d14ad758dfacfd88b36b8ad0a3fe5249050723a1044",
+      "config_stars.json": "5b7c0a3fe1280b19f4a18b271b48fc0775a3e556ea7db9617f749d138010416c"
+    },
+    "config_hashes_verified": true,
+    "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+    "compiled_target": {
+      "soc": "ascend910b4",
+      "flags": [
+        "--cce-aicore-arch=dav-c220-cube",
+        "--cce-aicore-arch=dav-c220-vec"
+      ],
+      "cmake_cache_sha256": "45ed47839399fa97d3fa452d78122dbf3e92d5d8ad750f96e596e061845096d8"
+    },
+    "scope": "Fresh current runner/build/fixture/process-supervision acceptance for four cases; required C16 has separate provenance and remains pending.",
+    "timing_caveat": "Other serial and grid20 C16 simulator cases competed in the background. The1018.303459s C4 duration and earlier845.87216s trial remain separate local observations.",
+    "cross_grid_comparison": {
+      "status": "passed",
+      "report": "reports/offload_simulator_20261109/run6_parallel_acceptance/cross_grid_comparison.json",
+      "report_sha256": "bab85c50e4ded81af4430cf9900fd44f221b543cc94c8b687e511c2e3a27249e",
+      "bit_identical_artifact_count": 62,
+      "counts_per_case": {
+        "q1": 15,
+        "q4": 15,
+        "c4": 15,
+        "q1_cold": 17
+      }
+    }
+  },
+  "completed_profile_observation": {
+    "status": "completed_profile_observation",
+    "report": "reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/report.json",
+    "report_sha256": "3a46aa932b5d5f2ed8ff3ee490a4c9fe32e0888d96ffc864c53301831e6ec76c",
+    "scope": "Existing completed CAModel task7 profiles only; duration units are simulator cycles, not measured NPU or serving performance. No live instruction/flag-wait inspection.",
+    "source_or_config_changes": false,
+    "case_pass_credit": false,
+    "c4_grid20_critical_path": {
+      "mature_cluster_count": 1,
+      "mature_cluster_members": 4,
+      "aic_owner_block0_cycles": 891660,
+      "max_other_aic_cycles": 202052,
+      "aiv_owner_pair0_1_cycles": [
+        906751,
+        906746
+      ],
+      "max_other_aiv_cycles": 246231,
+      "interpretation": "The mature cluster is owned by one AIC/AIV group. Other groups finish much earlier; increasing host worker count cannot split that existing owner without a kernel change.",
+      "ownership_source": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp",
+      "ownership_source_sha256": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858"
+    },
+    "interpretation_limit": "Completed task profiles indicate ownership imbalance; this is not live instruction/flag-wait analysis, physical-device timing, or full C16 acceptance."
+  },
+  "cleanup_confirmation": "reports/offload_simulator_20261109/run5_ca_extended/cleanup_confirmation.json"
+}

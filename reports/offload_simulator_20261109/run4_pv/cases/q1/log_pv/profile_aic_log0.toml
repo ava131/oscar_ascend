@@ -1,0 +1,22 @@
+[network.stream2.task7.subtask0.thread0.block0]
+	stream_id = 2
+	task_id = 7
+	subtask_id = 0
+	thread_id = 0
+	block_id = 0
+	core_id = 0
+	start_cycle = 167773
+	early_end_cycle = 0
+	end_cycle = 189290
+	duration = 21517
+[network.stream2.task7.subtask0.thread0.block1]
+	stream_id = 2
+	task_id = 7
+	subtask_id = 0
+	thread_id = 0
+	block_id = 1
+	core_id = 1
+	start_cycle = 167774
+	early_end_cycle = 0
+	end_cycle = 168670
+	duration = 896

@@ -1,0 +1,21 @@
+{
+  "phase": "simulate_c4_grid20_parsim24",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+    "--family",
+    "c4",
+    "--fixture",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/fixture",
+    "--library",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build/lib/liboscar_offload_910b4.so",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/case"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 845.87216,
+  "timed_out": false,
+  "interrupted": false,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/logs/simulate_c4_grid20_parsim24.log",
+  "cleanup_complete": true
+}

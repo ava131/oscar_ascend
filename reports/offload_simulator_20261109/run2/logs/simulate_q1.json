@@ -1,0 +1,21 @@
+{
+  "phase": "simulate_q1",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+    "--family",
+    "q1",
+    "--fixture",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/fixtures/q1",
+    "--library",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/build/lib/liboscar_offload_910b4.so",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/cases/q1"
+  ],
+  "returncode": 130,
+  "elapsed_seconds": 418.636563,
+  "timed_out": false,
+  "interrupted": true,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/simulate_q1.log",
+  "cleanup_complete": true
+}

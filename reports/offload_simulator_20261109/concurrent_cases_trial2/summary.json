@@ -1,0 +1,29 @@
+{
+  "status": "passed",
+  "whole_wall_seconds": 271.7900674990087,
+  "concurrent_case_wall_seconds": 269.7220577749831,
+  "phases": [
+    {
+      "name": "simulate_q1_cold",
+      "seconds": 231.140005,
+      "returncode": 0,
+      "cleanup_complete": true
+    },
+    {
+      "name": "simulate_q4",
+      "seconds": 269.720312,
+      "returncode": 0,
+      "cleanup_complete": true
+    }
+  ],
+  "fixture_counts": {
+    "q4": 23,
+    "q1_cold": 23
+  },
+  "checks": {
+    "q4": 13,
+    "q1_cold": 13
+  },
+  "q4_serial_files_equal": 15,
+  "q4_serial_numerics_equal": true
+}

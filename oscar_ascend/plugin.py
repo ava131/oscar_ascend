@@ -298,6 +298,11 @@ def _patch_prefix_checkpoint_scheduler(module):
                       "terminal=last_token_and_full_drop low_budget=native_state_blocks "
                       "retention=active_prompt_checkpoint_v1",
                       flush=True)
+            connector = getattr(scheduler, "connector", None)
+            bind = getattr(connector, "bind_oscar_scheduler", None)
+            if bind is not None:
+                bind(scheduler)
+                scheduler.kv_cache_manager.coordinator._oscar_store_connector = connector
             return result
         return wrapped
 
@@ -327,6 +332,9 @@ def _patch_prefix_checkpoint_coordinator(cls):
             leases = getattr(coordinator, "_oscar_prefix_checkpoint_leases", None)
             if leases is not None:
                 leases.observe(request, num_computed_tokens)
+            connector = getattr(coordinator, "_oscar_store_connector", None)
+            if connector is not None:
+                connector.observe_oscar_checkpoint(request, num_computed_tokens)
             return result
         return wrapped
 
@@ -339,6 +347,9 @@ def _patch_prefix_checkpoint_coordinator(cls):
                 # Rejoin native LRU after the corresponding FULL pages. A state
                 # still in the request table has already lost its native owner.
                 leases.release(request_id)
+            connector = getattr(coordinator, "_oscar_store_connector", None)
+            if connector is not None:
+                connector.release_oscar_request(request_id)
             return result
         return wrapped
 

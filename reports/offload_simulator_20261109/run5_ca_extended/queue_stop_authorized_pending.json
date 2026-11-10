@@ -1,0 +1,238 @@
+{
+  "schema": 2,
+  "status": "verified_replacement_stopping_old_runner",
+  "reason": "Explicitly authorized after the accelerated C16 full case passed all 13 checks, cleanup and bound source/fixture/ELF validation. The old serial restored arm and queued q1/cold cases are redundant. Its complete resident outputs remain preserved and bit-identical to both accelerated arms. The interrupted old serial case is incomplete and is not counted as a full pass.",
+  "authorized_by": "root explicit AUTHORIZE STOP NOW message",
+  "new_full_case_report": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/report.json",
+  "new_full_case_report_sha256": "fc38942fa87c3f920a2cd69bb4dbd6486f9f6ba4fa9f73cc74bba5e4c7cabb61",
+  "new_case_elapsed_seconds": 2614.95237,
+  "new_case_checks": {
+    "writer_packed_snapshots_and_unused_bytes_exact": true,
+    "writer_nonfinite_no_publication": true,
+    "query_nonfinite_and_padding": true,
+    "prepare_logical_identity_before_after": true,
+    "saved_source_overwritten": true,
+    "descriptor_components_restored_exactly": true,
+    "unused_bytes_and_local_prefix_unchanged": true,
+    "cv_merge_bitwise_before_after": true,
+    "independent_v4_oracle": true,
+    "padding_zero_and_negative_infinity": true,
+    "stable_addresses": true,
+    "all_allocation_canaries": true,
+    "readonly_inputs": true
+  },
+  "new_case_exit": {
+    "phase": "simulate_c16_grid20_parsim24",
+    "command": [
+      "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/bound_sources/csrc/experiments/offload_910b4/replay.py",
+      "--family",
+      "c16",
+      "--fixture",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/fixture",
+      "--library",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/build/lib/liboscar_offload_910b4.so",
+      "--output",
+      "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/case"
+    ],
+    "returncode": 0,
+    "elapsed_seconds": 2614.95237,
+    "timed_out": false,
+    "interrupted": false,
+    "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/logs/simulate_c16_grid20_parsim24.log",
+    "cleanup_complete": true
+  },
+  "verified_source_count": 29,
+  "verified_binary_fixture_count": 23,
+  "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+  "old_resident_vs_new_before_and_after": {
+    "partial": {
+      "old_resident_sha256": "d17f4044a246deb38ae8e7c568fefe1a0fd8ba06cb87bff461b67c5d53c3265d",
+      "new_before_equal": true,
+      "new_after_equal": true
+    },
+    "lse": {
+      "old_resident_sha256": "7bfe5c2c86d09dd938eebc3d0e52c9ceb5e50f070b6b27ef538ad3e0a48dd7b3",
+      "new_before_equal": true,
+      "new_after_equal": true
+    },
+    "status": {
+      "old_resident_sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+      "new_before_equal": true,
+      "new_after_equal": true
+    },
+    "output": {
+      "old_resident_sha256": "37b2c645a25434c01ae2dbfce5cc23d21bd7dd1f5f566c949f5bed466cd832e4",
+      "new_before_equal": true,
+      "new_after_equal": true
+    },
+    "output_lse": {
+      "old_resident_sha256": "868138b69929daf52c65c88f7bc94ab82cd7b0e2dffea8001e43a8617d70d034",
+      "new_before_equal": true,
+      "new_after_equal": true
+    },
+    "merge_status": {
+      "old_resident_sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+      "new_before_equal": true,
+      "new_after_equal": true
+    }
+  },
+  "old_original_source_bindings": {
+    "csrc/kernels/store_aligned_int2.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp",
+      "sha256": "b9c44ddd1cf6c003173c6470d8596e5d1b8d10d8a51862a22694077d4050e134"
+    },
+    "csrc/kernels/attention_official_tasks.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp",
+      "sha256": "bfcc571b3917fd7f8ee187fe46aac64b5246acfcba0bb6118e5f71ef723cf06c"
+    },
+    "csrc/kernels/attention_cv_official_decode.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp",
+      "sha256": "817a5cbb7738e9ad572e39796838cd915a902c98301c452e21caefe6ceaebc22"
+    },
+    "csrc/kernels/attention_cv_official_cluster4.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp",
+      "sha256": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858"
+    },
+    "csrc/kernels/attention_cv_official_cluster16.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp",
+      "sha256": "1bcf9ccfe0181f3103b255f67589845a9d83b4e232baa9aa11561b61326d8264"
+    },
+    "csrc/kernels/merge_lse.cpp": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp",
+      "sha256": "8b32602f0efa94e5e1ec23ec03471e17b53c94fb4b45b867aca7e4f1c9af1723"
+    },
+    "csrc/kernels/attention_aligned_unpack.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_aligned_unpack.h",
+      "sha256": "ad8e7aee0a6521a71e9346fa12eac81f4b4356c01507a4257e5c72c866376e07"
+    },
+    "csrc/kernels/attention_bf16_cast.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_bf16_cast.h",
+      "sha256": "a83070f6737096c864a6be9f603a45dfbc8cfeb06dd1a0bb3e306b238fc5740f"
+    },
+    "csrc/kernels/attention_c16_cast.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_c16_cast.h",
+      "sha256": "28ae39446d4321d16ecf02b24b1e977804d32bd13e27e572eda50fcdbe422bd7"
+    },
+    "csrc/kernels/attention_c16_softmax_helpers.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_c16_softmax_helpers.h",
+      "sha256": "ceb949f6550a7b288ef6fedf9d8dc3924f14e1c890fca5aaa0d1f7f73e070b58"
+    },
+    "csrc/kernels/attention_fast_unpack.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_fast_unpack.h",
+      "sha256": "f2366ee6fa895139524bb49e85f7d522a65d1f11c1d11e690f6d97099a1f2566"
+    },
+    "csrc/kernels/attention_hybrid_l1_unpack.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_hybrid_l1_unpack.h",
+      "sha256": "c6ea519cb28b8ee7fb35c13ac333941b6ba28c7ceabb49bcd8041b22a084cd94"
+    },
+    "csrc/kernels/attention_official_finite.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_finite.h",
+      "sha256": "776e507213aba7e7089dcc5c4706944859f4916929e9ad1688a22b90d1abd695"
+    },
+    "csrc/kernels/attention_range_mask.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_range_mask.h",
+      "sha256": "c1608937a57a0d74159f236b823a38682024bb3ea1893d75a9d1f3652788aa84"
+    },
+    "csrc/kernels/attention_striped_unpack.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_striped_unpack.h",
+      "sha256": "2f03998b9ac66474acaab70563b1608c4f3646369b7767a76ccd171eecbf3e21"
+    },
+    "csrc/kernels/attention_striped_unpack32.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_striped_unpack32.h",
+      "sha256": "c0aeab7e8fb9e078d37147ca411013f1c42e1547bd0a1d066ed3aece0c5514ca"
+    },
+    "csrc/kernels/attention_striped_unpack_padded.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_striped_unpack_padded.h",
+      "sha256": "1551af143666d7465352426dbbe7024af8a86d81ee12d7ccfd9840c328e4ceee"
+    },
+    "csrc/kernels/attention_striped_unpack_simd.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_striped_unpack_simd.h",
+      "sha256": "8baeac1d37395bd445f87b1f913b85e6d61bd1c681f5df0cfa21d04e0c6396ad"
+    },
+    "csrc/kernels/hadamard_indices.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/hadamard_indices.h",
+      "sha256": "5c9b3905e89ebfd73bd6947d2f6d15f225e0d55ac19d0eba547dd2f4c132520f"
+    },
+    "csrc/kernels/oscar_common.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/oscar_common.h",
+      "sha256": "20574a83f919df5bd6450cd581d1dba5a5a6f169768e7e237ba62f51b7499964"
+    },
+    "csrc/kernels/striped_store_pack.h": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/striped_store_pack.h",
+      "sha256": "95c2936c4e2f31bd444bb9126928e7cd270f3eaf38978b0a7801c107a5eb7f3e"
+    },
+    "csrc/experiments/offload_910b4/fixture.py": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/harness_snapshot/csrc/experiments/offload_910b4/fixture.py",
+      "sha256": "4a72c6457f68f8ca4095867f1b3bc08bd164d2f2af89cf5c9d7c670e76c4d244"
+    },
+    "csrc/experiments/offload_910b4/replay.py": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+      "sha256": "a4a0b8ab2d112dfc97d170df8193d230a840edfdb3da081c5b2bcd6861dbf101"
+    },
+    "csrc/experiments/offload_910b4/CMakeLists.txt": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/CMakeLists.txt",
+      "sha256": "aa2d820bf0afda73bbc9f4bcf615ede7d82f9556bd50db12a8e3ef125bfb3f7b"
+    },
+    "tools/test_offload_simulator.py": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/harness_snapshot/tools/test_offload_simulator.py",
+      "sha256": "89cd3b6827b1c9a7c61f6b8277ee4914eb7b2e7018ce1b9e7d782bf26289264c"
+    },
+    "tools/official_reference.py": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/tools/official_reference.py",
+      "sha256": "605083aa91d0e5296df3aa78ec72d54e3c87f015bd2fcf69a6e2e972fdabbb96"
+    },
+    "oscar_ascend/integration/offload_payload.py": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/oscar_ascend/integration/offload_payload.py",
+      "sha256": "5d28c3b43e3ec08466ab09440a3f5e86fb2c07b1efa1301d032ab43dd6245255"
+    },
+    "configs/acceptance_official_bf16.json": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/configs/acceptance_official_bf16.json",
+      "sha256": "02c2765fac7d582d833ffca88841658af81b51f037ea86052fa0d34d0c38fed7"
+    },
+    "configs/acceptance_fp32_dequant_bf16.json": {
+      "path": "/home/luxinliang/hw_projects/new_oscar_ascend/configs/acceptance_fp32_dequant_bf16.json",
+      "sha256": "d1a1be1bf0711e99810260234bd409ac60b52fb6160da0c9cdafbd31f7bdf45c"
+    }
+  },
+  "old_monitor_milestones": [
+    {
+      "milestone": "first_cv_complete",
+      "utc": "2026-11-09T08:54:34.755015+00:00"
+    },
+    {
+      "milestone": "first_merge_complete",
+      "utc": "2026-11-09T09:03:54.678020+00:00"
+    },
+    {
+      "milestone": "restored_cv_started",
+      "utc": "2026-11-09T09:05:11.802284+00:00"
+    }
+  ],
+  "old_case_status": "incomplete_interrupted_during_restored_cv",
+  "old_case_full_pass": false,
+  "old_aggregate_is_current_source_pass": false,
+  "runner_pid": 1354111,
+  "runner_argv": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "-m",
+    "tools.test_offload_simulator",
+    "--ascend-home",
+    "/home/luxinliang/Ascend/cann-9.3.0",
+    "--families",
+    "c4",
+    "c16",
+    "q1",
+    "--output",
+    "reports/offload_simulator_20261109/run5_ca_extended"
+  ],
+  "child_pid": 1373948,
+  "monitor_pids": [
+    1388379
+  ],
+  "signal": "SIGINT",
+  "signal_target": "verified_runner_only",
+  "signal_time_utc": "2026-11-09T09:21:11.264608+00:00",
+  "real_npu": "not_run",
+  "production_sources_changed": false
+}

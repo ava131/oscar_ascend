@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "status": "failed",
+  "soc": "ascend910b4",
+  "architecture": "A2/dav-220",
+  "backend": "CANN_dav_2201_CAModel",
+  "requested_families": [
+    "q1",
+    "q4",
+    "c4",
+    "c16"
+  ],
+  "phases": [
+    {
+      "phase": "configure",
+      "command": [
+        "cmake",
+        "-S",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4",
+        "-B",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/build",
+        "-DSOC_VERSION=ascend910b4",
+        "-DASCEND_HOME_PATH=/home/luxinliang/Ascend/cann-9.3.0",
+        "-DCMAKE_CXX_COMPILER=/usr/bin/c++"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.803967,
+      "timed_out": false,
+      "interrupted": false,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/configure.log",
+      "cleanup_complete": true
+    },
+    {
+      "phase": "build",
+      "command": [
+        "cmake",
+        "--build",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/build",
+        "--parallel",
+        "2"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 42.376464,
+      "timed_out": false,
+      "interrupted": false,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/build.log",
+      "cleanup_complete": true
+    },
+    {
+      "phase": "fixture_q1",
+      "command": [
+        "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/fixture.py",
+        "--family",
+        "q1",
+        "--output",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/fixtures/q1"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 1.906403,
+      "timed_out": false,
+      "interrupted": false,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/fixture_q1.log",
+      "cleanup_complete": true
+    },
+    {
+      "phase": "simulate_q1",
+      "command": [
+        "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py",
+        "--family",
+        "q1",
+        "--fixture",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/fixtures/q1",
+        "--library",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/build/lib/liboscar_offload_910b4.so",
+        "--output",
+        "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/cases/q1"
+      ],
+      "returncode": 130,
+      "elapsed_seconds": 418.636563,
+      "timed_out": false,
+      "interrupted": true,
+      "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/simulate_q1.log",
+      "cleanup_complete": true
+    }
+  ],
+  "cases": {},
+  "real_npu": "not_run",
+  "memcache_transport": "not_run",
+  "graph": "not_run",
+  "model_quality": "not_run",
+  "performance": "not_measured",
+  "sdk": {
+    "home": "/home/luxinliang/Ascend/cann-9.3.0",
+    "arch": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux",
+    "simulator": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib",
+    "runtime": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+    "compiler": "/home/luxinliang/Ascend/cann-9.3.0/bin/bisheng"
+  },
+  "source_sha256": {
+    "csrc/kernels/store_aligned_int2.cpp": "b9c44ddd1cf6c003173c6470d8596e5d1b8d10d8a51862a22694077d4050e134",
+    "csrc/kernels/attention_official_tasks.cpp": "bfcc571b3917fd7f8ee187fe46aac64b5246acfcba0bb6118e5f71ef723cf06c",
+    "csrc/kernels/attention_cv_official_decode.cpp": "817a5cbb7738e9ad572e39796838cd915a902c98301c452e21caefe6ceaebc22",
+    "csrc/kernels/attention_cv_official_cluster4.cpp": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858",
+    "csrc/kernels/attention_cv_official_cluster16.cpp": "1bcf9ccfe0181f3103b255f67589845a9d83b4e232baa9aa11561b61326d8264",
+    "csrc/kernels/merge_lse.cpp": "8b32602f0efa94e5e1ec23ec03471e17b53c94fb4b45b867aca7e4f1c9af1723",
+    "csrc/kernels/attention_aligned_unpack.h": "ad8e7aee0a6521a71e9346fa12eac81f4b4356c01507a4257e5c72c866376e07",
+    "csrc/kernels/attention_bf16_cast.h": "a83070f6737096c864a6be9f603a45dfbc8cfeb06dd1a0bb3e306b238fc5740f",
+    "csrc/kernels/attention_c16_cast.h": "28ae39446d4321d16ecf02b24b1e977804d32bd13e27e572eda50fcdbe422bd7",
+    "csrc/kernels/attention_c16_softmax_helpers.h": "ceb949f6550a7b288ef6fedf9d8dc3924f14e1c890fca5aaa0d1f7f73e070b58",
+    "csrc/kernels/attention_fast_unpack.h": "f2366ee6fa895139524bb49e85f7d522a65d1f11c1d11e690f6d97099a1f2566",
+    "csrc/kernels/attention_hybrid_l1_unpack.h": "c6ea519cb28b8ee7fb35c13ac333941b6ba28c7ceabb49bcd8041b22a084cd94",
+    "csrc/kernels/attention_official_finite.h": "776e507213aba7e7089dcc5c4706944859f4916929e9ad1688a22b90d1abd695",
+    "csrc/kernels/attention_range_mask.h": "c1608937a57a0d74159f236b823a38682024bb3ea1893d75a9d1f3652788aa84",
+    "csrc/kernels/attention_striped_unpack.h": "2f03998b9ac66474acaab70563b1608c4f3646369b7767a76ccd171eecbf3e21",
+    "csrc/kernels/attention_striped_unpack32.h": "c0aeab7e8fb9e078d37147ca411013f1c42e1547bd0a1d066ed3aece0c5514ca",
+    "csrc/kernels/attention_striped_unpack_padded.h": "1551af143666d7465352426dbbe7024af8a86d81ee12d7ccfd9840c328e4ceee",
+    "csrc/kernels/attention_striped_unpack_simd.h": "8baeac1d37395bd445f87b1f913b85e6d61bd1c681f5df0cfa21d04e0c6396ad",
+    "csrc/kernels/hadamard_indices.h": "5c9b3905e89ebfd73bd6947d2f6d15f225e0d55ac19d0eba547dd2f4c132520f",
+    "csrc/kernels/oscar_common.h": "20574a83f919df5bd6450cd581d1dba5a5a6f169768e7e237ba62f51b7499964",
+    "csrc/kernels/striped_store_pack.h": "95c2936c4e2f31bd444bb9126928e7cd270f3eaf38978b0a7801c107a5eb7f3e",
+    "csrc/experiments/offload_910b4/fixture.py": "69a7b0fb7f69e2c0d48628ee75e6391dc4b7081f4d9a5503b97417c02442c6a7",
+    "csrc/experiments/offload_910b4/replay.py": "5f3c9b2619e46cdde2c505ae85a003d3dc0db8b2a0ae100130eb92d0d14469e5",
+    "csrc/experiments/offload_910b4/CMakeLists.txt": "aa2d820bf0afda73bbc9f4bcf615ede7d82f9556bd50db12a8e3ef125bfb3f7b",
+    "tools/test_offload_simulator.py": "a7155c51b152fd70859d0f3f8fff10d3fd7f5916362e7e50aab3f9265b1d5bfd",
+    "tools/official_reference.py": "605083aa91d0e5296df3aa78ec72d54e3c87f015bd2fcf69a6e2e972fdabbb96",
+    "oscar_ascend/integration/offload_payload.py": "5d28c3b43e3ec08466ab09440a3f5e86fb2c07b1efa1301d032ab43dd6245255",
+    "configs/acceptance_official_bf16.json": "02c2765fac7d582d833ffca88841658af81b51f037ea86052fa0d34d0c38fed7",
+    "configs/acceptance_fp32_dequant_bf16.json": "d1a1be1bf0711e99810260234bd409ac60b52fb6160da0c9cdafbd31f7bdf45c"
+  },
+  "simulator_configuration": {
+    "detail": {
+      "LOG": {
+        "rotating_file_size": 134217728,
+        "rotating_file_number": 2,
+        "flush_level": 3,
+        "core_enable_mask": [
+          "0x0"
+        ]
+      },
+      "L2CACHE": {
+        "cache_enable": 0,
+        "cache_set_size": 24,
+        "cache_way_size": 16384,
+        "cache_line_size": 512,
+        "cache_read_latency": 241,
+        "cache_write_latency": 96
+      }
+    },
+    "stars": {
+      "stars": {
+        "ffts_mode": 1
+      },
+      "model_top": {
+        "sim_type": 0,
+        "num_aic": 24,
+        "num_aiv": 48
+      },
+      "pem": {
+        "parsim": 0,
+        "parsim_thd_limit": 0
+      }
+    },
+    "changes": {
+      "LOG.core_enable_mask": [
+        "0x0"
+      ]
+    },
+    "stock_detail_sha256": "fdd8ee46a7f7c5449ddf3f2bfca122677c7880871c9cffa2486e60b22bedff28",
+    "stock_stars_sha256": "7dfc3f2e24b11112ae78540759d07d9d8e3a66b16bd4721978f1b21bd03f3120"
+  },
+  "sdk_versions": {
+    "compiler": "Version=9.2.0\nversion_dir=cann\ntimestamp=20261009_000323778\n",
+    "simulator": "Version=9.2.0\nversion_dir=cann\ntimestamp=20261009_000323778\n",
+    "asc_devkit": "Version=9.2.0\nversion_dir=cann\nrequired_package_runtime_version=\"9.2\"\nrequired_package_ge-executor_version=\"9.2\"\nrequired_package_metadef_version=\"9.2\"\nrequired_package_bisheng-compiler_version=\"9.2\"\nrequired_package_tbe-tik_version=\"9.2\"\ntimestamp=20261009_000323778\n"
+  },
+  "host_cxx": {
+    "compiler": "/usr/bin/c++",
+    "standard_library_headers": [
+      "/usr/include/c++/13",
+      "/usr/include/x86_64-linux-gnu/c++/13",
+      "/usr/include/c++/13/backward"
+    ]
+  },
+  "compiled_target": {
+    "soc": "ascend910b4",
+    "flags": [
+      "--cce-aicore-arch=dav-c220-cube",
+      "--cce-aicore-arch=dav-c220-vec"
+    ],
+    "cmake_cache_sha256": "56ea60a06034365a59dc7623cf6696593086b70822c3fc06d166c031c685e2b2"
+  },
+  "library": {
+    "path": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/build/lib/liboscar_offload_910b4.so",
+    "sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b"
+  },
+  "error": "ChildProcessError: simulate_q1 failed with exit 130; log=/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run2/logs/simulate_q1.log"
+}

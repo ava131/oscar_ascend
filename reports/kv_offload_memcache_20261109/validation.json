@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-09",
+  "scope": "local_host_protocol_and_existing_regressions",
+  "implementation": "OscarAscendStoreConnector / Memcache / final joint prompt checkpoint / same-server TP4",
+  "final_result": {"passed": 458, "skipped": 8, "failed": 0, "exit_code": 0},
+  "skips": "Existing tests/test_runtime.py large FULL host route is needed once for C16",
+  "junit": "reports/kv_offload_memcache_20261109/host_with_pinned_fixtures.xml",
+  "initial_result": {
+    "passed": 442, "skipped": 8, "failed": 16,
+    "explanation": "13 missing-native-fixture failures; 3 full host-file hashes intentionally changed by authorized offload seams. Native test fixtures supplied read-only; exact reversible host extensions now preserve all original source hash values. No CANN hash or numerical tolerance changed.",
+    "junit": "reports/kv_offload_memcache_20261109/host.xml"
+  },
+  "python": "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+  "environment": {"TORCH_DEVICE_BACKEND_AUTOLOAD": "0"},
+  "sandbox_note": "Consolidated CPU test command required escalation after bwrap failed to start with RTM_NEWADDR Operation not permitted. No NPU/network benchmark was run.",
+  "native_fixture_redirects": [
+    {
+      "absent_reference": "references/vllm/vllm/v1/attention/backends/utils.py",
+      "repository": "vllm-project/vllm",
+      "commit": "0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665",
+      "git_blob_sha1": "d09c01eb9059323b9f0b2931e17025e4c85bab1f"
+    },
+    {
+      "absent_reference": "references/vllm-ascend/vllm_ascend/patch/worker/patch_mamba_utils.py",
+      "repository": "vllm-project/vllm-ascend",
+      "commit": "5cb98caaadeff42b5b62b996e34bb2aaa29d20fd",
+      "git_blob_sha1": "54c66b6e330ae7b181d2fe9b76e119cefe488cbd"
+    }
+  ],
+  "fixture_method": "Exact missing Path.read_text paths redirected to verified read-only /tmp snapshots; test assertions unchanged; 19 reads; both reference paths remain absent.",
+  "fixture_runner": "/tmp/oscar-offload-reference/run_with_pinned_utils.py",
+  "kernel_source_and_timer_changes": false,
+  "default_target_configuration_changes": false,
+  "npu_execution": "not_run",
+  "graph_capture_replay": "not_run_on_device",
+  "model_quality": "not_evaluated",
+  "performance": "not_measured",
+  "runtime_working_evidence": "Only reported after actual all-rank external restore and successful non-preempted continuation. Host tests do not establish this on the target machine."
+}

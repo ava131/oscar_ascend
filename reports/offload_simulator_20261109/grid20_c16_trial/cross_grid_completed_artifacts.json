@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "baseline": "reports/offload_simulator_20261109/run5_ca_extended/cases/c16",
+  "scope": "Completed serial first-arm and transfer artifacts only; no claim serial restored arm completed",
+  "files": {
+    "before_partial.bin": {
+      "identical": true,
+      "sha256": "d17f4044a246deb38ae8e7c568fefe1a0fd8ba06cb87bff461b67c5d53c3265d",
+      "bytes": 6230016
+    },
+    "before_lse.bin": {
+      "identical": true,
+      "sha256": "7bfe5c2c86d09dd938eebc3d0e52c9ceb5e50f070b6b27ef538ad3e0a48dd7b3",
+      "bytes": 24336
+    },
+    "before_status.bin": {
+      "identical": true,
+      "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+      "bytes": 8112
+    },
+    "before_output.bin": {
+      "identical": true,
+      "sha256": "37b2c645a25434c01ae2dbfce5cc23d21bd7dd1f5f566c949f5bed466cd832e4",
+      "bytes": 2076672
+    },
+    "before_output_lse.bin": {
+      "identical": true,
+      "sha256": "868138b69929daf52c65c88f7bc94ab82cd7b0e2dffea8001e43a8617d70d034",
+      "bytes": 8112
+    },
+    "before_merge_status.bin": {
+      "identical": true,
+      "sha256": "7160b48403878b3699858e9822464a6d3aac41174aed6cd70ebf51574b5189dd",
+      "bytes": 8112
+    },
+    "writer_pool.bin": {
+      "identical": true,
+      "sha256": "12575debb62893d19daf12b2e17b632fd8ba34886290a801c413741f0da28c38",
+      "bytes": 982272
+    },
+    "saved_0_packed.bin": {
+      "identical": true,
+      "sha256": "d6b1e1dff860a8bf69af49d6cb76092916fecf705597ca5891ede1f44bc3d583",
+      "bytes": 36864
+    },
+    "saved_1_snapshot.bin": {
+      "identical": true,
+      "sha256": "26b33f5ef3299dfb377a243220900726cfb205282a08fafb82bfeca8962dbdc2",
+      "bytes": 85656
+    }
+  }
+}

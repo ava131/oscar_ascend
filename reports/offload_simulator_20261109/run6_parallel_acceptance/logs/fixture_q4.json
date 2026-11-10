@@ -1,0 +1,19 @@
+{
+  "phase": "fixture_q4",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/fixture.py",
+    "--family",
+    "q4",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/fixtures/q4",
+    "--cores",
+    "20"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 2.108422,
+  "timed_out": false,
+  "interrupted": false,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/logs/fixture_q4.log",
+  "cleanup_complete": true
+}

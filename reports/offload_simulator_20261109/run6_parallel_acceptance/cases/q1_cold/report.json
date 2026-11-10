@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "family": "q1",
+  "backend": "CANN_dav_2201_CAModel",
+  "simulation_mode": "ca",
+  "soc": "ascend910b4",
+  "checks": {
+    "writer_packed_snapshots_and_unused_bytes_exact": true,
+    "writer_nonfinite_no_publication": true,
+    "query_nonfinite_and_padding": true,
+    "prepare_logical_identity_before_after": true,
+    "saved_source_overwritten": true,
+    "descriptor_components_restored_exactly": true,
+    "unused_bytes_and_local_prefix_unchanged": true,
+    "cv_merge_bitwise_before_after": true,
+    "independent_v4_oracle": true,
+    "padding_zero_and_negative_infinity": true,
+    "stable_addresses": true,
+    "all_allocation_canaries": true,
+    "readonly_inputs": true
+  },
+  "real_npu": "not_run",
+  "performance": "not_measured",
+  "graph": "not_run",
+  "memcache_transport": "not_run",
+  "model_quality": "not_run",
+  "final_bf16_inverse": "not_run",
+  "fixture_sha256": "2c3479d9f94d17b00f04e50993c5d15c6770fa648af67faa23b14d5280fcc467",
+  "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+  "scope": "synthetic physical256 SoA, unchanged production kernels; no GDN arithmetic, graph, model or service qualification",
+  "runtime": {
+    "mode": "ca",
+    "backend": "CANN_dav_2201_CAModel",
+    "preload": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+    "selected_driver": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_camodel.so",
+    "mapped_runtimes": [
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime_common.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so"
+    ],
+    "global_symbol_bindings": {
+      "rtSetDevice": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "rtMalloc": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "rtMemcpy": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "rtSetSocVersion": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "aclrtSetDeviceImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "aclrtMallocImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so",
+      "aclrtMemcpyImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_camodel.so"
+    },
+    "mapped_drivers": [
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_camodel.so"
+    ],
+    "simulated_device": 0,
+    "runtime_soc": "Ascend910B4"
+  },
+  "writer": {
+    "intervals": [
+      [
+        0,
+        64
+      ],
+      [
+        237,
+        275
+      ],
+      [
+        493,
+        512
+      ]
+    ],
+    "chunks": [
+      {
+        "begin": 0,
+        "end": 64,
+        "offset_rows": 0,
+        "tokens": 65
+      },
+      {
+        "begin": 237,
+        "end": 275,
+        "offset_rows": 65,
+        "tokens": 39
+      },
+      {
+        "begin": 493,
+        "end": 512,
+        "offset_rows": 104,
+        "tokens": 20
+      }
+    ],
+    "live_rows": 121,
+    "padding_rows": 3,
+    "independently_preseeded_packed_rows": 391,
+    "all_snapshots_produced_by_real_writer": true
+  },
+  "numerics": {
+    "before": {
+      "partial": {
+        "max_abs": 2.980232238769531e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "lse": {
+        "max_abs": 4.76837158203125e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "output": {
+        "max_abs": 7.450580596923828e-08,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "output_lse": {
+        "max_abs": 4.76837158203125e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      }
+    },
+    "after": {
+      "partial": {
+        "max_abs": 2.980232238769531e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "lse": {
+        "max_abs": 4.76837158203125e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "output": {
+        "max_abs": 7.450580596923828e-08,
+        "atol": 0.005,
+        "rtol": 0.005
+      },
+      "output_lse": {
+        "max_abs": 4.76837158203125e-07,
+        "atol": 0.005,
+        "rtol": 0.005
+      }
+    }
+  },
+  "transfer": {
+    "source_ids": [
+      1,
+      3
+    ],
+    "target_ids": [
+      2,
+      4
+    ],
+    "local_prefix_ids": [],
+    "component_bytes": [
+      36864,
+      85656,
+      36864,
+      85656
+    ],
+    "bytes": 245040
+  },
+  "cleanup_errors": []
+}

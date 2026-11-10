@@ -1,0 +1,18 @@
+{
+  "phase": "fixture_q1_cold",
+  "command": [
+    "/home/luxinliang/miniconda3/envs/llm_deploy/bin/python",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/fixture.py",
+    "--family",
+    "q1",
+    "--cold",
+    "--output",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/concurrent_cases_trial2/fixtures/q1_cold"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 2.006973,
+  "timed_out": false,
+  "interrupted": false,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/concurrent_cases_trial2/logs/fixture_q1_cold.log",
+  "cleanup_complete": true
+}

@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "status": "failed",
+  "family": "q1",
+  "backend": "CANN_dav_2201_PVModel",
+  "simulation_mode": "pv",
+  "soc": "ascend910b4",
+  "checks": {
+    "writer_packed_snapshots_and_unused_bytes_exact": true,
+    "writer_nonfinite_no_publication": true,
+    "query_nonfinite_and_padding": true
+  },
+  "real_npu": "not_run",
+  "performance": "not_measured",
+  "graph": "not_run",
+  "memcache_transport": "not_run",
+  "model_quality": "not_run",
+  "final_bf16_inverse": "not_run",
+  "fixture_sha256": "267642a8755226878b48f8bcff2940efa67957d7abae0c8f8155944647b6d66b",
+  "library_sha256": "bc5522ef141a09b732b0d1d5070fa540f73dc0d3d5838de860d925eeec83074b",
+  "scope": "synthetic physical256 SoA, unchanged production kernels; no GDN arithmetic, graph, model or service qualification",
+  "runtime": {
+    "mode": "pv",
+    "backend": "CANN_dav_2201_PVModel",
+    "preload": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+    "selected_driver": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_pvmodel.so",
+    "mapped_runtimes": [
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/lib64/libruntime_common.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so"
+    ],
+    "global_symbol_bindings": {
+      "rtSetDevice": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "rtMalloc": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "rtMemcpy": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "rtSetSocVersion": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "aclrtSetDeviceImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "aclrtMallocImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so",
+      "aclrtMemcpyImpl": "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libruntime_cmodel.so"
+    },
+    "mapped_drivers": [
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv.so",
+      "/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/simulator/dav_2201/lib/libnpu_drv_pvmodel.so"
+    ],
+    "simulated_device": 0,
+    "runtime_soc": "Ascend910B4"
+  },
+  "writer": {
+    "intervals": [
+      [
+        0,
+        64
+      ],
+      [
+        237,
+        275
+      ],
+      [
+        493,
+        512
+      ]
+    ],
+    "chunks": [
+      {
+        "begin": 0,
+        "end": 64,
+        "offset_rows": 0,
+        "tokens": 65
+      },
+      {
+        "begin": 237,
+        "end": 275,
+        "offset_rows": 65,
+        "tokens": 39
+      },
+      {
+        "begin": 493,
+        "end": 512,
+        "offset_rows": 104,
+        "tokens": 20
+      }
+    ],
+    "live_rows": 121,
+    "padding_rows": 3,
+    "independently_preseeded_packed_rows": 391,
+    "all_snapshots_produced_by_real_writer": true
+  },
+  "cleanup_errors": [],
+  "error": "AssertionError: before partial[0] actual=4.494523887327503e-36 expected=0.06785903126001358 exceeds frozen v4 tolerance"
+}

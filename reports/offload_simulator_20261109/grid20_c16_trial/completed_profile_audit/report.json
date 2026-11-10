@@ -1,0 +1,340 @@
+{
+  "status": "completed_profile_observation",
+  "scope": "Existing completed CAModel task7 profiles only; duration units are simulator cycles, not measured NPU or serving performance. No live instruction/flag-wait inspection.",
+  "captured_utc": "2026-11-09T09:01:16.139237+00:00",
+  "source_or_config_changes": false,
+  "task": "stream2/task7: first CV launch after three writer intervals, writer rejection, two query calls, and prepare",
+  "cases": {
+    "c4_serial": {
+      "subtask": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c4/log_ca/profile_subtask_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_serial_profile_subtask_log0.toml",
+        "sha256": "08c6efc6299bfd86d139a50a5e937c7c131b72def1ef97a4ef63cce2a04f5214",
+        "bytes": 3224,
+        "completed_task": {
+          "stream_id": 2,
+          "task_id": 7,
+          "subtask_id": 0,
+          "thread_id": 0,
+          "thread_dim": 1,
+          "type": "MIXAIC",
+          "block_dim": 2,
+          "core_list": [
+            1,
+            0
+          ],
+          "start_cycle": 1030401,
+          "end_cycle": 3092691,
+          "duration": 2062290,
+          "first_blk_start_cycle": 1030408
+        }
+      },
+      "aic": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c4/log_ca/profile_aic_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_serial_profile_aic_log0.toml",
+        "sha256": "cfc713dcc716f561e81d404fefac79c11c7c05507271d826db94f99ef775a7a2",
+        "bytes": 879,
+        "completed_block_count": 2,
+        "block_duration_model_cycles": {
+          "block0": 2051305,
+          "block1": 1010526
+        },
+        "max_duration_model_cycles": 2051305
+      },
+      "aiv": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c4/log_ca/profile_aiv_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_serial_profile_aiv_log0.toml",
+        "sha256": "02d92b3c8a9cf3b9d37db830413193f833b05c170e761a92bfeeb9ec4c985c15",
+        "bytes": 6087,
+        "completed_block_count": 4,
+        "block_duration_model_cycles": {
+          "block0": 2062284,
+          "block1": 2061918,
+          "block2": 1054329,
+          "block3": 1053734
+        },
+        "max_duration_model_cycles": 2062284
+      }
+    },
+    "c4_grid20": {
+      "subtask": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/case/log_ca/profile_subtask_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_grid20_profile_subtask_log0.toml",
+        "sha256": "cfe1138c75ef727b1899fa2c31586c209fd4445060a0e2de0bde9dd029bf501e",
+        "bytes": 3990,
+        "completed_task": {
+          "stream_id": 2,
+          "task_id": 7,
+          "subtask_id": 0,
+          "thread_id": 0,
+          "thread_dim": 1,
+          "type": "MIXAIC",
+          "block_dim": 20,
+          "core_list": [
+            15,
+            16,
+            17,
+            18,
+            19,
+            3,
+            2,
+            1,
+            14,
+            9,
+            10,
+            11,
+            12,
+            4,
+            13,
+            5,
+            7,
+            6,
+            8,
+            0
+          ],
+          "start_cycle": 294414,
+          "end_cycle": 1201171,
+          "duration": 906757,
+          "first_blk_start_cycle": 294432
+        }
+      },
+      "aic": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/case/log_ca/profile_aic_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_grid20_profile_aic_log0.toml",
+        "sha256": "e2dc52d6c78720cfd6afb3e2b7aabd472f2ec18a2a157b3206f788141021d9c2",
+        "bytes": 8757,
+        "completed_block_count": 20,
+        "block_duration_model_cycles": {
+          "block0": 891660,
+          "block1": 24039,
+          "block2": 23086,
+          "block3": 22788,
+          "block4": 190087,
+          "block5": 200858,
+          "block6": 201454,
+          "block7": 201393,
+          "block8": 202052,
+          "block9": 103497,
+          "block10": 179539,
+          "block11": 183686,
+          "block12": 185643,
+          "block13": 191504,
+          "block14": 93953,
+          "block15": 10887,
+          "block16": 10922,
+          "block17": 10924,
+          "block18": 10925,
+          "block19": 10936
+        },
+        "max_duration_model_cycles": 891660
+      },
+      "aiv": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_trial/case/log_ca/profile_aiv_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c4_grid20_profile_aiv_log0.toml",
+        "sha256": "0b957845d3a9f67e66a819ec1be16c8971bcbe3b7eb078d20c72f0780d8394a1",
+        "bytes": 60871,
+        "completed_block_count": 40,
+        "block_duration_model_cycles": {
+          "block0": 906751,
+          "block1": 906746,
+          "block2": 32068,
+          "block3": 32105,
+          "block4": 30324,
+          "block5": 30372,
+          "block6": 30386,
+          "block7": 30392,
+          "block8": 196446,
+          "block9": 189503,
+          "block10": 245046,
+          "block11": 244409,
+          "block12": 245416,
+          "block13": 244879,
+          "block14": 245887,
+          "block15": 244551,
+          "block16": 246231,
+          "block17": 245222,
+          "block18": 116384,
+          "block19": 109595,
+          "block20": 223484,
+          "block21": 222125,
+          "block22": 228209,
+          "block23": 226591,
+          "block24": 229831,
+          "block25": 228590,
+          "block26": 235949,
+          "block27": 234460,
+          "block28": 106945,
+          "block29": 99585,
+          "block30": 8658,
+          "block31": 8643,
+          "block32": 8646,
+          "block33": 8650,
+          "block34": 8655,
+          "block35": 8672,
+          "block36": 8638,
+          "block37": 8642,
+          "block38": 8665,
+          "block39": 8646
+        },
+        "max_duration_model_cycles": 906751
+      }
+    },
+    "c16_serial": {
+      "subtask": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c16/log_ca/profile_subtask_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_serial_profile_subtask_log0.toml",
+        "sha256": "f20ad4881119242b8aa1ede8664fbaebe5283abece046476e93f5d2ed7329601",
+        "bytes": 2142,
+        "completed_task": {
+          "stream_id": 2,
+          "task_id": 7,
+          "subtask_id": 0,
+          "thread_id": 0,
+          "thread_dim": 1,
+          "type": "MIXAIC",
+          "block_dim": 2,
+          "core_list": [
+            1,
+            0
+          ],
+          "start_cycle": 2472664,
+          "end_cycle": 9024802,
+          "duration": 6552138,
+          "first_blk_start_cycle": 2472670
+        }
+      },
+      "aic": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c16/log_ca/profile_aic_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_serial_profile_aic_log0.toml",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "completed_block_count": 0,
+        "block_duration_model_cycles": {}
+      },
+      "aiv": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run5_ca_extended/cases/c16/log_ca/profile_aiv_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_serial_profile_aiv_log0.toml",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "completed_block_count": 0,
+        "block_duration_model_cycles": {}
+      }
+    },
+    "c16_grid20": {
+      "subtask": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/case/log_ca/profile_subtask_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_grid20_profile_subtask_log0.toml",
+        "sha256": "3e63efa38a0cc3163f83ce5460cd9bd1de9def98ec659f67933e88468d273bcd",
+        "bytes": 3316,
+        "completed_task": {
+          "stream_id": 2,
+          "task_id": 7,
+          "subtask_id": 0,
+          "thread_id": 0,
+          "thread_dim": 1,
+          "type": "MIXAIC",
+          "block_dim": 20,
+          "core_list": [
+            19,
+            9,
+            4,
+            14,
+            10,
+            15,
+            5,
+            11,
+            16,
+            12,
+            6,
+            1,
+            17,
+            7,
+            2,
+            18,
+            13,
+            3,
+            8,
+            0
+          ],
+          "start_cycle": 436036,
+          "end_cycle": 3466068,
+          "duration": 3030032,
+          "first_blk_start_cycle": 436079
+        }
+      },
+      "aic": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/case/log_ca/profile_aic_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_grid20_profile_aic_log0.toml",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "completed_block_count": 0,
+        "block_duration_model_cycles": {}
+      },
+      "aiv": {
+        "source": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/case/log_ca/profile_aiv_log0.toml",
+        "snapshot": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/grid20_c16_trial/completed_profile_audit/c16_grid20_profile_aiv_log0.toml",
+        "sha256": "fc3cd63108cec173464a4ac8f04a052e106e4f112f41e0595469923326e47fc1",
+        "bytes": 43275,
+        "completed_block_count": 40,
+        "block_duration_model_cycles": {
+          "block0": 3029667,
+          "block1": 3030025,
+          "block2": 454666,
+          "block3": 454337,
+          "block4": 468009,
+          "block5": 467395,
+          "block6": 530653,
+          "block7": 528638,
+          "block8": 183580,
+          "block9": 176643,
+          "block10": 439840,
+          "block11": 439920,
+          "block12": 453267,
+          "block13": 453105,
+          "block14": 465802,
+          "block15": 466531,
+          "block16": 535463,
+          "block17": 534982,
+          "block18": 132020,
+          "block19": 124640,
+          "block20": 426122,
+          "block21": 425660,
+          "block22": 441391,
+          "block23": 440364,
+          "block24": 454081,
+          "block25": 453388,
+          "block26": 527118,
+          "block27": 527275,
+          "block28": 189149,
+          "block29": 182040,
+          "block30": 426150,
+          "block31": 425871,
+          "block32": 440074,
+          "block33": 439137,
+          "block34": 454826,
+          "block35": 455290,
+          "block36": 519933,
+          "block37": 518117,
+          "block38": 48579,
+          "block39": 48571
+        },
+        "max_duration_model_cycles": 3030025
+      }
+    }
+  },
+  "c4_grid20_critical_path": {
+    "mature_cluster_count": 1,
+    "mature_cluster_members": 4,
+    "aic_owner_block0_cycles": 891660,
+    "max_other_aic_cycles": 202052,
+    "aiv_owner_pair0_1_cycles": [
+      906751,
+      906746
+    ],
+    "max_other_aiv_cycles": 246231,
+    "interpretation": "The mature cluster is owned by one AIC/AIV group. Other groups finish much earlier; increasing host worker count cannot split that existing owner without a kernel change.",
+    "ownership_source": "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp",
+    "ownership_source_sha256": "5069fa48b89a72d78b269b42c50be833007dd24e3bd05eceda0a62ceec722858"
+  },
+  "serial_cv_model_cycle_ratio_c16_over_c4": 3.1771176701627803
+}

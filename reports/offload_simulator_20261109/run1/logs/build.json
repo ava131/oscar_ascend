@@ -1,0 +1,16 @@
+{
+  "phase": "build",
+  "command": [
+    "cmake",
+    "--build",
+    "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run1/build",
+    "--parallel",
+    "2"
+  ],
+  "returncode": 130,
+  "elapsed_seconds": 41.058966,
+  "timed_out": false,
+  "interrupted": true,
+  "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run1/logs/build.log",
+  "cleanup_complete": true
+}

@@ -1,0 +1,7 @@
+{
+  "reason": "Preserve loaded serial-run harness before adding isolated concurrency controls. Existing case kernels and oracle remain unchanged; this is not a full current-source suite receipt.",
+  "sha256": {
+    "tools/test_offload_simulator.py": "89cd3b6827b1c9a7c61f6b8277ee4914eb7b2e7018ce1b9e7d782bf26289264c",
+    "csrc/experiments/offload_910b4/fixture.py": "4a72c6457f68f8ca4095867f1b3bc08bd164d2f2af89cf5c9d7c670e76c4d244"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "status": "running",
+  "family": "c4",
+  "backend": "CANN_dav_2201_CAModel",
+  "soc": "ascend910b4",
+  "checks": {},
+  "real_npu": "not_run",
+  "performance": "not_measured",
+  "graph": "not_run",
+  "memcache_transport": "not_run",
+  "model_quality": "not_run",
+  "final_bf16_inverse": "not_run"
+}

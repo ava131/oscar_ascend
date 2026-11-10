@@ -1,5 +1,7 @@
 # 完成状态与证据
 
+2026-11-09 A2 offload仿真验证完成（仅所列本地范围）：443项定向主机回归通过，包含runner/fixture/进程监督器210项、不累加。当前fresh加速wrapper完整通过q1、q4、C4及q1冷恢复四例，24线程/20核launch grid/两case并发，仿真阶段墙钟1018.307804s；源、配置、fixture与ELF身份复核一致，62份输出与既有基线逐位相同。独立C16完整resident/restore两臂及13项检查也通过，2614.952370s；最新fixture CLI重建的23份输入/golden与所测fixture完全相同。五例矩阵由上述四例wrapper和独立C16组成，不冒称同一次五例调用。完整串行C16亦通过，5131.442609s，15份输出与加速版逐位相同；旧runner因执行中扩展了脚手架而正确拒绝最终源码身份门，不视为当前树aggregate通过，旧脚手架快照和逐例证据保留。所有测试进程已退出。C4本机单次1584.162→845.872s（1.8728倍），C16为1.9623倍；均存在后台仿真竞争，不是NPU/服务性能。PV混合q1数值失败、旧900秒C4超时及早期主动中断保留。安装目录名9.3.0与version.info实报9.2.0分列；生产CANN源、数值门、timer和下方42项ID/状态不变。真NPU、Memcache RDMA、GDN原生计算、图、最终BF16逆旋转、模型质量与吞吐未测。逐例来源、hash及验收边界见[本地验证台账](../reports/offload_simulator_20261109/validation.json)。
+
 2026-10-28 当前修复：PC align的warm spec-width prefill也会被错误fold为decode，读写错误GDN checkpoint。已扩展#163的原生prefill分类与图接缝修复，207项相关主机回归通过，全部生产CANN与614c相同。固定candidate自动启用；四项模型验收状态不据本地反例升级。见[状态修复与范围](gdn_prefill_state_20261028.md)。
 
 2026-10-28 后续裁决：撤下已提交bcbf4153；新MTP/APC方案因精度或命中/容量反例未放行，未新增生产优化或提升任何设备/质量/性能验收状态。四项质量和32K/64K性能保护的共同目标仍未完成，见[本轮裁决与证据](precision_followup_20261028.md)。
@@ -183,5 +185,15 @@ q4诊断接入同一`--probe-only`：原生paged BF16 FIA与OSCAR CV+merge的未
 2026-10-07用户要求本轮收口推送：完整K32 q4的部署库CAModel对照已通过，16,290,667→9,589,788周期（1.69875×），partial/LSE/status逐位、冻结oracle通过。用户随后明确停止扩大测速，采用当前方案进入真机认证。两个candidate一键入口现共同默认启用decode bundle、current-only、first-MTP current、later-MTP compact、mixed decode partition和whole-prefill；未验收的weighted-owner试验不纳入。216项关键本地主机回归通过；C04/C05/E01新真NPU/图与E06整轮8分钟仍待认证，不因用户授权推送而改为通过。交付说明见`docs/decode_candidate_20261007.md`。
 
 #157（2026-10-12 真机回传；2026-10-13复审修正）：已确认冻结 status_guard Trap 与 MTP attention 族归因；没有确切错误码回传。旧记录中依靠低 generation 判纯 prefill、prefix hit=0 排除 align/自身窗口、将错误5写作已收口根因的判断均撤回，原始记录保留于档案。E06/NPU/图/质量/整轮性能仍未验收。
+
+2026-11-09 Memcache offload（本地主机记录，不是新增真机条目）：新增外部
+`OscarAscendStoreConnector`，由原 `install_serve.sh --variant candidate` 读取显式
+RAM预算与MMC配置；默认target不变。只保存最后真实联合prompt checkpoint，包含
+FULL压缩数据、精确窗口及GDN状态；全TP完成后才发布，成功消费后才打印`WORKING`。
+458项主机回归通过、8项既有runtime跳过；缺失的两份native测试文件以校验过blob
+hash的只读临时快照提供，references树不改。CANN/timer/数值合同保持；设备完成、
+捕图/回放、模型质量与性能均未验证。42个稳定checkpoint编号及原验收状态不变。
+部署与边界见`docs/kv_offload_memcache.md`，证据见
+`reports/kv_offload_memcache_20261109/validation.json`。
 
 2026-10-13 c5b2ad40 修复：撤掉每层 slot/table 全扫描及“解析失败即discard”；外部 proposer 作用域绑定当前原生 `discard_request_mask.gpu`，metadata builder 在模型调用前只给明确 discard 行写插件自有 padding 副本。活行非法slot与非负padding尾部原样保留给设备guard；首draft、主模型不变，不改GDN/冻结算子。固定地址副本随当前批次更新，scope异常退出恢复。07a分族同步保留，a0c内容回读撤回。主机100项关键调用/错误域检查通过，真NPU/图/服务反馈待认证；没有从删除重复工作声明性能倍率。见 `docs/kimi_commit_review_20261013.md`。

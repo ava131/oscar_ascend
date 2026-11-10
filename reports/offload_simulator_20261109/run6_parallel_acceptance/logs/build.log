@@ -1,0 +1,213 @@
+START phase=build cwd=/home/luxinliang/hw_projects/new_oscar_ascend command=["cmake", "--build", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build", "--parallel", "2"]
+[  2%] Creating directories for 'oscar_offload_910b4_precompile'
+[  4%] No download step for 'oscar_offload_910b4_precompile'
+[  7%] No update step for 'oscar_offload_910b4_precompile'
+[  9%] No patch step for 'oscar_offload_910b4_precompile'
+[ 11%] Performing configure step for 'oscar_offload_910b4_precompile'
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.9s)
+-- Generating done (0.0s)
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    DYNAMIC_MODE
+    INCLUDE_DIR
+
+
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_precompile-prefix/src/oscar_offload_910b4_precompile-build
+[ 14%] Performing build step for 'oscar_offload_910b4_precompile'
+[ 16%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+[ 33%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+[ 50%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+[ 66%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+[ 83%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+[100%] Building CXX object CMakeFiles/precompile_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+[100%] Built target precompile_obj
+[100%] Built target check_src_template
+[ 16%] No install step for 'oscar_offload_910b4_precompile'
+[ 19%] Completed 'oscar_offload_910b4_precompile'
+[ 19%] Built target oscar_offload_910b4_precompile
+[ 21%] Creating directories for 'oscar_offload_910b4_preprocess'
+[ 23%] No download step for 'oscar_offload_910b4_preprocess'
+[ 26%] No update step for 'oscar_offload_910b4_preprocess'
+[ 28%] No patch step for 'oscar_offload_910b4_preprocess'
+[ 30%] Performing configure step for 'oscar_offload_910b4_preprocess'
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.9s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build
+[ 33%] Performing build step for 'oscar_offload_910b4_preprocess'
+[  5%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+[ 11%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+[ 16%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+[ 22%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+[ 27%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+[ 33%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+[ 38%] Building CXX object CMakeFiles/preprocess_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+[ 38%] Built target preprocess_obj
+[ 44%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+[ 50%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+[ 55%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+[ 61%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+[ 66%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+[ 72%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+[ 77%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+[ 83%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+[ 88%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+[ 94%] Building CXX object CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+[ 94%] Built target aic_obj
+[100%] Building CXX object CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aic_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o[100%] Built target aiv_obj
+[100%] Built target merge_aic_obj_text
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -m aicorelinux -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_preprocess-prefix/src/oscar_offload_910b4_preprocess-build/CMakeFiles/aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o[100%] Built target merge_aiv_obj_text
+[WARNING]: Multiple kernel functions are detected. It is recommended to define only one kernel function per file.
+[WARNING]: Multiple kernel functions are detected. It is recommended to define only one kernel function per file.
+[100%] Built target _host_cpp
+[ 35%] No install step for 'oscar_offload_910b4_preprocess'
+[ 38%] Completed 'oscar_offload_910b4_preprocess'
+[ 38%] Built target oscar_offload_910b4_preprocess
+[ 40%] Creating directories for 'oscar_offload_910b4_aic_device'
+[ 42%] Creating directories for 'oscar_offload_910b4_aiv_device'
+[ 45%] No download step for 'oscar_offload_910b4_aic_device'
+[ 47%] No download step for 'oscar_offload_910b4_aiv_device'
+[ 50%] No update step for 'oscar_offload_910b4_aic_device'
+[ 52%] No update step for 'oscar_offload_910b4_aiv_device'
+[ 54%] No patch step for 'oscar_offload_910b4_aic_device'
+[ 57%] No patch step for 'oscar_offload_910b4_aiv_device'
+[ 59%] Performing configure step for 'oscar_offload_910b4_aic_device'
+[ 61%] Performing configure step for 'oscar_offload_910b4_aiv_device'
+-- The C compiler identification is GNU 13.3.0
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Detecting CXX compile features - done
+-- Configuring done (0.9s)
+-- Configuring done (0.9s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device-prefix/src/oscar_offload_910b4_aic_device-build
+-- Generating done (0.0s)
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build
+[ 64%] Performing build step for 'oscar_offload_910b4_aic_device'
+[ 66%] Performing build step for 'oscar_offload_910b4_aiv_device'
+[ 33%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_decode.cpp.o
+[ 16%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_decode.cpp.o
+[ 66%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster4.cpp.o
+[ 33%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster4.cpp.o
+[100%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster16.cpp.o
+[100%] Built target device_obj
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld  -m aicorelinux -r  -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device-prefix/src/oscar_offload_910b4_aic_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_decode.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device-prefix/src/oscar_offload_910b4_aic_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster4.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device-prefix/src/oscar_offload_910b4_aic_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster16.cpp.o -static -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device_dir/device.o
+[100%] Built target merge_device_obj
+[ 69%] No install step for 'oscar_offload_910b4_aic_device'
+[ 71%] Completed 'oscar_offload_910b4_aic_device'
+[ 71%] Built target oscar_offload_910b4_aic_device
+[ 73%] Creating directories for 'oscar_offload_910b4_host'
+[ 76%] No download step for 'oscar_offload_910b4_host'
+[ 78%] No update step for 'oscar_offload_910b4_host'
+[ 80%] No patch step for 'oscar_offload_910b4_host'
+[ 50%] Building CXX object CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster16.cpp.o
+[ 83%] Performing configure step for 'oscar_offload_910b4_host'
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.8s)
+-- Generating done (0.0s)
+CMake Warning:
+  Manually-specified variables were not used by the project:
+
+    ASCEND_PYTHON_EXECUTABLE
+
+
+-- Build files have been written to: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host-prefix/src/oscar_offload_910b4_host-build
+[ 85%] Performing build step for 'oscar_offload_910b4_host'
+[ 16%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+[ 33%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+[ 50%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+[ 66%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+[ 83%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+[100%] Building CXX object CMakeFiles/host_bisheng_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+[100%] Built target host_bisheng_obj
+[ 88%] Performing install step for 'oscar_offload_910b4_host'
+[100%] Built target host_bisheng_obj
+Install the project...
+-- Install configuration: "Release"
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o
+-- Installing: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/./objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o
+[ 90%] Completed 'oscar_offload_910b4_host'
+[ 90%] Built target oscar_offload_910b4_host
+[ 66%] Building CXX object CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_store_aligned_int2.cpp.o
+[ 66%] Built target device_obj
+[ 83%] Building CXX object CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_official_tasks.cpp.o
+[100%] Building CXX object CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_merge_lse.cpp.o
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld  -m aicorelinux -r  -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_decode.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster4.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_cv_official_cluster16.cpp.o -static -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device_dir/device.o
+[100%] Built target merge_device_obj
+[100%] Built target device_aiv_obj
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld  -m aicorelinux -r  -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_store_aligned_int2.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_attention_official_tasks.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device-prefix/src/oscar_offload_910b4_aiv_device-build/CMakeFiles/device_aiv_obj.dir/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/auto_gen/oscar_offload_910b4/auto_gen_merge_lse.cpp.o -static -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device_dir/device_aiv.o
+[100%] Built target merge_aiv_device_obj
+[ 92%] No install step for 'oscar_offload_910b4_aiv_device'
+[ 95%] Completed 'oscar_offload_910b4_aiv_device'
+[ 95%] Built target oscar_offload_910b4_aiv_device
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -x -m aicorelinux   -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aic_device_dir/device.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device_dir/device.o -static -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_merge_obj_dir/device.o
+/home/luxinliang/Ascend/cann-9.3.0/x86_64-linux/ccec_compiler/bin/ld.lld -x -m aicorelinux   -Ttext=0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_aiv_device_dir/device_aiv.o -static -o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_merge_obj_dir/device_aiv.o
+[ 95%] Built target oscar_offload_910b4_merge_obj
+[ 97%] Building CXX object CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o
+[ 97%] Built target oscar_offload_910b4_host_stub_obj
+[100%] Linking CXX shared library lib/liboscar_offload_910b4.so
+/home/luxinliang/Ascend/cann-9.3.0/bin/ascendc_pack_kernel /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_merge_obj_dir/device.o 0 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o
+/home/luxinliang/Ascend/cann-9.3.0/bin/ascendc_pack_kernel /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_merge_obj_dir/device_aiv.o 1 /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o
+recompile: /usr/bin/c++ -fPIC -O3 -DNDEBUG -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack -s -shared -Wl,-soname,liboscar_offload_910b4.so -o lib/liboscar_offload_910b4.so CMakeFiles/oscar_offload_910b4_host_stub_obj.dir/auto_gen/oscar_offload_910b4/host_stub.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster16.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_cluster4.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_cv_official_decode.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/attention_official_tasks.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/merge_lse.cpp.o /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build/oscar_offload_910b4_host_dir/objects-Release/host_bisheng_obj/home/luxinliang/hw_projects/new_oscar_ascend/csrc/kernels/store_aligned_int2.cpp.o    -L/home/luxinliang/Ascend/cann-9.3.0/lib64  -L/home/luxinliang/Ascend/cann-9.3.0/tools/simulator/ascend910b4/lib  /home/luxinliang/Ascend/cann-9.3.0/lib64/libascendc_runtime.a -lascend_dump -lc_sec
+[100%] Built target oscar_offload_910b4
+RESULT {"phase": "build", "command": ["cmake", "--build", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/build", "--parallel", "2"], "returncode": 0, "elapsed_seconds": 44.464252, "timed_out": false, "interrupted": false, "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run6_parallel_acceptance/logs/build.log", "cleanup_complete": true}

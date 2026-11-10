@@ -1,0 +1,97 @@
+START phase=simulate_q1 cwd=/home/luxinliang/hw_projects/new_oscar_ascend command=["/home/luxinliang/miniconda3/envs/llm_deploy/bin/python", "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", "--family", "q1", "--fixture", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/fixtures/q1", "--library", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/build/lib/liboscar_offload_910b4.so", "--output", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/cases/q1"]
+[INFO] Config file [config_stars.json] from environment variable [CAMODEL_CONFIG_PATH]. Path: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/config/config_stars.json
+[INFO] Config file is found, path is /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/config/config_stars.json.
+[FuncCache]: size:0x20000, line_size:128, way_num:16, line_num:1024, idx_num:64
+             idx_lsb:7, idx_mask:0x3f, tag_lsb:13, tag_mask:0xffffffffffffffff, ofst_mask:0x7f
+
+[TmSim]: Run in serial mode.
+[INFO] Config file [config.json] from environment variable [CAMODEL_CONFIG_PATH]. Path: /home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/config/config.json
+[INFO] AicWrapper attach AIC 0, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 1, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 2, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 3, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 4, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 5, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 6, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 7, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 8, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 9, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 10, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 11, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 12, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 13, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 14, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 15, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 16, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 17, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 18, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 19, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 20, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 21, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 22, num_vec_core=2, num_subcore=3
+[INFO] AicWrapper attach AIC 23, num_vec_core=2, num_subcore=3
+[INFO] Chip 0 AIC / Scheduler / Soc periods: 200.0000 / 200.0000 / 105.0000
+[INFO] chip 0 die 0 device created
+================================================================================
+>>>>                                                                        
+>>>>                             " PEM MODEL "                                
+>>>>             Total no. of 1 chip(s) Model Init Success!                
+>>>>                                                                        
+================================================================================
+[INFO] Model Start Time: 2026-11-09 15:40:47
+[DRVSTUB_LOG] driver_api.c:521 sendSwapBuf:swapbuf_base_addr:10000000
+[DRVSTUB_LOG] driver_api.c:522 sendSwapBuf:sq:0 swapbuf_addr:10000000
+[DRVSTUB_LOG] driver_api.c:521 sendSwapBuf:swapbuf_base_addr:10000000
+[DRVSTUB_LOG] driver_api.c:522 sendSwapBuf:sq:1 swapbuf_addr:10000040
+[DRVSTUB_LOG] driver_api.c:521 sendSwapBuf:swapbuf_base_addr:10000000
+[DRVSTUB_LOG] driver_api.c:522 sendSwapBuf:sq:2 swapbuf_addr:10000080
+OFFLOAD_SIM_LAUNCH oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_COMPLETE oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_LAUNCH oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_COMPLETE oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_LAUNCH oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_COMPLETE oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_LAUNCH oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_COMPLETE oscar_store_aligned_int2_kernel
+OFFLOAD_SIM_LAUNCH oscar_copy_validate_bf16_query_kernel
+OFFLOAD_SIM_COMPLETE oscar_copy_validate_bf16_query_kernel
+OFFLOAD_SIM_LAUNCH oscar_copy_validate_bf16_query_kernel
+OFFLOAD_SIM_COMPLETE oscar_copy_validate_bf16_query_kernel
+OFFLOAD_SIM_LAUNCH oscar_prepare_official_attention_tasks_kernel
+OFFLOAD_SIM_COMPLETE oscar_prepare_official_attention_tasks_kernel
+OFFLOAD_SIM_LAUNCH oscar_attention_cv_official_decode_q1_kernel
+[WARN] pv.cc:311 check_flag_id_num_to_zero flag_id_num_is_non-zero!
+[WARN] pv.cc:312 check_flag_id_num_to_zero flag_id_ 9, num 6
+[WARN] pv.cc:311 check_flag_id_num_to_zero flag_id_num_is_non-zero!
+[WARN] pv.cc:312 check_flag_id_num_to_zero flag_id_ 11, num 2
+[WARN] pv.cc:294 proc_end core id 0, subcore_id 2.
+[WARN] pv.cc:311 check_flag_id_num_to_zero flag_id_num_is_non-zero!
+[WARN] pv.cc:312 check_flag_id_num_to_zero flag_id_ 9, num 6
+[WARN] pv.cc:311 check_flag_id_num_to_zero flag_id_num_is_non-zero!
+[WARN] pv.cc:312 check_flag_id_num_to_zero flag_id_ 11, num 2
+[WARN] pv.cc:294 proc_end core id 0, subcore_id 1.
+OFFLOAD_SIM_COMPLETE oscar_attention_cv_official_decode_q1_kernel
+OFFLOAD_SIM_LAUNCH oscar_merge_lse_kernel
+OFFLOAD_SIM_COMPLETE oscar_merge_lse_kernel
+[INFO] Model Stop Time: 2026-11-09 15:41:05
+Model RUN TIME: 18327.2 ms
+[INFO] Total tick: 281866
+[INFO] Model stopped successfully.
+Traceback (most recent call last):
+  File "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", line 463, in main
+    execute(args, report)
+    ~~~~~~~^^^^^^^^^^^^^^
+  File "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", line 408, in execute
+    baseline = attention("before")
+  File "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", line 389, in attention
+    name: compare_float(result[name], files["expected_" + name], label + " " + name)
+          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", line 54, in compare_float
+    require(delta <= .005 + .005 * abs(e),
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            f"{label}[{index}] actual={a} expected={e} exceeds frozen v4 tolerance")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", line 38, in require
+    raise AssertionError(message)
+AssertionError: before partial[0] actual=4.494523887327503e-36 expected=0.06785903126001358 exceeds frozen v4 tolerance
+RESULT {"phase": "simulate_q1", "command": ["/home/luxinliang/miniconda3/envs/llm_deploy/bin/python", "/home/luxinliang/hw_projects/new_oscar_ascend/csrc/experiments/offload_910b4/replay.py", "--family", "q1", "--fixture", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/fixtures/q1", "--library", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/build/lib/liboscar_offload_910b4.so", "--output", "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/cases/q1"], "returncode": 1, "elapsed_seconds": 18.636054, "timed_out": false, "interrupted": false, "log": "/home/luxinliang/hw_projects/new_oscar_ascend/reports/offload_simulator_20261109/run4_pv/logs/simulate_q1.log", "cleanup_complete": true}

@@ -22,6 +22,8 @@ def diagnose_guard_enabled(config: dict) -> bool:
 
 
 def serve_argv(config: dict) -> list[str]:
+    from oscar_ascend.offload_config import normalize_offload_config, offload_enabled
+    config = normalize_offload_config(config)
     config = apply_model_options(config)
     native_budget = config.get("use_native_token_budget", True)
     if type(native_budget) is not bool:
@@ -69,6 +71,8 @@ def serve_argv(config: dict) -> list[str]:
         args += ["--scheduler-cls", scheduler]
     if config.get("profiler_config") is not None:
         args += ["--profiler-config",json.dumps(config["profiler_config"],separators=(",",":"))]
+    if offload_enabled(config):
+        args += ["--kv-transfer-config", json.dumps(config["kv_transfer_config"], separators=(",", ":"))]
     if diagnose_guard_enabled(config):
         # Main-model graph guards are otherwise fused at capture and can
         # only surface as prior_work in a later eager diagnostic guard.
@@ -77,7 +81,14 @@ def serve_argv(config: dict) -> list[str]:
 
 
 def target_env(config: dict, base: dict[str, str] | None = None) -> dict[str, str]:
+    from oscar_ascend.offload_config import normalize_offload_config, offload_enabled
+    config = normalize_offload_config(config)
     env = dict(os.environ if base is None else base)
+    if offload_enabled(config):
+        options = config["oscar_kv_offload"]
+        env["MMC_LOCAL_CONFIG_PATH"] = options["memcache_config_path"]
+        if options.get("memcache_meta_config_path"):
+            env["MMC_META_CONFIG_PATH"] = options["memcache_meta_config_path"]
     if config.get("experimental_bf16_attention",False) and not diagnose_guard_enabled(config):
         # User paused performance work. A stale inherited observer control
         # must not install NPU Event sampling in a normal BF16 service.
@@ -108,6 +119,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     original = json.loads(args.config.read_text())
     config = apply_model_options(original, args, require_model=not args.print_command)
+    from oscar_ascend.offload_config import normalize_offload_config, offload_enabled
+    config = normalize_offload_config(config)
+    if args.native and offload_enabled(config):
+        raise ValueError("the OSCAR KV offload connector cannot be used with --native")
     command = serve_argv(config)
     if args.print_command:
         import shlex

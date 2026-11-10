@@ -1,0 +1,9 @@
+[network.stream2]
+	stream_id = 2
+	num_tasks = 9
+	task_id_list = [0, 1, 2]
+	start_cycle = 1467
+	end_cycle = 279022
+	duration = 277555
+	wait_cycle = 1267
+

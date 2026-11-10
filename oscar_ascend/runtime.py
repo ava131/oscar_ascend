@@ -742,13 +742,30 @@ class AscendRuntimeProvider:
         if torch.device(runner.device).type != "npu":
             raise OscarReadinessError("production KV allocation requires NPU")
         if runner.vllm_config.kv_transfer_config is not None:
-            raise OscarReadinessError("target local-hybrid cache cannot be used by a KV transfer connector")
+            # Archive #37-49/#127/#128/#171: only the external adapter which
+            # transfers FULL bytes, exact snapshots AND native GDN state may
+            # address this opaque SoA owner. Stock tensor serializers omit it.
+            from .offload_config import CONNECTOR_NAME, CONNECTOR_MODULE
+            transfer = runner.vllm_config.kv_transfer_config
+            if (getattr(transfer, "kv_connector", None) != CONNECTOR_NAME
+                    or getattr(transfer, "kv_connector_module_path", None) != CONNECTOR_MODULE
+                    or not self.config.get("oscar_kv_offload", {}).get("enabled", False)):
+                raise OscarReadinessError("target local-hybrid cache requires the enabled OSCAR KV transfer connector")
         specs = runner._get_layer_kv_cache_specs(config)
         raw = {}
+        self._offload_alignment_bytes = 0
         for tensor in config.kv_cache_tensors:
             if not all(isinstance(specs[name], (MambaSpec, OscarFullAttentionSpec)) for name in tensor.shared_by):
                 raise OscarReadinessError("target shared cache pool contains an undeclared cache spec")
-            allocation = torch.zeros(tensor.size, dtype=torch.int8, device=runner.device)
+            if runner.vllm_config.kv_transfer_config is not None:
+                # Use the native connector allocation alignment. The logical
+                # pool and all SoA offsets remain identical; padding is owned
+                # by the allocation and reported separately from KV capacity.
+                alignment = 2 * 1024 * 1024
+                allocation = runner._allocate_int8_cache_tensor(tensor.size, alignment)
+                self._offload_alignment_bytes += alignment
+            else:
+                allocation = torch.zeros(tensor.size, dtype=torch.int8, device=runner.device)
             for name in tensor.shared_by:
                 if name in raw:
                     raise OscarReadinessError(f"layer appears in multiple native allocations: {name}")

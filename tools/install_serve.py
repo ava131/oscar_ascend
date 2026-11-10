@@ -35,6 +35,8 @@ def main(argv=None) -> int:
                         help="omit the stable branch explicit budget for this launch only")
     parser.add_argument("--enable-prefix-caching", action=argparse.BooleanOptionalAction, default=None,
                         help="pass the native prefix-cache switch; disabled by default on aisbench-stable")
+    parser.add_argument("--kv-offload-host-gib", type=int,
+                        help="enable Memcache KV offload with this TOTAL TP4 host RAM budget in GiB (multiple of 4); requires MMC config")
     parser.add_argument("--diagnose-trap", action="store_true",
                         help="attribute guard site/family/code with host sync and eager service; timings are invalid for performance")
     add_model_arguments(parser)
@@ -55,6 +57,9 @@ def main(argv=None) -> int:
             config["use_native_token_budget"] = True
         if args.diagnose_trap:
             config["diagnose_guard"] = True
+        from oscar_ascend.offload_config import normalize_offload_config, offload_enabled, offload_summary
+        config = normalize_offload_config(config, cli_host_pool_gib=args.kv_offload_host_gib,
+                                          prefix_override=args.enable_prefix_caching)
         config = variant_config(config, args.variant)
         if args.rear_cards:
             # Explicit user-selected placement, never inherited from a prior
@@ -117,6 +122,11 @@ def main(argv=None) -> int:
         atomic_json(effective_path, config)
     env["OSCAR_TARGET_CONFIG"] = str(effective_path)
     env["PYTHONUNBUFFERED"] = "1"
+    if offload_enabled(config):
+        env["OSCAR_OFFLOAD_LOG_DIR"] = str(log_dir / "offload")
+        status["offload_log_dir"] = env["OSCAR_OFFLOAD_LOG_DIR"]
+    print("[oscar-offload] " + json.dumps({"event": "CONFIGURED" if offload_enabled(config) else "DISABLED",
+          **offload_summary(config)}, sort_keys=True, separators=(",", ":")), flush=True)
     print(f"[oscar] SERVE_MODE variant={variant} C4={'on' if enabled else 'off'} "
           f"Q1={'on' if enabled else 'off'} FAST_UNPACK={'on' if config.get('experimental_fast_unpack', False) else 'off'} "
           f"STRIPED={'on' if config.get('experimental_striped_cache', False) else 'off'} "

@@ -4,6 +4,19 @@
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
+可选的同机 Memcache 前缀卸载通过外部 `OscarAscendStoreConnector` 接入；显式配置
+RAM预算/MMC后仍用上述 `install_serve.sh --variant candidate` 启动。终端区分
+`READY` 与成功消费外部恢复后的 `WORKING`。配置、兼容改造和验证边界见
+[Memcache offload 指南](docs/kv_offload_memcache.md)。独立A2算子仿真入口为
+`bash scripts/test_offload_simulator.sh --ascend-home "$ASCEND_HOME_PATH"`，不加入服务直启流程。
+仿真加速分别控制 CAModel 线程、测试核 launch grid 和独立 case 并发；选项与验收进度见
+[仿真加速说明](docs/kv_offload_memcache.md#simulator-cpu-utilization-and-acceleration-qualification)。
+C4 的本机完整缓存恢复测试在 20 核 launch grid / 24 仿真线程下由 1584 秒降到 846 秒，
+C16 由 5131 秒降到 2615 秒，输出均逐位一致；q4 与冷前缀恢复也通过独立进程并发检查。
+q1 小用例增加线程并不总能提速。
+五项 A2 仿真用例及 443 项主机回归已通过，详细来源见上述指南；这些存在后台竞争的本地
+仿真结果不能视为真机性能或 Memcache RDMA / 完整服务验收。
+
 ## fe0 精度基准与历史复用实验
 
 用户最新candidate完整耗时约19分钟，8分钟目标尚未达到。本轮已实现q4/q1/C4共用的精确fast unpack候选（位平面布局和FP16 metadata批量转换），CANN编译与官方CPU-debug22/22通过；目标NPU精度/图/净收益仍须短probe。完整方案与边界见[fast unpack](docs/fast_unpack.md)。

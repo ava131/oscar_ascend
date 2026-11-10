@@ -1,0 +1,6 @@
+# Keep receipts/manifests and phase logs; regenerate large local binary data.
+**/build/
+**/*.bin
+**/log_ca/
+!**/logs/
+!**/logs/**

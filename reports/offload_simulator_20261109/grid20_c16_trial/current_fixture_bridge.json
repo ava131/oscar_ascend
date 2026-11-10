@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "current_fixture_source_sha256": "214f27f236571a7bb173cb7929c76dccc57c245533efc244625ab277246c001b",
+  "current_manifest_sha256": "d82502660945b059b5d2dbbec0e8ee4172e258b050509ac9fec25dbb91fc46a2",
+  "simulated_manifest_sha256": "d82502660945b059b5d2dbbec0e8ee4172e258b050509ac9fec25dbb91fc46a2",
+  "manifests_structurally_identical": true,
+  "all_23_binary_inputs_and_goldens_identical": true,
+  "note": "Current CLI regenerated the exact independently simulated C16 input/oracle bytes; no new simulator or NPU execution."
+}
