@@ -1,4 +1,41 @@
-# Single-node Memcache startup repair
+# Single-node Memcache DRAM and file offload
+
+Implementation commit: `a2c96b7` on `codex/add-offload`. This document describes
+the delivered implementation, including differences from the earlier plan.
+
+## Launch and configuration
+
+Run from the repository root on the target machine:
+
+```bash
+git pull --ff-only
+bash scripts/install_serve.sh --variant candidate \
+  --kv-offload-host-gib 160 \
+  --kv-offload-cache-dir /home/kvcache_lxl
+```
+
+| Setting | Delivered behavior |
+| --- | --- |
+| `--kv-offload-host-gib` | Enables the launcher profile; total TP4 DRAM budget, not per worker. Must match the supplied MMC pool configuration. |
+| `--kv-offload-cache-dir` | Overrides the file directory; default `/home/kvcache_lxl`. Requires the RAM flag or already enabled offload in the JSON config. |
+| Protocol | The RAM-flag launcher profile selects `host_shm` explicitly before startup. It does not switch protocols after a failed transfer. |
+| DRAM | 160 GiB total / 40 GiB per rank in the supplied profile. Other budgets require matching per-rank MMC settings. |
+| File payload budget | 1 TiB across workers; index and filesystem overhead are additional. |
+| Filesystem headroom | 256 GiB, conservatively including pending writes. |
+| Staging | Two worker threads per rank, each lazily allocating one reusable 64 MiB pinned buffer; 512 MiB total at TP4. |
+| Normal launch without offload enabled | Keeps the existing offload-disabled policy. |
+
+JSON configuration can supply `oscar_kv_offload.file_cache.directory`,
+`capacity_bytes`, and `headroom_bytes`. The directory CLI argument overrides
+only the directory, preserving configured byte budgets. The service creates
+an `oscar-files-v1` subdirectory under the selected directory.
+
+The same MetaService must already be running, and Memcache/MemFabric must be
+installed. The launcher does not install these libraries or start MetaService.
+`install_serve.sh` still runs no tests or probes. `--plan` prints the effective
+launch without creating a cache or generated configuration.
+
+## Startup failure and repair
 
 The supplied node93 trace identifies Worker_TP3/device 3 failing in
 `HcclCommInitClusterInfoMemConfig` with return 19 (HCCL_E_NETWORK).
@@ -75,3 +112,79 @@ successfully completed consuming request. READY is not reuse evidence.
 Simulator fixture preparation now round-trips its packed pool through this
 file store without changing input bytes or oracle tolerances. Host fixture
 tests do not establish hardware transport or new CAModel execution.
+
+## Save, lookup and restore
+
+1. The scheduler selects an existing reusable joint prompt checkpoint, retains
+   native page references and leases its file-cache checkpoint group.
+2. Each worker waits for the existing producer event after MTP finalization,
+   writes each packed object to Memcache, then writes its file copy. FULL
+   packed data, exact snapshots and native GDN state retain their byte layout.
+3. Capacity is reserved per object in SQLite before writing. File data and the
+   containing directory are fsynced before the checksum is committed. A failure
+   prevents checkpoint publication; already committed objects from an aborted
+   save can remain until eviction or next-session cleanup.
+4. Only successful receipts from all TP ranks publish a reusable checkpoint.
+   Lookup accepts available DRAM/file objects and leases the selected group
+   before issuing the load.
+5. Workers read DRAM objects when present. Confirmed DRAM misses read files
+   directly into the NPU destination through pinned byte buffers. File restores
+   do not automatically repopulate Memcache. Device copies finish before buffer
+   reuse or completion receipts; checksum/length failure prevents continuation.
+6. All-rank completion releases file leases. `WORKING` requires subsequent
+   successful consumption by a non-preempted request, not merely a lookup hit.
+
+This preserves prefix state after device/DRAM eviction; it does not eliminate
+prefill for new prefixes, missing checkpoints, or an uncached suffix. Active
+request paging and reuse across service restarts are not implemented.
+
+## Code boundaries and verification
+
+| Area | Changed files and responsibility |
+| --- | --- |
+| Memcache startup | `oscar_ascend/integration/offload_backend.py`: external subclass retains native initialization return codes and exception text. |
+| File backing | `oscar_ascend/integration/offload_files.py`: SQLite index, checksums, reservations, group eviction, leases, directory lock and byte staging. |
+| Checkpoint coordination | `store_connector.py`, `offload_scheduler.py`, `offload_protocol.py`: file transfers, all-rank completion and file-read evidence. |
+| Launch | `tools/install_serve.py`, `tools/target_cli.py`, `oscar_ascend/offload_config.py`: CLI/config propagation, shared-memory capacity check, session lock and foreground log supervision. |
+| Simulator preparation | `csrc/experiments/offload_910b4/fixture.py`: file round trip of packed input bytes before the existing simulator replay. |
+
+**No OSCAR production kernel was changed.** INT2 arithmetic, attention,
+rotation, clipping, GDN computation, MTP mathematics, numerical tolerances and
+timers are unchanged. Native vLLM/Ascend files are not overwritten. Offload
+does change host-side checkpoint scheduling/lifetimes and adds transfer work;
+unchanged kernels do not establish unchanged end-to-end performance.
+
+The frozen kernel/baseline hashes remain unchanged. The source-identity test
+records the exact authorized service-wrapper addition separately in
+`tests/data/offload_host_extensions.json`.
+
+The 472 passing tests cover byte integrity, chunk/component boundaries,
+corruption, failed writes, checkpoint eviction and leases, file restore on DRAM
+miss, refusal to hide ambiguous transfer errors, launch arguments, simulator
+fixture generation and frozen source identities. CPU staging tests substitute
+host tensors/streams and therefore cannot validate NPU DMA/event behavior.
+No new CAModel execution, real-device Memcache/file transfer, graph replay,
+live reuse, model-quality or performance acceptance is claimed.
+
+## Logs and operation
+
+The launch directory contains `effective-target.json`, generated
+`mmc-local.conf` for the RAM-flag profile, `serve.log`, `serve.json`,
+`status.json`, and per-process offload JSONL/status files under `offload/`.
+Service output remains visible in the terminal; the launcher records service
+exit status and uses its existing process-group shutdown handling.
+
+- `CONFIGURED`: selected protocol, RAM budget and file settings.
+- `SHARED_MEMORY`: selected backing path and available/required bytes.
+- `READY`: all workers registered and agreed on cache geometry; reuse unverified.
+- `SAVE_COMPLETE`: all workers completed the required save.
+- `WORKING` with `source=file` and positive `file_bytes`: file data was restored
+  and consumed successfully. A mixed DRAM/file restore also uses `source=file`.
+- `DEGRADED`: a save could not be published; inspect its reason.
+- `ERROR`: initialization or selected-load failure; inspect `serve.log` and
+  the structured exception chain.
+
+An exclusive directory lock prevents two live engines from managing the same
+file tier. Restarting cleans indexed objects from the stopped engine, so the
+directory is not a persistent prefix catalog. Do not manually remove backing
+files or change the shared-memory mount while the service is running.

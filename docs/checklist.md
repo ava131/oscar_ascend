@@ -197,3 +197,14 @@ hash的只读临时快照提供，references树不改。CANN/timer/数值合同�
 `reports/kv_offload_memcache_20261109/validation.json`。
 
 2026-10-13 c5b2ad40 修复：撤掉每层 slot/table 全扫描及“解析失败即discard”；外部 proposer 作用域绑定当前原生 `discard_request_mask.gpu`，metadata builder 在模型调用前只给明确 discard 行写插件自有 padding 副本。活行非法slot与非负padding尾部原样保留给设备guard；首draft、主模型不变，不改GDN/冻结算子。固定地址副本随当前批次更新，scope异常退出恢复。07a分族同步保留，a0c内容回读撤回。主机100项关键调用/错误域检查通过，真NPU/图/服务反馈待认证；没有从删除重复工作声明性能倍率。见 `docs/kimi_commit_review_20261013.md`。
+
+
+2026-11-10 单机 DRAM + 文件 offload（实现 a2c96b7）：已交付 host_shm
+启动配置、/home/kvcache_lxl 文件层及 --kv-offload-cache-dir 参数、SQLite
+对象索引/校验和/容量预留、整 checkpoint 淘汰与读取租约、全 TP 完成回执、
+终端及 serve.log 输出。472 项主机/fixture/部署/源码身份测试通过；未修改
+生产 CANN 内核、精度阈值或 timer。此次没有新的 CANN 编译、CAModel 执行、
+真 NPU 传输/捕图/回放、模型质量或性能验收，42 个稳定 checkpoint 状态不变。
+文件预算口径是 payload 1 TiB，索引和文件系统开销另计；仅同 engine session
+复用。详见 docs/host_shm_startup_20261110.md 与
+reports/offload_file_tier_20261110/validation.json。
