@@ -189,6 +189,71 @@ file tier. Restarting cleans indexed objects from the stopped engine, so the
 directory is not a persistent prefix catalog. Do not manually remove backing
 files or change the shared-memory mount while the service is running.
 
+## Verify offloading on the running service
+
+The strongest evidence is `WORKING` after a request successfully consumes
+restored KV state. Configuration, initialization, file growth and a lookup hit
+alone do not establish reuse. These instructions describe verification by the
+operator; they do not record a completed real-machine test.
+
+From the repository root, watch the current launch directory:
+
+```bash
+RUN=$(ls -td logs/20*/ | head -1)
+tail -F "$RUN/serve.log" |
+  grep --line-buffered -E 'oscar-offload|ERROR|DEGRADED'
+```
+
+If multiple launches exist or `--log-dir` was supplied, set `RUN` to the exact
+directory printed by the active launcher instead of selecting the latest one.
+
+| Evidence | Meaning |
+| --- | --- |
+| `CONFIGURED` | Confirm `host_shm`, the intended total RAM budget and file-cache directory. |
+| `READY`, `ranks="4/4"` | All four workers initialized; reuse is still unverified. |
+| `SAVE_COMPLETE`, positive `bytes` | All four ranks completed a checkpoint save. |
+| `WORKING`, `source="memcache"`, positive `external_tokens` | A successful request consumed externally restored DRAM KV. |
+| `WORKING`, `source="file"`, positive `file_bytes` | A successful request consumed file-backed KV; the restore may include both DRAM and file objects. |
+
+To exercise reuse within one engine session:
+
+1. Submit a long prompt through the existing client and let its response finish.
+2. Wait for `SAVE_COMPLETE`.
+3. Repeat the identical prompt, including its prefix and request formatting.
+4. If the prefix remains in NPU cache, external restoration is unnecessary.
+   Submit other distinct long prompts to create cache pressure, then repeat
+   the original prompt. A miss or an evicted checkpoint can still require
+   prefill; this sequence does not guarantee an external hit.
+
+For `WORKING`, `external_tokens` reports tokens reused from offload,
+`local_tokens` reports the local prefix, and `remaining_prefill` reports the
+prompt suffix still requiring prefill. Successful completion requires no
+intervening preemption and computation beyond the restored checkpoint.
+The terminal reports the first successful reuse for each source; inspect the
+per-process logs under `$RUN/offload/` for subsequent structured events.
+
+Check file storage separately:
+
+```bash
+du -sh /home/kvcache_lxl/oscar-files-v1
+df -h /home/kvcache_lxl
+```
+
+Substitute the directory selected by `--kv-offload-cache-dir` if different.
+Directory growth proves storage activity, not restoration. File reads occur
+after confirmed absence of selected objects from Memcache DRAM. With a
+160-GiB DRAM pool, a small workload may never exercise that path; only
+`WORKING` with `source="file"` and positive `file_bytes` verifies consumption.
+Memcache's native `get_hit_ssd` counter does not measure this ordinary-file
+tier, which is managed by OSCAR.
+
+Keep the same service running throughout the check: checkpoint discovery is
+session-scoped, and restart cleans indexed files from the stopped session.
+Do not delete live cache files or stop MetaService to force misses. Those
+actions can cause corruption or transport errors instead of valid eviction.
+`DEGRADED` means a save was not published; `ERROR` requires inspection of the
+reported failure. Neither marker establishes working offload.
+
 ## Startup CPU parallelism
 
 `install_serve.sh` now accepts `--build-jobs auto|N` and
