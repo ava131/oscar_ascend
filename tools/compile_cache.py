@@ -89,6 +89,16 @@ def _config_identity(config: dict) -> dict:
     if isinstance(profiler, dict):
         # Native ProfilerConfig declares this as export destination only.
         profiler.pop("torch_profiler_dir", None)
+    from oscar_ascend.offload_config import _read_properties
+    for options in (result.get("oscar_kv_offload"), result.get("kv_transfer_config", {}).get("kv_connector_extra_config")):
+        if not isinstance(options, dict):
+            continue
+        for field in ("memcache_config_path", "memcache_meta_config_path"):
+            if options.get(field):
+                properties = _read_properties(options[field])
+                if field == "memcache_config_path" and options.get("memcache_properties") and properties != options["memcache_properties"]:
+                    raise ValueError("Memcache file differs from effective properties")
+                options[field] = {"properties": properties}
     return result
 
 

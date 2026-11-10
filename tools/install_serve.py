@@ -41,8 +41,13 @@ def main(argv=None) -> int:
                         help="ordinary-file KV cache directory (default /home/kvcache_lxl); requires enabled KV offload")
     parser.add_argument("--diagnose-trap", action="store_true",
                         help="attribute guard site/family/code with host sync and eager service; timings are invalid for performance")
+    parser.add_argument("--build-jobs", default="auto")
+    parser.add_argument("--rotation-workers", default="auto")
     add_model_arguments(parser)
     args = parser.parse_args(argv)
+    from .startup_threads import resolve_workers, serving_env
+    build_jobs = resolve_workers(args.build_jobs)
+    rotation_workers = resolve_workers(args.rotation_workers)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     log_dir = (args.log_dir or ROOT / "logs" / stamp).resolve()
     status = {"status": "running", "phases": [], "probes": "none"}
@@ -116,6 +121,10 @@ def main(argv=None) -> int:
         # config and bind config-taking phases to the future effective file.
         if "--config" in command:
             command[command.index("--config") + 1] = str(effective_path)
+        if name == "build-ops":
+            command += ["--jobs", str(build_jobs)]
+        if name == "prepare-rotations":
+            command[3:3] = ["--workers", str(rotation_workers)]
         stages.append((name, command))
     if [name for name, _ in stages] != list(BUILD_PHASES):
         raise RuntimeError(f"deploy plan no longer provides the expected build phases {BUILD_PHASES}; refusing to improvise")
@@ -139,7 +148,7 @@ def main(argv=None) -> int:
                           "placement": status["placement"]}, indent=2))
         return 0
     try:
-        env = target_env(config)
+        env = serving_env(target_env(config))
     except (ValueError, KeyError) as exc:
         (log_dir / "config.log").write_text(f"FAILED phase=config: {exc}\n")
         status.update(status="failed", failed_phase="config", error=str(exc))

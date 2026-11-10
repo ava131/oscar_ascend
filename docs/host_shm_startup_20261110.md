@@ -188,3 +188,59 @@ An exclusive directory lock prevents two live engines from managing the same
 file tier. Restarting cleans indexed objects from the stopped engine, so the
 directory is not a persistent prefix catalog. Do not manually remove backing
 files or change the shared-memory mount while the service is running.
+
+## Startup CPU parallelism
+
+`install_serve.sh` now accepts `--build-jobs auto|N` and
+`--rotation-workers auto|N`; both default to `auto`. Automatic selection uses
+CPU affinity and visible cgroup-v2 CPU quotas, without the previous eight-job
+cap. Explicit positive counts support memory-constrained build hosts. CMake's
+existing Make jobserver coordinates nested AscendC compilation. Installation
+phases remain ordered. CPU covariance tasks and individual FP64 eigensolves
+run independently, with one BLAS thread per task and ordered result assembly.
+Capture, NPU validation and graph warmup retain their existing order.
+
+Serving clears inherited CPU-thread overrides and uses OMP/Torch intraop=1,
+retaining explicit parent pool initialization (archive #84). This does not
+change TP4, CPU binding, request scheduling, or the offload save/load workers.
+Generated MMC paths are represented by configuration contents in compiler-cache
+identity, allowing unchanged configurations to reuse caches between launches.
+Production kernels and existing calibrated artifacts are unchanged.
+
+For the 160-GiB profile, local configuration must use:
+
+```properties
+ock.mmc.meta_service_url = tcp://127.0.0.1:5010
+ock.mmc.local_service.config_store_url = tcp://127.0.0.1:6010
+ock.mmc.local_service.world_size = 256
+ock.mmc.local_service.protocol = host_shm
+ock.mmc.local_service.dram.size = 40GB
+ock.mmc.local_service.max.dram.size = 40GB
+ock.mmc.local_service.hbm.size = 0
+ock.mmc.local_service.max.hbm.size = 0
+ock.mmc.local_service.storage.enabled = false
+ock.mmc.ubs_io.enable = false
+```
+
+HBM=0 disables only Memcache's additional HBM pool. Model weights, active KV,
+activations and workspaces still occupy NPU HBM. Native SSD is disabled because
+OSCAR manages the ordinary-file tier selected by `--kv-offload-cache-dir`.
+MemFabric world_size is rank capacity, not the model's TP degree.
+
+MetaService endpoints must match:
+
+```properties
+ock.mmc.meta_service_url = tcp://127.0.0.1:5010
+ock.mmc.meta_service.config_store_url = tcp://127.0.0.1:6010
+```
+
+No local/meta thread-pool settings need changing. Preserve HTTP/logging/eviction
+settings; restart MetaService after stopping workers if its endpoints change.
+Startup speed and real-device transport compatibility remain unmeasured.
+
+Startup change validation: 155 affected host tests passed, including serial/
+parallel matrix equality, exception-path thread restoration, compiler cache
+content identity and frozen launch settings. Covariance concurrency additionally
+uses a conservative scratch estimate from actual tensor geometry, with 20% of
+available host/cgroup memory held back; eigensolve tasks share the CPU pool.
+No real-machine performance or NPU execution was performed for this change.

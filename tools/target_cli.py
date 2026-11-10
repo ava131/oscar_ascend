@@ -161,7 +161,11 @@ def _run_service(config: dict, config_path: Path, command: list[str], *, native:
 
 
 def _run_service_inner(config: dict, config_path: Path, command: list[str], *, native: bool) -> int:
-    env = target_env(config)
+    from .startup_threads import serving_env, THREAD_ENV
+    env = serving_env(target_env(config))
+    for key in THREAD_ENV:
+        os.environ.pop(key, None)
+    print("[oscar] SERVING_THREADS native_default=1", flush=True)
     # Outer AOT lookup precedes the inner backend hash. Bind both namespaces
     # before plugin/torch/vLLM imports; keep the complete serving argv unchanged.
     from .compile_cache import select_compile_cache
