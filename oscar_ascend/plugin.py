@@ -377,6 +377,26 @@ def _patch_attention_registration(module: ModuleType) -> None:
 
 def _patch_passive_runner(module: ModuleType) -> None:
     """Observe native runner boundaries without touching their arguments."""
+    if os.environ.get("OSCAR_FLIGHT_LOG_DIR"):
+        def flight_execute(original):
+            def wrapped(runner, scheduler_output, *args, **kwargs):
+                from .integration.flight_recorder import record
+                counts = getattr(scheduler_output, "num_scheduled_tokens", {})
+                metadata = getattr(scheduler_output, "kv_connector_metadata", None)
+                record("batch_begin", tokens=getattr(scheduler_output, "total_num_scheduled_tokens", None),
+                       batch_id=getattr(metadata, "batch_id", None),
+                       transfers=[job.event_id for job in getattr(metadata, "jobs", ())],
+                       requests=list(counts.items())[:128])
+                try:
+                    result = original(runner, scheduler_output, *args, **kwargs)
+                except BaseException as error:
+                    record("exception", site="execute_model", error=str(error)[:4096])
+                    raise
+                record("batch_return", device_completion=False)
+                return result
+            return wrapped
+        if not _observer_requested():
+            _patch(module.NPUModelRunner, "execute_model", flight_execute)
     if not _observer_requested():
         return
     cls = module.NPUModelRunner
@@ -420,7 +440,8 @@ def _patch_passive_runner(module: ModuleType) -> None:
                 return original(runner, *args, **kwargs)
         return wrapped
 
-    _patch(cls, "execute_model", execute)
+    _patch(cls, "execute_model", (lambda original: flight_execute(execute(original)))
+           if os.environ.get("OSCAR_FLIGHT_LOG_DIR") else execute)
     _patch(cls, "sample_tokens", sample)
     _patch(cls, "_model_forward", forward)
     _patch(cls, "propose_draft_token_ids", draft)
@@ -635,6 +656,30 @@ _callbacks = {
 
 
 def _patch_graph_evidence(module):
+    if os.environ.get("OSCAR_FLIGHT_LOG_DIR"):
+        def flight_graph(original):
+            def wrapped(wrapper, *args, **kwargs):
+                from .integration.flight_recorder import record
+                context = module.get_forward_context()
+                descriptor = context.batch_descriptor
+                active = context.cudagraph_runtime_mode == wrapper.runtime_mode
+                entry = wrapper.concrete_aclgraph_entries.get(descriptor) if active else None
+                replay = entry is not None and entry.aclgraph is not None
+                record("graph_submit", wrapper=id(wrapper), descriptor=str(descriptor)[:1024],
+                       active=active, replay=replay, device_completion=False)
+                try:
+                    result = original(wrapper, *args, **kwargs)
+                except BaseException as error:
+                    record("exception", site="acl_graph", error=str(error)[:4096])
+                    raise
+                if active:
+                    record("graph_replay_return" if replay else "graph_capture_return",
+                           wrapper=id(wrapper), descriptor=str(descriptor)[:1024],
+                           device_completion=False)
+                return result
+            return wrapped
+        if not os.environ.get("OSCAR_TRACE_DIR") and not _diagnostic_requested():
+            _patch(module.ACLGraphWrapper, "__call__", flight_graph)
     # Native acl_graph.py:138-257 owns the capture/replay branch. Hook only
     # when explicitly collecting probe evidence, not in performance runs.
     if not os.environ.get("OSCAR_TRACE_DIR") and not _diagnostic_requested():
@@ -685,7 +730,9 @@ def _patch_graph_evidence(module):
                                        device_completion="not_established_by_launch")
             return result
         return wrapped
-    _patch(module.ACLGraphWrapper,"__call__",observe)
+    _patch(module.ACLGraphWrapper,"__call__",
+           (lambda original: flight_graph(observe(original)))
+           if os.environ.get("OSCAR_FLIGHT_LOG_DIR") else observe)
 
 
 _callbacks["vllm_ascend.compilation.acl_graph"]=_patch_graph_evidence

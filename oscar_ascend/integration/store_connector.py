@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import time
 
 from vllm.distributed.kv_transfer.kv_connector.v1.base import (
     KVConnectorBase_V1, KVConnectorHandshakeMetadata, KVConnectorMetadata,
@@ -33,6 +34,7 @@ from .offload_scheduler import CheckpointScheduler
 class OscarStoreMetadata(KVConnectorMetadata):
     jobs: tuple[Transfer, ...] = ()
     release_requests: tuple[str, ...] = ()
+    batch_id: str | None = None
 
 
 @dataclass
@@ -148,12 +150,21 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
         self.scheduler.allocated(request, blocks, num_external_tokens)
 
     def build_connector_meta(self, scheduler_output):
+        from uuid import uuid4
+        from .flight_recorder import record
+        self.scheduler.drain_pending_saves()
         releases, self.scheduler.releases = tuple(self.scheduler.releases), []
         self.status.maybe_summary(
             in_flight_loads=sum(j.operation == "load" for j in self.scheduler.jobs.values()),
             in_flight_saves=sum(j.operation == "save" for j in self.scheduler.jobs.values()),
+            pending_saves=len(self.scheduler.pending_saves),
             retained_checkpoints=len(self.scheduler.checkpoints))
-        return OscarStoreMetadata(self.scheduler.metadata(), releases)
+        jobs = self.scheduler.metadata()
+        batch_id = uuid4().hex
+        record("batch_begin", batch_id=batch_id,
+               tokens=getattr(scheduler_output, "total_num_scheduled_tokens", None),
+               transfers=[job.event_id for job in jobs])
+        return OscarStoreMetadata(jobs, releases, batch_id)
 
     def request_finished_all_groups(self, request, block_ids):
         return self.scheduler.finished(request), None
@@ -214,6 +225,9 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             raise
 
     def _transfer(self, job, event=None):
+        from .flight_recorder import record
+        started = time.monotonic()
+        record("transfer_begin", event_id=job.event_id, operation=job.operation, rank=self.rank)
         self.transport.set_device()
         if event is not None:
             # Required producer dependency, not a measurement synchronization.
@@ -230,20 +244,33 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             pointers.append([r.address for r in ranges])
             lengths.append([r.size_bytes for r in ranges])
             object_ranges.append(ranges)
-        if self.files is not None:
-            disk_bytes = 0
-            for key, ptrs, sizes, ranges in zip(keys, pointers, lengths, object_ranges):
-                if job.operation == "save":
-                    self.transport.put([key], [ptrs], [sizes])
-                    self.files.transfer(key, ranges, "save")
-                elif self.transport.exists([key])[0]:
-                    self.transport.get([key], [ptrs], [sizes])
-                else:
-                    disk_bytes += self.files.transfer(key, ranges, "load")
-            return sum(sum(sizes) for sizes in lengths), disk_bytes
-        operation = self.transport.put if job.operation == "save" else self.transport.get
-        operation(keys, pointers, lengths)
-        return sum(sum(sizes) for sizes in lengths)
+        disk_bytes = 0
+        start = 0
+        while start < len(keys):
+            stop, size = start, 0
+            while stop < len(keys) and stop - start < 64:
+                n = sum(lengths[stop])
+                if stop > start and size + n > 64 << 20:
+                    break
+                size, stop = size + n, stop + 1
+            indices = list(range(start, stop))
+            present = ([True] * len(indices) if self.files is None or job.operation == "save"
+                       else self.transport.exists(keys[start:stop]))
+            dram = [i for i, found in zip(indices, present) if found]
+            if dram:
+                operation = self.transport.put if job.operation == "save" else self.transport.get
+                operation([keys[i] for i in dram], [pointers[i] for i in dram], [lengths[i] for i in dram])
+            if self.files is not None:
+                for i, found in zip(indices, present):
+                    if job.operation == "save":
+                        self.files.transfer(keys[i], object_ranges[i], "save")
+                    elif not found:
+                        disk_bytes += self.files.transfer(keys[i], object_ranges[i], "load")
+            start = stop
+        record("transfer_return", event_id=job.event_id, operation=job.operation,
+               rank=self.rank, host_elapsed_s=time.monotonic()-started, file_restore_bytes=disk_bytes)
+        total = sum(sum(sizes) for sizes in lengths)
+        return (total, disk_bytes) if self.files is not None else total
 
     def start_load_kv(self, forward_context, **kwargs):
         metadata = self._get_connector_metadata()
@@ -296,6 +323,11 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
                 if isinstance(count, tuple):
                     count, disk_bytes = count
                 self._receipts.append(Receipt(event_id, self.rank, True, count, file_bytes=disk_bytes))
+                self.status.emit("TRANSFER_COMPLETE", terminal=False,
+                                 event_id=event_id, request_id=job.request_id,
+                                 operation=job.operation, endpoint=job.endpoint,
+                                 objects=len(job.pages), bytes=count,
+                                 file_restore_bytes=disk_bytes)
                 if job.operation == "load":
                     self._receiving.add(job.request_id)
             except Exception as error:
@@ -305,7 +337,9 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
                     reason += f"; caused by {type(cause).__name__}: {cause}"
                 self._receipts.append(Receipt(event_id, self.rank, False, 0, reason))
                 self.status.emit("ERROR" if job.operation == "load" else "DEGRADED",
-                                 operation=job.operation, reason=reason)
+                                 operation=job.operation, reason=reason,
+                                 event_id=event_id, request_id=job.request_id,
+                                 endpoint=job.endpoint, objects=len(job.pages))
                 if job.operation == "load":
                     raise RuntimeError("OSCAR load failed; incomplete hybrid state cannot run") from error
         sending, self._releases = self._releases, set()

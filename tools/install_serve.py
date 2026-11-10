@@ -162,6 +162,9 @@ def main(argv=None) -> int:
     env["PYTHONUNBUFFERED"] = "1"
     if offload_enabled(config):
         env["OSCAR_OFFLOAD_LOG_DIR"] = str(log_dir / "offload")
+        env["OSCAR_FLIGHT_LOG_DIR"] = str(log_dir / "flight")
+        status["flight_log_dir"] = env["OSCAR_FLIGHT_LOG_DIR"]
+        print(f"[oscar] flight_log_dir={env['OSCAR_FLIGHT_LOG_DIR']} (host context; no device readback)", flush=True)
         status["offload_log_dir"] = env["OSCAR_OFFLOAD_LOG_DIR"]
     print("[oscar-offload] " + json.dumps({"event": "CONFIGURED" if offload_enabled(config) else "DISABLED",
           **offload_summary(config)}, sort_keys=True, separators=(",", ":")), flush=True)

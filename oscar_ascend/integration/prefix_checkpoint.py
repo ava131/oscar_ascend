@@ -84,6 +84,20 @@ class PrefixCheckpointLeases:
         self.coordinator.block_pool.touch(blocks)
         self.blocks_by_request[request.request_id] = tuple(blocks)
 
+    def block_for_request(self, request_id, manager):
+        """Borrow the retained prompt block; caller must validate before pinning.
+
+        Archive #171: align cleanup can remove this block from the live table.
+        This accessor never creates a reference or substitutes a decode state.
+        """
+        blocks = self.blocks_by_request.get(request_id)
+        if blocks is None:
+            return None
+        for index, candidate in enumerate(self.managers):
+            if candidate is manager:
+                return blocks[index]
+        raise ValueError("manager is not part of the retained GDN checkpoint")
+
     def release(self, request_id: str) -> None:
         blocks = self.blocks_by_request.pop(request_id, ())
         if blocks:

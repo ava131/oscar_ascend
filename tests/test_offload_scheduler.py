@@ -14,7 +14,7 @@ import pytest
 
 from oscar_ascend.integration.offload_protocol import Receipt
 from oscar_ascend.integration.offload_scheduler import CheckpointScheduler
-from oscar_ascend.integration.prefix_checkpoint import PrefixCheckpointPolicy
+from oscar_ascend.integration.prefix_checkpoint import PrefixCheckpointPolicy, PrefixCheckpointLeases
 
 
 class Status:
@@ -83,7 +83,11 @@ def harness(monkeypatch):
     coordinator = NS(single_type_managers=managers, hash_block_size=768, block_pool=pool,
                      _oscar_prefix_checkpoint_leases=NS(blocks_by_request={"source": (gdn[-1],)}))
     native = NS(_oscar_prefix_checkpoint_policy=PrefixCheckpointPolicy(2304, 768, ((2304, True),)),
-                kv_cache_manager=NS(coordinator=coordinator), requests={"source": request})
+                kv_cache_manager=NS(coordinator=coordinator), requests={"source": request},
+                max_num_running_reqs=128)
+    leases = PrefixCheckpointLeases(coordinator, native._oscar_prefix_checkpoint_policy)
+    leases.blocks_by_request["source"] = (gdn[-1],)
+    coordinator._oscar_prefix_checkpoint_leases = leases
     connector = CheckpointScheduler([], 2, "math-identity", transport, status)
     connector.bind(native)
     connector.ready = True
@@ -129,6 +133,108 @@ def test_unpublished_full_hash_can_be_observed_again_once_ready(harness):
     assert h.request.request_id not in h.connector.attempted
     h.full[-1].block_hash = original
     assert save(h).endpoint == 4608
+
+
+def test_retained_checkpoint_accessor_survives_live_table_cleanup(harness):
+    h = harness
+    leases = h.native.kv_cache_manager.coordinator._oscar_prefix_checkpoint_leases
+    original = h.gdn[-1]
+    refs = original.ref_cnt
+    h.managers[1].req_to_blocks["source"] = []
+    assert leases.block_for_request("source", h.managers[1]) is original
+    assert original.ref_cnt == refs
+    assert leases.block_for_request("missing", h.managers[1]) is None
+
+
+def test_save_uses_retained_prompt_state_after_live_table_cleanup(harness):
+    h = harness
+    h.managers[1].req_to_blocks["source"] = []
+    job = save(h)
+    assert job.pages[-1].block_id == h.gdn[-1].block_id
+    assert h.gdn[-1].ref_cnt == 2
+
+
+def test_busy_save_queues_without_pinning_and_drains_retained_state(harness):
+    h = harness
+    h.connector.jobs["busy"] = NS(operation="save")
+    h.connector.observe(h.request, 4608)
+    h.connector.observe(h.request, 4608)
+    assert len(h.connector.pending_saves) == 1
+    assert h.gdn[-1].ref_cnt == 1
+    assert "source" not in h.connector.attempted
+    h.managers[1].req_to_blocks["source"] = []
+    h.connector.jobs.clear()
+    h.connector.drain_pending_saves()
+    assert len(h.connector.metadata()) == 1
+    assert not h.connector.pending_saves
+    assert h.gdn[-1].ref_cnt == 2
+
+
+def test_pending_save_drops_preempted_generation(harness):
+    h = harness
+    h.connector.jobs["busy"] = NS(operation="save")
+    h.connector.observe(h.request, 4608)
+    h.request.num_preemptions += 1
+    h.connector.jobs.clear()
+    h.connector.drain_pending_saves()
+    assert not h.connector.metadata()
+    assert not h.connector.pending_saves
+    assert h.gdn[-1].ref_cnt == 1
+
+
+def test_pending_save_finish_never_delays_free(harness):
+    h = harness
+    h.connector.jobs["busy"] = NS(operation="save", request_id="other")
+    h.connector.observe(h.request, 4608)
+    assert not h.connector.finished(h.request)
+    assert not h.connector.pending_saves
+    assert h.gdn[-1].ref_cnt == 1
+
+
+def test_pending_save_bound(harness):
+    h = harness
+    h.native.max_num_running_reqs = 0
+    h.connector.jobs["busy"] = NS(operation="save")
+    h.connector.observe(h.request, 4608)
+    assert not h.connector.pending_saves
+    assert h.status.counters["save_queue_full"] == 1
+
+
+def test_pending_duplicate_is_coalesced_after_publication(harness):
+    h = harness
+    job = save(h)
+    h.connector.pending_saves["source"] = (
+        job.endpoint, h.connector.save_keys[job.event_id][1], 0)
+    ack(h, job, 0)
+    h.connector.drain_pending_saves()
+    assert h.connector.pending_saves
+    ack(h, job, 1)
+    h.connector.drain_pending_saves()
+    assert not h.connector.pending_saves
+    assert not h.connector.metadata()
+
+
+def test_saturated_loads_do_not_defer_catalog_miss(harness):
+    h = harness
+    h.connector.jobs = {str(i): NS(operation="load") for i in range(4)}
+    assert h.connector.lookup(h.request, 0) == (0, False)
+    assert h.transport.lookups == []
+
+
+def test_saturated_loads_do_not_defer_full_local_hit(harness):
+    h = harness
+    saved(h)
+    h.connector.jobs = {str(i): NS(operation="load") for i in range(4)}
+    assert h.connector.lookup(h.request, 4608) == (0, False)
+    assert h.transport.lookups == []
+
+
+def test_saturated_loads_defer_external_candidate(harness):
+    h = harness
+    saved(h)
+    h.connector.jobs = {str(i): NS(operation="load") for i in range(4)}
+    assert h.connector.lookup(h.request, 0) == (None, False)
+    assert h.status.counters["load_slots_full"] == 1
 
 
 def ack(h, job, rank, success=True):

@@ -53,19 +53,28 @@ class FileCache:
         size = sum(r.size_bytes for r in ranges)
         if not hasattr(self._buffers, "tensor"):
             self._buffers.tensor = torch.empty(CHUNK_BYTES, dtype=torch.uint8, device="cpu", pin_memory=True)
+            self._buffers.stream = torch.npu.Stream()
         buffer = self._buffers.tensor
         host = memoryview(buffer.numpy())
-        stream = torch.npu.Stream()
+        stream = self._buffers.stream
         views = [r.byte_view() for r in ranges]
         with copy_stream(torch, stream):
             if operation == "save":
                 def chunks():
+                    filled = 0
                     for view in views:
-                        for offset in range(0, view.numel(), buffer.numel()):
-                            n = min(buffer.numel(), view.numel() - offset)
-                            buffer[:n].copy_(view[offset:offset+n], non_blocking=True)
-                            stream.synchronize()
-                            yield host[:n]
+                        offset = 0
+                        while offset < view.numel():
+                            n = min(buffer.numel() - filled, view.numel() - offset)
+                            buffer[filled:filled+n].copy_(view[offset:offset+n], non_blocking=True)
+                            filled, offset = filled+n, offset+n
+                            if filled == buffer.numel():
+                                stream.synchronize()
+                                yield host[:filled]
+                                filled = 0
+                    if filled:
+                        stream.synchronize()
+                        yield host[:filled]
                 self.put(key, chunks(), size)
             else:
                 index = offset = copied = 0
@@ -113,8 +122,11 @@ class FileCache:
                     raise RuntimeError("unbalanced file-cache lease")
 
     def exists(self, keys):
-        with self.transaction() as db:
+        db = sqlite3.connect(self.root / "index.sqlite", timeout=60)
+        try:
             return tuple(bool(db.execute("SELECT checksum FROM objects WHERE key=? AND checksum IS NOT NULL", (k,)).fetchone()) and self.path(k).is_file() for k in keys)
+        finally:
+            db.close()
 
     def put(self, key, chunks, size):
         group = self.checkpoint(key)

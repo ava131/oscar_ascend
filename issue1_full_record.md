@@ -28914,3 +28914,21 @@ storage. Direct unmigrated configurations now fail early with removal guidance.
 Regression coverage checks generated files, dry runs and early validation.
 This repairs the identified configuration defect; real-device restart and
 external reuse are not yet verified. No production kernels were changed.
+
+## [177] Offload normal-mode status guard trap (2026-11-10 user trace)
+
+User plog reports physical NPU6/logical2, PID32218, stream47/task17037,
+`fault kernel_name=oscar_status_guard_kernel_14`, error507035/vector exception
+at07:34:57. HCCL callback explicitly says the task is not from HCCL.
+Guard counts are5418/5418/5418/903; these do not uniquely identify a guard
+site or failing status family. The user confirmed the successful later run
+used `--diagnose-trap`. Normal graph-mode stability is therefore unverified.
+
+The supplied run had35 saved checkpoints,54 save_busy skips and6 completed
+external reuses. Scheduler lookup counts include repeated attempts and cannot
+be divided into a unique-request hit rate. Memcache metrics show spare DRAM
+capacity and no get/allocation failures. See
+`docs/offload_guard_incident_20261110.md` for the bounded pending-save change,
+retained prompt-state ownership, host-only flight recorder, transfer changes,
+and remaining evidence limits. These local host regressions are not new
+real-machine success/performance evidence; frozen kernels were not changed.

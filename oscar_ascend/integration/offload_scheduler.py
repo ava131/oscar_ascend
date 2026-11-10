@@ -29,6 +29,8 @@ class CheckpointScheduler:
         self.pinned = {}
         self.outgoing = []
         self.attempted = set()
+        # IDs and immutable checkpoint identity only: no extra page ownership.
+        self.pending_saves = OrderedDict()
         self.selected = {}
         self.loaded = {}
         self.barrier = ReceiptBarrier(world_size)
@@ -74,14 +76,20 @@ class CheckpointScheduler:
         leases = self.coordinator._oscar_prefix_checkpoint_leases
         if request.request_id not in leases.blocks_by_request:
             return
-        if any(job.operation == "save" for job in self.jobs.values()):
-            self.attempted.add(request.request_id)
-            self.status.record_counter("skipped_saves")
-            self.status.emit("DEGRADED", reason="save_busy", action="skip_new_save")
-            return
         key_hash = prefix_hash(request, endpoint, self.coordinator.hash_block_size)
         if (endpoint, key_hash) in self.checkpoints:
             self.attempted.add(request.request_id)
+            self.pending_saves.pop(request.request_id, None)
+            return
+        if any(job.operation == "save" for job in self.jobs.values()):
+            if request.request_id not in self.pending_saves:
+                if len(self.pending_saves) >= self.native.max_num_running_reqs:
+                    self.status.record_counter("save_queue_full")
+                    return
+                self.pending_saves[request.request_id] = (endpoint, key_hash, request.num_preemptions)
+                self.status.record_counter("queued_saves")
+                self.status.emit("SAVE_QUEUED", terminal=False, request_id=request.request_id,
+                                 endpoint=endpoint, pending=len(self.pending_saves))
             return
         event_id = uuid4().hex
         pages, owners = [], {}
@@ -96,9 +104,12 @@ class CheckpointScheduler:
             if block_size != self.coordinator.hash_block_size:
                 hashes = BlockHashListWithBlockSize(hashes, self.coordinator.hash_block_size, block_size)
             for index in indices:
-                if index >= len(blocks) or blocks[index].is_null:
+                if isinstance(manager.kv_cache_spec, MambaSpec):
+                    block = leases.block_for_request(request.request_id, manager)
+                else:
+                    block = blocks[index] if index < len(blocks) else None
+                if block is None or block.is_null:
                     return
-                block = blocks[index]
                 if index >= len(hashes) or block.block_hash != make_block_hash_with_group_id(hashes[index], manager.kv_cache_group_id):
                     return
                 key = f"oscar/{self.identity}/{self.session}/{event_id}/g{group_id}/b{index}"
@@ -107,12 +118,29 @@ class CheckpointScheduler:
         job = Transfer(event_id, request.request_id, "save", endpoint, 0,
                        tuple(pages), self.identity, request.num_preemptions)
         self.attempted.add(request.request_id)
+        self.pending_saves.pop(request.request_id, None)
         self.pool.touch(list(owners.values()))
         self.pinned[event_id] = tuple(owners.values())
         self.jobs[event_id] = job
         self.save_keys[event_id] = (endpoint, key_hash)
         self.outgoing.append(job)
         self._lease_files(event_id, [p.rank_key(r) for p in pages for r in range(self.world_size)])
+
+    def drain_pending_saves(self):
+        if any(job.operation == "save" for job in self.jobs.values()):
+            return
+        for request_id, identity in tuple(self.pending_saves.items()):
+            self.pending_saves.pop(request_id)
+            request = self.native.requests.get(request_id)
+            endpoint, key_hash, generation = identity
+            if (request is None or request.num_preemptions != generation
+                    or prefix_hash(request, endpoint, self.coordinator.hash_block_size) != key_hash):
+                self.status.record_counter("pending_save_invalidated")
+                continue
+            self.observe(request, request.num_computed_tokens)
+            if any(job.operation == "save" for job in self.jobs.values()):
+                return
+            self.status.record_counter("pending_save_not_admitted")
 
     def lookup(self, request, local_tokens):
         if not self.ready:
@@ -125,8 +153,6 @@ class CheckpointScheduler:
             # even when the external store has a compatible checkpoint.
             self.status.record_counter("external_read_bypasses")
             return 0, False
-        if sum(job.operation == "load" for job in self.jobs.values()) >= self.MAX_LOADS:
-            return None, False
         terminal = self.policy.terminal_position(request.num_prompt_tokens)
         if local_tokens:
             self.status.record_counter("local_lookup_hits")
@@ -135,11 +161,20 @@ class CheckpointScheduler:
             checkpoint = self.checkpoints.get(key)
             if checkpoint is None:
                 continue
+            # Only external candidates need a receive slot. Local hits and
+            # catalog misses can proceed through native scheduling normally.
+            if sum(job.operation == "load" for job in self.jobs.values()) >= self.MAX_LOADS:
+                self.status.record_counter("load_slots_full")
+                return None, False
             keys = [page.rank_key(rank) for page in checkpoint.pages for rank in range(self.world_size)]
             self._lease_files("select:" + request.request_id, keys)
             present = self.transport.exists(keys)
             if self.files is not None:
-                present = tuple(a or b for a, b in zip(present, self.files.exists(keys)))
+                missing = [i for i, found in enumerate(present) if not found]
+                if missing:
+                    present = list(present)
+                    for i, found in zip(missing, self.files.exists([keys[i] for i in missing])):
+                        present[i] = found
             if not all(present):
                 self._release_files("select:" + request.request_id)
                 del self.checkpoints[key]
@@ -224,6 +259,8 @@ class CheckpointScheduler:
                 self.file_reads[job.request_id] = sum(r.file_bytes for r in complete)
 
     def finished(self, request):
+        if self.pending_saves.pop(request.request_id, None) is not None:
+            self.status.record_counter("pending_save_finished")
         self._release_files("select:" + request.request_id)
         delayed = any(j.operation == "save" and j.request_id == request.request_id
                       for j in self.jobs.values())
@@ -270,6 +307,7 @@ class CheckpointScheduler:
         return delayed
 
     def freed(self, request_id):
+        self.pending_saves.pop(request_id, None)
         self._release_files("select:" + request_id)
         self.file_reads.pop(request_id, None)
         self.attempted.discard(request_id)
@@ -288,6 +326,7 @@ class CheckpointScheduler:
         self.selected.clear()
         self.loaded.clear()
         self.attempted.clear()
+        self.pending_saves.clear()
         self.lookup_local.clear()
         self.admissions.clear()
         return True
