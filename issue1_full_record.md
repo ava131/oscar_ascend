@@ -28895,3 +28895,22 @@ return codes/error chains. This is an implementation change, not a claim
 of successful real-machine restart. Normal TP4 HCCL remains enabled.
 See docs/host_shm_startup_20261110.md for implementation and verification
 boundaries. No new real-device success or performance result is recorded.
+
+
+## [176] node93 invalid Memcache configuration key (2026-11-10 user trace)
+
+At 07:00:15 all four workers rejected the generated local configuration:
+`Invalid key <ock.mmc.ubs_io.enable>.`, followed by `Failed to setup config`
+and `store.init returned -1`. The launcher/profile incorrectly emitted this
+key; host validation had not checked its compatibility with installed
+Memcache 1.2.0. Compilation completed before this independent configuration
+failure. The earlier broadcast wait and skipped Triton graph cache are not
+this failure's cause.
+
+Remove the key from the shipped profile and generated configuration, including
+stale copies supplied through MMC_LOCAL_CONFIG_PATH. Keep the source file
+untouched. Retain local_service.storage.enabled=false; OSCAR owns ordinary-file
+storage. Direct unmigrated configurations now fail early with removal guidance.
+Regression coverage checks generated files, dry runs and early validation.
+This repairs the identified configuration defect; real-device restart and
+external reuse are not yet verified. No production kernels were changed.

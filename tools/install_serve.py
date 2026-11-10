@@ -70,9 +70,11 @@ def main(argv=None) -> int:
             options = dict(config.get("oscar_kv_offload", {}))
             source = options.get("memcache_config_path") or os.environ.get("MMC_LOCAL_CONFIG_PATH") or str(ROOT / "configs/mmc-local.tp4-host-shm.conf")
             properties = _read_properties(source)
+            # Archive #176: Memcache 1.2.0 rejects this previously emitted key.
+            # Remove stale copies from supplied profiles without editing originals.
+            properties.pop("ock.mmc.ubs_io.enable", None)
             properties.update({"ock.mmc.local_service.protocol": "host_shm",
-                               "ock.mmc.local_service.storage.enabled": "false",
-                               "ock.mmc.ubs_io.enable": "false"})
+                               "ock.mmc.local_service.storage.enabled": "false"})
             options.update(memcache_properties=properties, memcache_config_path=source)
             options.setdefault("file_cache", {"directory": "/home/kvcache_lxl", "capacity_bytes": 1 << 40,
                                                "headroom_bytes": 256 << 30})

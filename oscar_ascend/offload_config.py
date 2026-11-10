@@ -138,6 +138,10 @@ def validate_memcache_config(extra: dict) -> dict:
     configuration only; connecting to it belongs to the normal backend startup.
     """
     local = dict(extra.get("memcache_properties") or _read_properties(extra["memcache_config_path"]))
+    # Archive #176: fail before model loading for direct, unmigrated profiles.
+    if "ock.mmc.ubs_io.enable" in local:
+        raise ValueError("Remove unsupported Memcache key ock.mmc.ubs_io.enable; "
+                         "use ock.mmc.local_service.storage.enabled=false for the OSCAR file tier")
     expected = extra["host_pool_bytes_per_rank"]
     for key in ("ock.mmc.local_service.dram.size", "ock.mmc.local_service.max.dram.size"):
         if key not in local or _memory_bytes(local[key], key) != expected:

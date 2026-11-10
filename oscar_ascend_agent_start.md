@@ -588,6 +588,8 @@ M_runtime_extra_peak = 旋转常量 + 算子 workspace + MTP 必要暂存
 
 ### 8.2 将历史错误转化为回归检查
 
+- #176 (2026-11-10): Memcache rejects `ock.mmc.ubs_io.enable`; launcher strips the stale key, direct profiles fail early. Regression: `tests/test_offload_config.py`; real-device restart not yet verified.
+
 2026-10-28本地续审#163：不得由固定32K内部块对齐外推align永无末4续块。回归覆盖实际prefix命中、末尾剩余预算、同块/换块SSM与conv状态、nativeprefill最终提交/下一decode及图恢复；当前修复扩展到none/align，见[修复与207项回归](docs/gdn_prefill_state_20261028.md)。这不是新增真机条目。
 
 2026-10-28档案#173/#174：性能已达标但127条PC质量集十轮top3四项不合格。native_exact局部旋转方案后来被用户反馈否决，默认已撤下。保留失败与独立数值证据，不再启用该policy；见[历史交付及撤下](docs/native_exact_current_precision_20261028.md)。

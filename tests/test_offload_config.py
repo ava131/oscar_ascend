@@ -61,8 +61,11 @@ def test_single_node_host_shm_reaches_service_environment(configured):
 
 
 @pytest.mark.parametrize("custom", [False, True])
-def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom):
+@pytest.mark.parametrize("stale", [False, True])
+def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom, stale):
     source = Path(configured["oscar_kv_offload"]["memcache_config_path"])
+    if stale:
+        source.write_text(source.read_text() + "\nock.mmc.ubs_io.enable=false\n")
     before = source.read_bytes()
     target = tmp_path / "target.json"
     target.write_text(json.dumps(configured))
@@ -79,6 +82,8 @@ def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom
     assert extra["file_cache"]["directory"] == (str(cache_dir) if custom else "/home/kvcache_lxl")
     assert extra["file_cache"]["capacity_bytes"] == 1 << 40
     assert extra["memcache_properties"]["ock.mmc.local_service.protocol"] == "host_shm"
+    assert "ock.mmc.ubs_io.enable" not in extra["memcache_properties"]
+    assert extra["memcache_properties"]["ock.mmc.local_service.storage.enabled"] == "false"
     assert source.read_bytes() == before
     assert not logs.exists()
     assert not cache_dir.exists()
@@ -183,3 +188,29 @@ def test_example_requires_budget_edit_and_plans_with_real_config(configured, tmp
     plan = json.loads(capsys.readouterr().out)
     assert plan["runtime_selection"]["kv_offload"]["host_pool_gib_total"] == 16
     assert plan["probes"] == "none"
+
+
+def test_invalid_ubs_key_fails_before_native_init(configured):
+    local = Path(configured["oscar_kv_offload"]["memcache_config_path"])
+    local.write_text(local.read_text() + "\nock.mmc.ubs_io.enable=false\n")
+    with pytest.raises(ValueError, match="Remove unsupported Memcache key"):
+        normalize_offload_config(configured)
+
+
+def test_generated_local_file_removes_stale_key(configured, tmp_path, monkeypatch):
+    source = Path(configured["oscar_kv_offload"]["memcache_config_path"])
+    source.write_text(source.read_text() + "\nock.mmc.ubs_io.enable=false\n")
+    original = source.read_bytes()
+    target = tmp_path / "target.json"
+    target.write_text(json.dumps(configured))
+    logs = tmp_path / "run"
+    def stop(*args, **kwargs):
+        raise RuntimeError("test stop before installation")
+    monkeypatch.setattr(install_serve, "run_phase", stop)
+    monkeypatch.setattr(install_serve, "apply_model_options", lambda config, *args, **kwargs: {**config, "model_resolution": {}})
+    with pytest.raises(RuntimeError, match="test stop"):
+        install_serve.main(["--config", str(target), "--log-dir", str(logs), "--kv-offload-host-gib", "16"])
+    text = (logs / "mmc-local.conf").read_text()
+    assert "ock.mmc.ubs_io.enable" not in text
+    assert "ock.mmc.local_service.storage.enabled = false" in text
+    assert source.read_bytes() == original

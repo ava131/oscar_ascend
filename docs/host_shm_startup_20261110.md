@@ -284,7 +284,6 @@ ock.mmc.local_service.max.dram.size = 40GB
 ock.mmc.local_service.hbm.size = 0
 ock.mmc.local_service.max.hbm.size = 0
 ock.mmc.local_service.storage.enabled = false
-ock.mmc.ubs_io.enable = false
 ```
 
 HBM=0 disables only Memcache's additional HBM pool. Model weights, active KV,
@@ -309,3 +308,17 @@ content identity and frozen launch settings. Covariance concurrency additionally
 uses a conservative scratch estimate from actual tensor geometry, with 20% of
 available host/cgroup memory held back; eigensolve tasks share the CPU pool.
 No real-machine performance or NPU execution was performed for this change.
+
+
+## Memcache 1.2.0 invalid-key repair (archive #176)
+
+The node93 07:00:15 failure was `Invalid key <ock.mmc.ubs_io.enable>`.
+Earlier versions of this guide and launcher incorrectly supplied that key.
+Remove it from manually maintained local configurations. The RAM-flag launcher
+now strips it when deriving its generated config, including stale source files,
+and keeps the original source untouched. Direct configurations without the
+RAM flag reject it before model loading. Keep
+`ock.mmc.local_service.storage.enabled=false`; OSCAR's ordinary-file tier stays
+enabled independently. No MetaService configuration change is needed for this
+repair. Pull the fix and rerun the same launch command. Real-device restart
+success still requires verification; this log contains no successful offload.
