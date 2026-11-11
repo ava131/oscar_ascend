@@ -160,6 +160,9 @@ def main(argv=None) -> int:
         atomic_json(effective_path, config)
     env["OSCAR_TARGET_CONFIG"] = str(effective_path)
     env["PYTHONUNBUFFERED"] = "1"
+    env["OSCAR_SERVING_STATS_DIR"] = str(log_dir / "statistics")
+    print("[oscar] MTP_CONFIG " + json.dumps(config["speculative_config"], sort_keys=True), flush=True)
+    print(f"[oscar] statistics_dir={env['OSCAR_SERVING_STATS_DIR']}", flush=True)
     if offload_enabled(config):
         env["OSCAR_OFFLOAD_LOG_DIR"] = str(log_dir / "offload")
         env["OSCAR_FLIGHT_LOG_DIR"] = str(log_dir / "flight")

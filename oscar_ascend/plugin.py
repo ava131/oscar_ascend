@@ -45,6 +45,7 @@ _patches: list[_Patch] = []
 _finder = None
 _enabled = False
 _passive_only = False
+_stats_only = False
 _prefix_checkpoint_leases = WeakSet()
 
 
@@ -67,7 +68,7 @@ def _patch(owner: type, name: str, builder) -> None:
                 raise OscarHookConflictError(f"{owner.__name__}.{name} changed after OSCAR installation")
             return
     had_own = name in owner.__dict__
-    descriptor = next((base.__dict__[name] for base in owner.__mro__ if name in base.__dict__), None)
+    descriptor = next((base.__dict__[name] for base in getattr(owner, "__mro__", (owner,)) if name in base.__dict__), None)
     if descriptor is None:
         raise OscarHookConflictError(f"required native seam missing: {owner.__name__}.{name}")
     if isinstance(descriptor, classmethod):
@@ -360,6 +361,10 @@ def _patch_prefix_checkpoint_coordinator(cls):
 def _patch_scheduler(module):
     _patch_prefix_checkpoint_scheduler(module)
     _patch_request_window_scheduler(module)
+    _patch_stats_scheduler(module)
+
+
+def _patch_stats_scheduler(module):
     from .integration.serving_stats import install
     install(module, _patch)
 
@@ -522,7 +527,10 @@ def _patch_gdn_prefill_classification(module: ModuleType) -> None:
             return original(tensor)
         return wrapped
     if hasattr(module, "_stable_argsort_for_npu"):
+        before = len(_patches)
         _patch(module, "_stable_argsort_for_npu", boolean_sort)
+        if len(_patches) > before:
+            print("[oscar] GDN_BOOLEAN_SORT dtype=float32 stable=true non_boolean=native", flush=True)
 
     def retain_prefill(original):
         def wrapped(builder, common_attn_metadata, spec_sequence_masks_cpu, num_accepted_tokens):
@@ -751,6 +759,10 @@ _callbacks["vllm_ascend.compilation.acl_graph"]=_patch_graph_evidence
 
 
 def _apply_callback(callback, module: ModuleType) -> None:
+    if _stats_only:
+        if callback is not _patch_scheduler:
+            return
+        callback = _patch_stats_scheduler
     if _passive_only:
         if callback is _patch_runner:
             callback = _patch_passive_runner
@@ -824,11 +836,23 @@ def register() -> None:
     This function imports no torch, torch_npu, vllm, or vllm_ascend module.
     It also performs no operator loading or device initialization.
     """
-    global _enabled, _finder
+    global _enabled, _finder, _stats_only
     if os.environ.get("OSCAR_ENABLED") != "1":
         # Spawned native TP workers invoke this general-plugin entry point.
         # They must install only observation, never the OSCAR runtime factory.
-        if _diagnostic_requested():
+        if os.environ.get("OSCAR_SERVING_STATS") == "1" and not _enabled:
+            _stats_only = True
+            _enabled = True
+            _finder = _NativeSeamFinder()
+            sys.meta_path.insert(0, _finder)
+            try:
+                for name, callback in _callbacks.items():
+                    if name in sys.modules:
+                        _apply_callback(callback, sys.modules[name])
+            except BaseException:
+                unregister()
+                raise
+        elif _diagnostic_requested():
             register_passive_observer()
         return
     if _enabled:
@@ -874,7 +898,7 @@ def register_passive_observer() -> None:
 
 def unregister() -> None:
     """Restore exact original descriptors; refuse to erase another plugin."""
-    global _enabled, _finder, _passive_only
+    global _enabled, _finder, _passive_only, _stats_only
     for patch in _patches:
         if patch.owner.__dict__.get(patch.name) is not patch.replacement:
             raise OscarHookConflictError(f"cannot restore externally changed {patch.owner.__name__}.{patch.name}")
@@ -892,6 +916,7 @@ def unregister() -> None:
     _finder = None
     _enabled = False
     _passive_only = False
+    _stats_only = False
     _clear_loaded_selector_cache()
 
 

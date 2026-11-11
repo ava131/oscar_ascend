@@ -80,6 +80,26 @@ def hook_fixture(module, h, monkeypatch, *, with_connector=True):
         def _mamba_block_aligned_split(self, request, count, local=0, external=0):
             return count
 
+        # Native scheduler lifecycle seams; these checkpoint-only tests do not
+        # execute them. Real observer behavior is exercised in serving_statistics.
+        def add_request(self, request):
+            self.requests[request.request_id] = request
+
+        def _update_after_schedule(self, output):
+            pass
+
+        def update_from_output(self, output, model_output):
+            return {}
+
+        def _free_request(self, request):
+            self.requests.pop(request.request_id, None)
+
+        def shutdown(self):
+            pass
+
+        def make_spec_decoding_stats(self, *args, **kwargs):
+            return None
+
     monkeypatch.setattr(prefix_checkpoint, "policy_for_scheduler", lambda scheduler: h.native._oscar_prefix_checkpoint_policy)
     monkeypatch.setattr(plugin, "_request_windows_configured", lambda: False)
     native_methods = (Scheduler.__init__, Scheduler._mamba_block_aligned_split,

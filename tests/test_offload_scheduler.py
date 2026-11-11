@@ -474,3 +474,41 @@ def test_reset_rejects_pending_dma_then_drops_directory_after_completion(harness
     ack(h, job, 1)
     assert h.connector.reset() is True
     assert not h.connector.checkpoints and not h.connector.attempted
+
+
+def test_async_resume_preserves_partial_local_accounting(harness):
+    h = harness
+    saved(h)
+    request, load = repeat(h, local=2304)
+    ack(h, load, 0)
+    ack(h, load, 1)
+    h.connector.allocated(request, None, 0)
+    h.connector.allocated(request, None, 0)
+    request.num_computed_tokens = 8001
+    request.status.name = "FINISHED_LENGTH_CAPPED"
+    h.connector.finished(request)
+    h.connector.finished(request)
+    assert h.status.counters["completed_prefill_tokens"] == 3392
+    assert h.status.counters["completed_local_prefix_tokens"] == 2304
+    assert h.status.counters["external_tokens_reused"] == 2304
+    assert h.status.counters["completed_requests"] == 1
+
+
+def test_diagnostics_use_existing_lookups_and_rank_barrier(harness):
+    from oscar_ascend.integration.serving_stats import ServingStats
+    h = harness
+    rows=[]
+    stats=ServingStats(sink=rows.append)
+    h.native._oscar_serving_stats=stats
+    stats.registered(h.request)
+    job=save(h)
+    assert h.connector.lookup(h.request,0)==(0,False)
+    assert rows[-1]["outcome"]=="matching_save_inflight"
+    ack(h,job,0)
+    assert not any(r["event"]=="CHECKPOINT_PUBLISHED" for r in rows)
+    ack(h,job,1)
+    assert sum(r["event"]=="CHECKPOINT_PUBLISHED" for r in rows)==1
+    request,load=repeat(h)
+    assert len(h.transport.lookups)==1
+    ack(h,load,0); ack(h,load,1)
+    assert any(r["event"]=="LOAD_COMPLETE" for r in rows)
