@@ -54,15 +54,16 @@ def supervise(root, settings, args, config, path, environment, log_dir):
     previous = dict(os.environ)
     os.environ.update(environment)
     run = dict(status='starting', mode=args.mode, config=config, expected_ranks=4,
-               expected_requests=args.expected_requests, lifecycle={}, resource_release={})
+               expected_requests=args.expected_requests, run_id=root.name, scene=getattr(args, 'scene', 'offload'), lifecycle={}, resource_release={})
     run['source_commit'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     before = None
     work = Workload()
     try:
         atomic(root / 'run.json', run)
         before = read_npu_resources(config, log_dir=root / 'resources')
-        with managed_server(config, path, log_dir=log_dir, lifecycle=run['lifecycle']) as server:
+        with managed_server(config, path, log_dir=log_dir, lifecycle=run['lifecycle'], native=getattr(args, 'native', False)) as server:
             print('[oscar-profile] READY: run your benchmark; completion and reporting are automatic.', flush=True)
+            print(f'[oscar-profile] Finish: bash scripts/profile_serve.sh --finish {root}', flush=True)
             started = time.monotonic()
             first = reached = None
             stable = 0
@@ -72,12 +73,18 @@ def supervise(root, settings, args, config, path, environment, log_dir):
                 now = time.monotonic()
                 if work.registered and first is None:
                     first = now
-                if len(work.completed) >= args.expected_requests and reached is None:
+                if getattr(args, 'scene', 'offload') != 'accuracy' and len(work.completed) >= args.expected_requests and reached is None:
                     reached = now
                 snapshot = captures / 'scheduler.json'
                 scheduler = json.loads(snapshot.read_text()) if snapshot.exists() else {}
                 values = gauges(_http(server.base_url + '/metrics', timeout=5))
-                stable = stable + 1 if work.drained(args.expected_requests, values, scheduler) else 0
+                manual = getattr(args, 'scene', 'offload') == 'accuracy'
+                marker = root / 'finish.json'
+                finished = marker.exists() and json.loads(marker.read_text()).get('run_id') == run['run_id']
+                if manual and finished and reached is None:
+                    reached = now
+                expected = len(work.registered) if manual and finished else args.expected_requests
+                stable = stable + 1 if (not manual or finished) and work.drained(expected, values, scheduler) else 0
                 if stable >= 2:
                     break
                 if (first is None and now-started > args.idle_timeout or
@@ -113,6 +120,9 @@ def supervise(root, settings, args, config, path, environment, log_dir):
 def main(argv=None):
     from tools.install_serve import ROOT, main as install
     parser = argparse.ArgumentParser(description=__doc__, add_help=False)
+    parser.add_argument('--scene', choices=['offload', 'accuracy'], default='offload')
+    parser.add_argument('--native', action='store_true')
+    parser.add_argument('--finish', type=Path)
     parser.add_argument('--decode-steps', type=int, default=30)
     parser.add_argument('--expected-requests', type=int, default=250)
     parser.add_argument('--mode', choices=['profile', 'control'], default='profile')
@@ -122,23 +132,39 @@ def main(argv=None):
     parser.add_argument('--config', type=Path, default=ROOT / 'configs/target.json')
     parser.add_argument('--log-dir', type=Path)
     args, rest = parser.parse_known_args(argv)
+    if args.finish:
+        from oscar_ascend.serving_profile import atomic
+        run = json.loads((args.finish / 'run.json').read_text())
+        if run.get('status') != 'starting':
+            parser.error('run is not active')
+        atomic(args.finish / 'finish.json', {'requested': time.time(), 'run_id': run['run_id']})
+        return 0
+    if args.native and args.scene != 'accuracy':
+        parser.error('--native requires --scene accuracy')
     import math
     if args.expected_requests < 1 or any(not math.isfinite(v) or v <= 0 for v in
             (args.idle_timeout, args.workload_timeout, args.drain_timeout)):
         parser.error('request count and timeouts must be positive and finite')
     if '--plan' in rest or '--help' in rest:
-        return install(['--config', str(args.config), *rest])
+        return install(['--config', str(args.config), *rest], native=args.native)
     if not 1 <= args.decode_steps <= 120:
         parser.error('--decode-steps must be in 1..120')
     if '--diagnose-trap' in rest:
         parser.error('profiling requires normal graph execution, without --diagnose-trap')
     root = (args.log_dir or ROOT / 'logs' / ('profile-' + uuid.uuid4().hex[:12])).resolve()
     config = json.loads(args.config.read_text())
-    if not config.get('oscar_kv_offload', {}).get('enabled') and not any(x.split('=')[0] == '--kv-offload-host-gib' for x in rest):
+    if args.scene == 'accuracy':
+        if any(x.startswith('--kv-offload-') for x in rest):
+            parser.error('accuracy scene does not allow offload options')
+        config.setdefault('oscar_kv_offload', {})['enabled'] = False
+        config.pop('kv_transfer_config', None)
+        if args.workload_timeout == 3600:
+            args.workload_timeout = 14400
+    if args.scene != 'accuracy' and not config.get('oscar_kv_offload', {}).get('enabled') and not any(x.split('=')[0] == '--kv-offload-host-gib' for x in rest):
         parser.error('this profiler requires the OSCAR offload connector; enable it in config or pass --kv-offload-host-gib')
     root.mkdir(parents=True, exist_ok=False)
     options = config.setdefault('oscar_kv_offload', {})
-    if options.get('file_cache'):
+    if args.scene != 'accuracy' and options.get('file_cache'):
         options['file_cache']['directory'] = str(Path(options['file_cache']['directory']) / root.name)
     if '--kv-offload-cache-dir' in rest:
         index = rest.index('--kv-offload-cache-dir') + 1
@@ -146,12 +172,13 @@ def main(argv=None):
     for index, item in enumerate(rest):
         if item.startswith('--kv-offload-cache-dir='):
             rest[index] = '--kv-offload-cache-dir=' + str(Path(item.split('=', 1)[1]) / root.name)
-    options['namespace'] = root.name
+    if args.scene != 'accuracy':
+        options['namespace'] = root.name
     effective = root / 'input-config.json'
     effective.write_text(json.dumps(config, indent=2))
     control = root / 'profile-control.json'
     captures = root / 'profiles'
-    settings = dict(enabled=True, mode=args.mode, decode_steps=args.decode_steps, output_dir=str(captures))
+    settings = dict(enabled=True, scene=args.scene, min_decode_requests=1 if args.scene == 'accuracy' else 24, mode=args.mode, decode_steps=args.decode_steps, output_dir=str(captures))
     control.write_text(json.dumps(settings))
     if any(os.environ.get(k) for k in ('OSCAR_TIMER_CONTROL', 'OSCAR_PASSIVE_TIMING_CONTROL', 'OSCAR_PROFILE_CONTROL')):
         parser.error('another timing controller is already enabled')
@@ -160,7 +187,7 @@ def main(argv=None):
     print('[oscar-profile] Wait for READY, then run the benchmark in another terminal.', flush=True)
     try:
         rc = install(['--config', str(effective), '--log-dir', str(root / 'service'), *rest],
-                     serve=lambda *values: supervise(root, settings, args, *values))
+                     serve=lambda *values: supervise(root, settings, args, *values), native=args.native)
     finally:
         from oscar_ascend.serving_profile import atomic
         settings['enabled'] = False

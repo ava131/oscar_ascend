@@ -85,7 +85,7 @@ def evidence(root):
                     host[scope['phase']] += (scope['end_ns']-scope['start_ns'])/1e6
         window = dict(rank=raw['rank'], window=path.parent.name, status='PARTIAL' if missing else 'captured',
                       batches=[s.get('batch_id') for s in recorded], steps=len(recorded),
-                      decode_steps=sum(s['metadata']['bucket'] == 'decode' and s['metadata'].get('scheduled_decode_requests', 0) >= 24 for s in recorded),
+                      decode_steps=sum(s['metadata']['bucket'] == 'decode' and s['metadata'].get('scheduled_decode_requests', 0) >= s.get('min_decode_requests', 24) for s in recorded),
                       task_sum_ms=sum(k['duration_ms'] for k in tasks),
                       busy_union_ms=_union(intervals) if len(devices) <= 1 else None,
                       kernels=dict(kernels), families=dict(families), stages=dict(stages),
@@ -126,6 +126,7 @@ def evidence(root):
     stats = captures.parent / 'service' / 'statistics'
     if cutoff and stats.exists():
         combined = captures.parent / 'benchmark-statistics.jsonl'
+        cached = {}
         with combined.open('w') as output:
             for path in sorted(stats.glob('*.jsonl')):
                 for line in path.open():
@@ -136,9 +137,12 @@ def evidence(root):
                         continue
                     if row.get('run_id') == cutoff['run_id'] and row.get('sequence', 0) <= cutoff['sequence']:
                         output.write(json.dumps(row)+'\n')
+                        if row.get('event') == 'REQUEST_COMPLETE':
+                            cached[row.get('request_key')] = row.get('cached_tokens')
         from tools.analyze_cache_reuse import analyze as cache
         from tools.analyze_mtp import analyze as mtp
         result['cache'] = cache(combined)
+        result['cache_hit_check'] = dict(status='violated' if any(v and v > 0 for v in cached.values()) else 'verified' if cached and all(v is not None for v in cached.values()) else 'unknown', requests=len(cached), cached_tokens=sum(v or 0 for v in cached.values()))
         result['mtp'] = mtp(combined)
     else:
         result['missing'].append('pre-flush statistics cutoff missing')
@@ -161,6 +165,8 @@ def report(root, rank=None, top=10, section='all'):
     lines.append('OFFLOAD ' + json.dumps({k:offload.get(k) for k in ('load_async', 'host_pool_gib', 'file_cache')}, separators=(',', ':')))
     if section in ('all', 'reuse') and 'cache' in result:
         cache = result['cache']
+        if run.get('scene') == 'accuracy':
+            lines.append('NO_HIT_ASSUMPTION '+json.dumps(result.get('cache_hit_check', {'status':'unknown'})))
         lines.append('REUSE '+json.dumps(dict(groups=cache['registered_token_groups'], lookup=cache['lookup_attempt_outcomes']))[:1000])
         for name, values in sorted(cache.get('cohorts', {}).items()):
             means = {metric: values.get(metric, {}).get('mean') for metric in ('ttft_s', 'e2e_s', 'tpot_s')}
@@ -185,7 +191,7 @@ def report(root, rank=None, top=10, section='all'):
                 for name, duration in sorted(w['kernels'].items(), key=lambda x:-x[1])[:top]:
                     lines.append(f'  {duration:.3f} task-ms {name[:120]}')
     if section in ('all', 'transfers'):
-        lines.append('TRANSFER host elapsed; nested/overlapping phases must not be summed.')
+        lines.append('TRANSFER disabled/not applicable' if not offload.get('enabled') else 'TRANSFER host elapsed; nested/overlapping phases must not be summed.')
         if section == 'transfers':
             lines.append('TRANSFER_BYTES '+json.dumps({k:v for k,v in result['transfer_bytes'].items() if rank is None or k.startswith(f'rank{rank}:')}))
         for name, phases in sorted(result['transfers'].items()):

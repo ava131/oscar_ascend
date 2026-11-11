@@ -420,6 +420,9 @@ def install(module, patch):
 
     def scheduled(original):
         def wrapped(scheduler, output):
+            if os.environ.get("OSCAR_PROFILE_CONTROL"):
+                from oscar_ascend.serving_profile import schedule_without_offload
+                schedule_without_offload(scheduler, output)
             observer(scheduler).scheduled(scheduler, output)
             return original(scheduler, output)
         return wrapped

@@ -282,3 +282,35 @@ no profile or cache initialization. Settings are reported at startup.
 
 Archive #177: dependency ordering and fatal load errors remain enforced. Host
 regressions do not establish device stability or a performance advantage.
+
+### Profiling LongBench v2 without offload
+
+Use the same profiling entrypoint. APC remains controlled by the usual flag;
+no DRAM/SSD offload is enabled in this scene. Run the two services separately:
+
+```bash
+bash scripts/profile_serve.sh --scene accuracy --variant candidate --enable-prefix-caching
+# For a separate native baseline run (not historical --variant baseline):
+bash scripts/profile_serve.sh --scene accuracy --native --enable-prefix-caching
+```
+
+After READY, run in another terminal:
+
+```bash
+ais_bench --models vllm_api_stream_chat --datasets longbenchv2_gen --debug
+```
+
+When AISBench exits, use the run directory printed by the launcher:
+
+```bash
+bash scripts/profile_serve.sh --finish /path/to/profile-run
+```
+
+The finish command requests drain and four-rank finalization, not immediate
+termination. Accuracy mode does not assume 250 requests; idle gaps do not end
+the run. Its default workload timeout is four hours (override with
+`--workload-timeout`). Both stages are captured, with 30 decode steps and a
+minimum of one decode request. Actual reuse remains visible in the report;
+APC enabled does not prove zero hits. Transfer reporting is not applicable.
+Paste the same bounded summary block; traces remain local. Native baseline
+uses observation hooks only. No real NPU validation is claimed by host tests.

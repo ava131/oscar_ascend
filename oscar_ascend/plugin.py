@@ -412,6 +412,10 @@ def _patch_passive_runner(module: ModuleType) -> None:
         def wrapped(runner, scheduler_output, *args, **kwargs):
             timer = _observer_timer()
             timer.begin_step(scheduler_output)
+            if os.environ.get("OSCAR_PROFILE_CONTROL"):
+                from .serving_profile import ProfileMetadata
+                if isinstance(scheduler_output.kv_connector_metadata, ProfileMetadata):
+                    scheduler_output.kv_connector_metadata = None
             try:
                 result = original(runner, scheduler_output, *args, **kwargs)
             except BaseException as error:
@@ -767,9 +771,11 @@ def _apply_callback(callback, module: ModuleType) -> None:
             return
         callback = _patch_stats_scheduler
     if _passive_only:
-        if callback is _patch_runner:
+        if callback is _patch_scheduler and os.environ.get("OSCAR_PROFILE_CONTROL"):
+            callback = _patch_stats_scheduler
+        elif callback is _patch_runner:
             callback = _patch_passive_runner
-        elif callback not in {_patch_graph_evidence, _patch_mtp_forward,
+        elif callback not in {_patch_stats_scheduler, _patch_graph_evidence, _patch_mtp_forward,
                               _patch_native_attention, _patch_native_gdn}:
             return
     first = len(_patches)
@@ -843,7 +849,9 @@ def register() -> None:
     if os.environ.get("OSCAR_ENABLED") != "1":
         # Spawned native TP workers invoke this general-plugin entry point.
         # They must install only observation, never the OSCAR runtime factory.
-        if os.environ.get("OSCAR_SERVING_STATS") == "1" and not _enabled:
+        if os.environ.get("OSCAR_PROFILE_CONTROL"):
+            register_passive_observer()
+        elif os.environ.get("OSCAR_SERVING_STATS") == "1" and not _enabled:
             _stats_only = True
             _enabled = True
             _finder = _NativeSeamFinder()

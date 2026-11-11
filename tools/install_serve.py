@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_PHASES = ("build-dependencies", "install-plugin", "build-ops", "prepare-rotations")
 
 
-def main(argv=None, *, serve=None) -> int:
+def main(argv=None, *, serve=None, native=False) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/target.json")
     parser.add_argument("--plan", action="store_true", help="print commands without installing or touching an NPU")
@@ -79,7 +79,7 @@ def main(argv=None, *, serve=None) -> int:
         if not args.plan:
             from oscar_ascend.offload_config import materialize_offload_config
             config = materialize_offload_config(config, log_dir)
-        config = variant_config(config, args.variant)
+        config = variant_config(config, "native" if native else args.variant)
         if args.rear_cards:
             # Explicit user-selected placement, never inherited from a prior
             # task's environment. Validate the supplied device config first.
@@ -93,7 +93,7 @@ def main(argv=None, *, serve=None) -> int:
             atomic_json(log_dir / "status.json", status)
         raise
     enabled = config.get("experimental_history_reuse", False)
-    variant = "candidate" if enabled else "baseline"
+    variant = "native" if native else "candidate" if enabled else "baseline"
     # #128/#151/#155: explicit config flags can normalize scheduler/capacity
     # even without --variant. The command must read the same config we report.
     write_effective = (args.variant is not None or args.rear_cards or
@@ -115,7 +115,9 @@ def main(argv=None, *, serve=None) -> int:
         stages.append((name, command))
     if [name for name, _ in stages] != list(BUILD_PHASES):
         raise RuntimeError(f"deploy plan no longer provides the expected build phases {BUILD_PHASES}; refusing to improvise")
-    serve_command = [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)]
+    if native:
+        stages = [(name, command) for name, command in stages if name == "install-plugin"]
+    serve_command = [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)] + (["--native"] if native else [])
     status.update(variant=variant, original_config=str(args.config.resolve()),
                   effective_config=str(effective_path),
                   placement="rear" if args.rear_cards else "configured",
@@ -168,6 +170,8 @@ def main(argv=None, *, serve=None) -> int:
     rc = 0
     try:
         for name, command in stages:
+            if native and name in ("build-ops", "prepare-rotations"):
+                continue
             result = run_phase(name, command, cwd=ROOT, log_dir=log_dir,
                                timeout=config["phase_timeout_seconds"], env=env,
                                grace=config["shutdown_timeout_seconds"], heartbeat=60)

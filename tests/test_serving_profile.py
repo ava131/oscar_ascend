@@ -138,7 +138,7 @@ def test_supervisor_disarms_before_flush_and_cleans_before_analysis(tmp_path, mo
     profile.atomic(root/'profile-control.json', settings)
     calls = []
     @contextmanager
-    def managed(config, path, *, log_dir, lifecycle):
+    def managed(config, path, *, log_dir, lifecycle, native=False):
         try:
             yield SimpleNamespace(check_alive=lambda: None, base_url='http://localhost')
         finally:
@@ -165,3 +165,17 @@ def test_supervisor_disarms_before_flush_and_cleans_before_analysis(tmp_path, mo
     assert launcher.supervise(root, settings, args, {'served_model_name':'test'}, root/'config.json', {}, log) == 0
     assert calls == ['flush', 'cleanup', 'release']
     assert json.loads((root/'run.json').read_text())['status'] == 'finished'
+
+
+def test_accuracy_single_request_and_transport(tmp_path, monkeypatch):
+    import pickle, copy
+    monkeypatch.setattr(profile, '_selection', None)
+    monkeypatch.setattr(profile, 'control', lambda: dict(enabled=True, decode_steps=30, min_decode_requests=1, output_dir=str(tmp_path)))
+    monkeypatch.setattr(profile, '_metadata', lambda output: dict(bucket='decode', scheduled_decode_requests=1))
+    output = SimpleNamespace(kv_connector_metadata=None)
+    profile.schedule_without_offload(SimpleNamespace(connector=None), output)
+    carrier = output.kv_connector_metadata
+    assert carrier.profile['window'] == 'decode'
+    for restored in (pickle.loads(pickle.dumps(carrier)), copy.deepcopy(carrier)):
+        assert restored == carrier
+    assert json.loads((tmp_path/'scheduler.json').read_text())['jobs'] == 0

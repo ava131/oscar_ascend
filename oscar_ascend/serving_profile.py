@@ -1,4 +1,6 @@
 """Opt-in, scheduler-coordinated captures. Archive #133/#167: raw-only workers."""
+from dataclasses import dataclass
+import uuid
 import json
 import os
 import threading
@@ -78,6 +80,8 @@ def select_batch(output, jobs):
     if cached is not None:
         computed.update(zip(cached.req_ids, cached.num_computed_tokens))
     counts = getattr(output, 'num_scheduled_tokens', {})
+    lengths = [computed[key] for key in counts if key in computed]
+    meta.update(request_count=len(counts), context_min=min(lengths, default=None), context_max=max(lengths, default=None))
     if counts:
         if all(key in _prompts and key in computed for key in counts):
             prompt = sum(min(n, max(0, _prompts[key] - computed[key])) for key, n in counts.items())
@@ -91,7 +95,7 @@ def select_batch(output, jobs):
     load = any(job.operation == 'load' for job in jobs)
     if config.get('mode') == 'control':
         return None
-    eligible = meta['bucket'] == 'decode' and (meta.get('scheduled_decode_requests') or 0) >= 24
+    eligible = meta['bucket'] == 'decode' and (meta.get('scheduled_decode_requests') or 0) >= config.get('min_decode_requests', 24)
     if state['window'] is None:
         choice = ('early' if 'early' not in state['done'] and meta['bucket'] in ('prefill', 'mixed') else
                   'decode' if 'decode' not in state['done'] and eligible else
@@ -110,7 +114,7 @@ def select_batch(output, jobs):
           (window == 'early' and (state['early'] >= 8 or state['ordinal'] >= 122)) or
           (window == 'decode' and (state['decode'] >= config['decode_steps'] or state['ordinal'] >= 122)))
     result = dict(window=window, ordinal=state['ordinal'], end=end, recorded=recorded,
-                  metadata=meta, load=load, decode_count=state['decode'], early_count=state['early'],
+                  metadata=meta, min_decode_requests=config.get('min_decode_requests', 24), load=load, decode_count=state['decode'], early_count=state['early'],
                   transfers=[j.event_id for j in jobs], selected_wall_time=time.time())
     if end:
         state['done'].append(window)
@@ -236,3 +240,20 @@ def phase(name, **fields):
 def note_graph_capture():
     if active():
         _session['rows'][-1]['unexpected_graph_capture'] = True
+
+
+@dataclass
+class ProfileMetadata:
+    profile: dict | None
+    batch_id: str
+
+
+def schedule_without_offload(scheduler, output):
+    if getattr(scheduler, 'connector', None) is not None:
+        return
+    if isinstance(output.kv_connector_metadata, ProfileMetadata):
+        return
+    if output.kv_connector_metadata is not None:
+        raise RuntimeError('profiling metadata field already occupied')
+    output.kv_connector_metadata = ProfileMetadata(select_batch(output, []), uuid.uuid4().hex)
+    atomic(Path(control()['output_dir']) / 'scheduler.json', dict(jobs=0, pending_saves=0, wall_time=time.time()))
