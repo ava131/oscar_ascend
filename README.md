@@ -208,6 +208,62 @@ bash scripts/validate_vm.sh
 
 ### Editable offload settings
 
+### External-workload profiling (experimental)
+
+```bash
+bash scripts/profile_serve.sh --variant candidate --enable-prefix-caching \
+  --kv-offload-host-gib 160 --kv-offload-cache-dir /home/kvcache_lxl --decode-steps 30
+```
+
+Run the existing benchmark in another terminal, using the printed service port.
+Append `--rear-cards` for physical devices4–7/port7878. The launcher honors
+`load_async` from `configs/target.json`; the budget flag does not enable async
+loads. File caching uses an isolated child directory when enabled.
+
+Wait for `[oscar-profile] READY`, then run the existing 250-request benchmark
+in another terminal. The launcher waits for 250 terminal request records and
+for requests/transfers to drain, disarms profiling, sends one isolated finalization
+request, verifies all four worker acknowledgements, and shuts down its own service.
+That finalization request is excluded from the cache/MTP report. Do not send other
+traffic to this service during the test. Use `--expected-requests N` for another
+workload size. Retries above N are included if already registered before drain.
+
+After service cleanup and NPU memory release, offline analysis prints
+`OSCAR_PROFILE_SUMMARY_BEGIN` through `OSCAR_PROFILE_SUMMARY_END`. Paste only
+that block; large traces and `profile-report.json` remain on your machine.
+The default report is limited to 80 lines / 16 KiB. For focused follow-up text:
+
+```bash
+python3 -m tools.profile_report /path/to/profile-run --section transfers --rank 0
+python3 -m tools.profile_report /path/to/profile-run --section kernels --rank 0 --top 10
+python3 -m tools.profile_report /path/to/profile-run --section stages --rank 0
+python3 -m tools.profile_report /path/to/profile-run --section host --rank 0
+python3 -m tools.profile_report /path/to/profile-run --section reuse
+# Retry offline SDK export only after confirmed cleanup/resource release:
+python3 -m tools.profile_report /path/to/profile-run --analyze
+```
+
+Collection uses scheduler-coordinated prefill/mixed, decode and load windows,
+two warmup iterations and Level1/PipeUtilization. Decode targets 30 iterations
+with at least 24 requests, capped at 120 recorded iterations. Incomplete windows,
+missing ranks, exports, PMU data and ambiguous stage correlation remain explicit.
+Target/draft stage attribution uses trace correlations, independently of kernel
+families. Host transfer phases include file writes/fsync and may overlap; their
+sums are not device time. File restore bytes of zero do not imply zero file-write
+cost. Rank times are never summed into an end-to-end latency.
+
+`--mode control` runs the same workload without a profiler for an optional
+unprofiled comparison. Profiled benchmark duration includes profiling overhead
+and must not be used as normal throughput. Timeout defaults: 900 seconds waiting
+for traffic, 3600 seconds for workload, 120 seconds for drain/finalization;
+change via `--idle-timeout`, `--workload-timeout`, `--drain-timeout`.
+The launcher uses a private cache namespace/directory, preserving configured
+`load_async`, MTP, native scheduling and file-tier enablement. Existing timer
+scripts and production kernels are unchanged. This implementation has local
+host regression coverage; real NPU capture and performance remain unverified.
+
+### Offload configuration fields
+
 Edit `oscar_kv_offload` in `configs/target.json`, then use the normal candidate
 launch. `enabled` defaults to false; `load_async` defaults to false. Set both
 true for background loading. Synchronous loading waits before model execution;

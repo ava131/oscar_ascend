@@ -469,7 +469,7 @@ def _patch_passive_runner(module: ModuleType) -> None:
 
 
 def _diagnostic_requested():
-    path = os.environ.get("OSCAR_TIMER_CONTROL")
+    path = os.environ.get("OSCAR_PROFILE_CONTROL") or os.environ.get("OSCAR_TIMER_CONTROL")
     return bool(path and Path(path).is_file())
 
 
@@ -479,6 +479,9 @@ def _observer_requested():
 
 def _observer_timer():
     # Installation checked the file once; hot scopes must not stat a file.
+    if os.environ.get("OSCAR_PROFILE_CONTROL"):
+        from . import serving_profile
+        return serving_profile
     if os.environ.get("OSCAR_TIMER_CONTROL"):
         from . import diagnostic_timer
         return diagnostic_timer
@@ -719,7 +722,7 @@ def _patch_graph_evidence(module):
             from .integration.dummy_context import is_native_dummy_run
             if not is_native_dummy_run():
                 device_timing.refresh()
-            if active and not replay and os.environ.get("OSCAR_TIMER_CONTROL") and observer.active():
+            if active and not replay and (os.environ.get("OSCAR_TIMER_CONTROL") or os.environ.get("OSCAR_PROFILE_CONTROL")) and observer.active():
                 observer.note_graph_capture()
             if replay and observer.active():
                 with observer.phase("graph_replay", tokens=getattr(descriptor, "num_tokens", None),

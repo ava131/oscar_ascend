@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_PHASES = ("build-dependencies", "install-plugin", "build-ops", "prepare-rotations")
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, serve=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/target.json")
     parser.add_argument("--plan", action="store_true", help="print commands without installing or touching an NPU")
@@ -187,6 +187,16 @@ def main(argv=None) -> int:
     status["status"] = "serving"
     atomic_json(log_dir / "status.json", status)
     terminal_line("[oscar] build complete; starting formal service in the foreground (no probes)")
+    if serve is not None:
+        try:
+            rc = serve(config, effective_path, env, log_dir)
+            status.update(status="stopped" if rc == 0 else "failed", service_returncode=rc)
+            return rc
+        except BaseException as error:
+            status.update(status="failed", error=str(error))
+            raise
+        finally:
+            atomic_json(log_dir / "status.json", status)
     result = run_phase("serve", serve_command, cwd=ROOT, log_dir=log_dir,
                        timeout=float("inf"), env=env,
                        grace=config["shutdown_timeout_seconds"], heartbeat=60)

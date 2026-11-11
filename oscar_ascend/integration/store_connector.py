@@ -35,6 +35,7 @@ class OscarStoreMetadata(KVConnectorMetadata):
     jobs: tuple[Transfer, ...] = ()
     release_requests: tuple[str, ...] = ()
     batch_id: str | None = None
+    profile: dict | None = None
 
 
 @dataclass
@@ -165,7 +166,13 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
         record("batch_begin", batch_id=batch_id,
                tokens=getattr(scheduler_output, "total_num_scheduled_tokens", None),
                transfers=[job.event_id for job in jobs])
-        return OscarStoreMetadata(jobs, releases, batch_id)
+        profile = None
+        if os.environ.get("OSCAR_PROFILE_CONTROL"):
+            from oscar_ascend.serving_profile import select_batch
+            profile = select_batch(scheduler_output, jobs)
+            from oscar_ascend.serving_profile import scheduler_state
+            scheduler_state(self.scheduler)
+        return OscarStoreMetadata(jobs, releases, batch_id, profile)
 
     def request_finished_all_groups(self, request, block_ids):
         return self.scheduler.finished(request), None
@@ -176,6 +183,9 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             if not isinstance(metadata, OscarStoreWorkerMetadata):
                 raise TypeError("OSCAR connector received incompatible worker receipts")
             self.scheduler.completed(metadata.receipts)
+            if os.environ.get("OSCAR_PROFILE_CONTROL"):
+                from oscar_ascend.serving_profile import scheduler_state
+                scheduler_state(self.scheduler)
 
     def register_kv_caches(self, kv_caches):
         try:

@@ -400,6 +400,9 @@ def install(module, patch):
     def registered(original):
         def wrapped(scheduler, request, *args, **kwargs):
             stats = observer(scheduler)
+            if os.environ.get("OSCAR_PROFILE_CONTROL"):
+                from oscar_ascend.serving_profile import freeze_stats
+                freeze_stats(stats)
             stats.registered(request)
             return original(scheduler, request, *args, **kwargs)
         return wrapped
