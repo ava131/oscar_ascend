@@ -58,8 +58,7 @@ class Writer:
                 continue
             try:
                 line = json.dumps(row, allow_nan=False)
-                if row["event"] in {"SUMMARY", "CONFIGURED"}:
-                    print("[oscar-stats] " + line, flush=True)
+                self.stats.print_record(row)
                 if stream:
                     stream.write(line + "\n")
                     if row["event"] == "SUMMARY":
@@ -105,11 +104,12 @@ def add_mtp(dst, src):
         dst["positions"][i] += value
 
 
-def mtp_rates(counts):
-    q, d, a = (counts[k] for k in ("events", "drafted", "accepted"))
-    return {**counts, "acceptance": a / d if d else None,
-            "mean_acceptance_length": 1 + a / q if q else None,
-            "position_acceptance": [n / q if q else None for n in counts["positions"]]}
+def console_record(row):
+    """Keep raw MTP counters in the journal only; analysis is offline."""
+    if isinstance(row, dict):
+        return {key: console_record(value) for key, value in row.items()
+                if key not in {"mtp", "decode_mtp"}}
+    return row
 
 
 def totals():
@@ -143,7 +143,7 @@ class ServingStats:
     @staticmethod
     def print_record(row):
         if row["event"] in {"SUMMARY", "CONFIGURED"}:
-            print("[oscar-stats] " + json.dumps(row), flush=True)
+            print("[oscar-stats] " + json.dumps(console_record(row), allow_nan=False), flush=True)
 
     def emit(self, event, **fields):
         self.sequence += 1
@@ -293,7 +293,7 @@ class ServingStats:
                   prompt_tokens=rec["prompt"], cached_tokens=cached, remaining_prompt_tokens=remaining,
                   local_tokens=rec["local"], external_tokens=rec["external"],
                   output_tokens=rec["tokens"], ttft_s=ttft, e2e_s=e2e, tpot_s=tpot,
-                  mtp=mtp_rates(rec["mtp"]))
+                  mtp=copy.deepcopy(rec["mtp"]))
 
     def completed(self, output, results, now=None):
         with self.lock:
@@ -336,9 +336,6 @@ class ServingStats:
             for metric in ("ttft", "tpot"):
                 bucket["mean_"+metric+"_s"] = bucket[metric+"_sum_s"]/bucket[metric+"_n"] if bucket[metric+"_n"] else None
             bucket["mean_e2e_s"] = bucket["e2e_sum_s"]/bucket["N"] if bucket["N"] else None
-            bucket["mtp"] = mtp_rates(bucket["mtp"])
-        for name in ("mtp", "decode_mtp"):
-            result[name] = mtp_rates(result[name])
         p, n = result["prompt_tokens"], result["cache_accounted_requests"]
         result["request_reuse_fraction"] = result["reused_requests"]/n if n else None
         result["token_shares"] = {key: result[key]/p if p else None for key in ("local_tokens", "external_tokens", "fresh_tokens")}

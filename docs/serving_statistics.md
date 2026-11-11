@@ -13,8 +13,6 @@ shutdown. Each summary has **interval** and **cumulative** views:
   separately labeled and excluded from this cache-coverage denominator.
 - Decode-only batch count, mean batch size, emitted tokens and host-observed
   schedule-to-result latency. Overlapping async durations are not throughput.
-- Exact MTP accepted/drafted/event/position counts, acceptance and mean acceptance
-  length, including a separate decode-only-batch view.
 - Lookup attempt outcomes explaining save publication delays, load saturation,
   local-only coverage and missing required objects. Attempts are not requests.
 
@@ -31,6 +29,12 @@ records; saturation drops diagnostic records, never blocks inference. Summaries
 report dropped records, persistence errors and unfinished work. Abrupt process
 death can lose the unflushed tail. JSONL files are append-only per run; use
 normal run-log retention. No raw prompts/token IDs are logged.
+
+OSCAR does not print MTP counters or summaries during serving. Raw MTP
+accepted/drafted/event/position counts (including decode-only and request-cohort
+counts) remain in the JSONL journal. Acceptance rates and mean acceptance length
+are calculated only by `tools/analyze_mtp.py`. Native vLLM `SpecDecoding metrics`
+logging is unchanged and remains usable by the standalone baseline analyzer.
 
 MTP configuration remains in `configs/target.json`:
 

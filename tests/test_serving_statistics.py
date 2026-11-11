@@ -96,12 +96,13 @@ def test_structured_mtp_zero_width_and_summary_intervals(tmp_path):
     s.observe_mtp(0,0,3,"missing")
     s.observe_mtp(2,1,3,"missing")
     s.report(force=True)
-    assert rows[-1]["cumulative"]["mtp"]["mean_acceptance_length"]==1.5
+    assert rows[-1]["cumulative"]["mtp"]==dict(events=2, drafted=2, accepted=1, positions=[1,0,0])
     s.report(force=True)
     assert rows[-1]["interval"]["mtp"]["events"]==0
     path=tmp_path/"stats.jsonl"; path.write_text("\n".join(map(json.dumps,rows)))
     report=analyze(path)
     assert report["events"]==2 and report["acceptance"]==.5
+    assert report["mean_acceptance_length"]==1.5
     assert report["position_acceptance"]==[.5,0,0]
 
 
@@ -183,15 +184,27 @@ def test_statistics_only_excludes_inference_callbacks(monkeypatch):
     assert calls==[module]
 
 
-def test_background_persistence_drains_on_shutdown(tmp_path, monkeypatch):
+def test_background_persistence_drains_on_shutdown(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("OSCAR_SERVING_STATS_DIR",str(tmp_path))
     s=ServingStats(background=True)
     s.registered(request())
+    s.observe_mtp(3,2,3,"r")
     s.close()
     rows=[json.loads(x) for x in s.writer.path.read_text().splitlines()]
     assert [r["event"] for r in rows]==["REQUEST_REGISTERED","SUMMARY"]
     assert rows[-1]["incomplete_requests"]==1
     assert not s.writer.thread.is_alive()
+    summary=rows[-1]
+    assert summary["cumulative"]["mtp"]["accepted"]==2
+    assert "acceptance" not in summary["cumulative"]["mtp"]
+    printed=capsys.readouterr().out
+    assert '"mtp"' not in printed and '"decode_mtp"' not in printed
+    assert '"token_shares"' in printed and '"decode_only_batches"' in printed
+    ServingStats.print_record(summary)
+    assert '"mtp"' not in capsys.readouterr().out
+    report=analyze(s.writer.path)
+    assert report["acceptance"]==2/3
+    assert report["mean_acceptance_length"]==3
 
 
 def test_async_overlap_and_stale_request_identity():

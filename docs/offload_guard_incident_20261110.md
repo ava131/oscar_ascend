@@ -24,8 +24,9 @@ routine events are rejected before serialization. History/rotation can omit
 observations, so this report is not a complete run profile. More detailed
 staging/checksum attribution, capture isolation, asynchronous status persistence,
 remain follow-up work. Request/publication/resume correlation and live cache,
-decode and MTP summaries are now provided by the separate host statistics
-journal; see `docs/serving_statistics.md`. Async resume also preserves original
+and decode summaries are now provided by the separate host statistics
+journal; MTP raw counters are saved for offline analysis only. See
+`docs/serving_statistics.md`. Async resume also preserves original
 admission coverage instead of replacing it with zero local/external tokens.
 
 User evidence identifies `oscar_status_guard_kernel_14`, physical NPU6,

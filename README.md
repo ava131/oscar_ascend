@@ -20,6 +20,9 @@ q1 小用例增加线程并不总能提速。
 ## MTP 接受率分析（原生 baseline / OSCAR 通用）
 
 独立脚本 [`tools/analyze_mtp.py`](tools/analyze_mtp.py) 仅依赖 Python 标准库。
+OSCAR 运行时只打印缓存复用和 decode 等统计，不打印 MTP 汇总；MTP 原始计数
+保存在 `statistics/*.jsonl`，接受率与平均接受长度由该独立脚本离线计算。
+原生 vLLM 的 `SpecDecoding metrics` 日志保持不变，仍可用于 baseline 分析。
 在项目根目录执行即可，不需要安装 OSCAR、PyTorch 或连接 NPU，也不需要重新运行 baseline。
 输入使用**服务端日志**，其中应包含 `SpecDecoding metrics:` 及整数 `Accepted` / `Drafted`
 计数；AISBench 的 E2EL/TTFT/TPOT 汇总表不包含这些计数，不能用于推算 MTP 接受率。
