@@ -360,6 +360,16 @@ def test_partial_local_hit_is_not_overwritten_by_external_restore(harness):
     assert not any(state == "WORKING" for state, _ in h.status.events)
 
 
+def test_missing_external_copy_of_local_page_does_not_reject_hit(harness):
+    h = harness
+    job = saved(h)
+    h.transport.missing.add(job.pages[0].rank_key(0))
+    request, load = repeat(h, local=2304)
+    assert load.endpoint == 4608
+    assert len(h.connector.checkpoints) == 1
+    assert job.pages[0].rank_key(0) not in h.transport.lookups[-1]
+
+
 def test_failed_load_never_marks_partial_hybrid_state_as_ready(harness):
     h = harness
     saved(h)

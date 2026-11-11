@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from numbers import Integral
 from typing import Any
+from .offload_diagnostics import observed
 
 
 class OffloadTransportError(RuntimeError):
@@ -139,6 +140,7 @@ class MemcacheTransport:
             _codes([result], 1, "register")
             self._regions[(ptr, size)] = None
 
+    @observed("memcache_exists")
     def exists(self, keys: Sequence[str]) -> tuple[bool, ...]:
         self._require_open()
         names = _keys(keys)
@@ -167,11 +169,13 @@ class MemcacheTransport:
         result = self._call(operation, len(names), method, names, addresses, sizes, direction)
         _codes(result, len(names), operation)
 
+    @observed("memcache_put")
     def put(self, keys: Sequence[str], pointers: Sequence[Sequence[int]],
             lengths: Sequence[Sequence[int]]) -> None:
         """Publish bytes after the connector has synchronized the producer."""
         self._transfer("put", keys, pointers, lengths)
 
+    @observed("memcache_get")
     def get(self, keys: Sequence[str], pointers: Sequence[Sequence[int]],
             lengths: Sequence[Sequence[int]]) -> None:
         """Restore bytes; any missing/evicted/failed object raises."""

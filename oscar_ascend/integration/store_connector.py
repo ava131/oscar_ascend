@@ -225,13 +225,24 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             raise
 
     def _transfer(self, job, event=None):
+        from .offload_diagnostics import context
+        token = context.set(dict(event_id=job.event_id, request_id=job.request_id,
+                                 operation=job.operation, rank=self.rank))
+        try:
+            return self._transfer_impl(job, event)
+        finally:
+            context.reset(token)
+
+    def _transfer_impl(self, job, event=None):
         from .flight_recorder import record
         started = time.monotonic()
         record("transfer_begin", event_id=job.event_id, operation=job.operation, rank=self.rank)
         self.transport.set_device()
         if event is not None:
             # Required producer dependency, not a measurement synchronization.
-            event.synchronize()
+            from .offload_diagnostics import phase
+            with phase("producer_wait"):
+                event.synchronize()
         if job.identity != self.identity:
             raise ValueError("OSCAR transfer identity changed")
         keys, pointers, lengths = [], [], []

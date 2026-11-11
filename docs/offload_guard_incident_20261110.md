@@ -1,5 +1,30 @@
 # Offload scheduling and guard incident, 2026-11-10
 
+## 2026-11-11 diagnostic follow-up
+
+MTP3, asynchronous scheduling/loading and file write-through remain unchanged.
+Lookup now tests only pages needed by the actual restore, retaining GDN state
+and excluding FULL pages already supplied locally. New save observations queue
+behind older pending candidates. Host regressions cover the previously rejected
+partial-local hit. No performance improvement has been measured.
+
+Flight logs now include `offload_phase` host elapsed observations for Memcache
+put/get/existence, producer-event wait, file transfer/put, payload/directory
+fsync and SQLite lock/transaction time. Transfer-worker phases carry the
+original transaction/request/rank, independent of the current runner batch.
+Nested phases overlap: file-put includes staging and persistence, and SQLite
+transaction time includes its body. Do not sum these durations or TP ranks.
+
+```bash
+python3 -m tools.summarize_offload_phases /path/to/run/flight
+```
+
+Recorder writes are batched and unchanged manifests are not rewritten. Capped
+routine events are rejected before serialization. History/rotation can omit
+observations, so this report is not a complete run profile. More detailed
+staging/checksum attribution, capture isolation, asynchronous status persistence,
+and full enqueue/publication/resume correlation remain follow-up work.
+
 User evidence identifies `oscar_status_guard_kernel_14`, physical NPU6,
 PID32218, stream47/task17037, error507035 at07:34:57. HCCL explicitly reports
 that the failing task is not an HCCL task. `_14` does not identify model layer14.

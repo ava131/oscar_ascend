@@ -20,6 +20,8 @@ class Recorder:
         self.warned = False
         self.manifests = {}
         self.manifest_bytes = 0
+        self.dropped = 0
+        self.manifest_saved_bytes = 0
 
     def record(self, event, **fields):
         with self.lock:
@@ -27,6 +29,10 @@ class Recorder:
                 self.batch += 1
                 self.batches.append([[], 0])
             self.sequence += 1
+            current = self.batches[-1]
+            if event not in {"exception", "graph_capture_return"} and (len(current[0]) >= 256 or current[1] >= 65000):
+                self.dropped += 1
+                return
             row = json.dumps(dict(fields, event=event, pid=os.getpid(),
                                   batch=self.batch, sequence=self.sequence,
                                   wall_time=time.time(), monotonic=time.monotonic()),
@@ -59,17 +65,18 @@ class Recorder:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.lock:
                 manifest = "".join(self.manifests.values())
-            if manifest:
+            if manifest and len(manifest.encode()) != self.manifest_saved_bytes:
                 target = self.path.with_suffix(".captures.jsonl")
                 temporary = target.with_suffix(".tmp")
                 temporary.write_text(manifest)
                 temporary.replace(target)
-            for seq, row in rows:
-                if self.path.exists() and self.path.stat().st_size + len(row.encode()) > 8 << 20:
-                    self.path.replace(self.path.with_suffix(".jsonl.1"))
-                with self.path.open("a") as out:
-                    out.write(row)
-                self.saved = seq
+                self.manifest_saved_bytes = len(manifest.encode())
+            chunk = "".join(row for _, row in rows)
+            if self.path.exists() and self.path.stat().st_size + len(chunk.encode()) > 8 << 20:
+                self.path.replace(self.path.with_suffix(".jsonl.1"))
+            with self.path.open("a") as out:
+                out.write(chunk)
+            self.saved = rows[-1][0]
 
     def background(self):
         while True:

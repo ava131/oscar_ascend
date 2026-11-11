@@ -10,6 +10,7 @@ import sqlite3
 import time
 import threading
 from contextlib import contextmanager
+from .offload_diagnostics import phase, observed
 
 CHUNK_BYTES = 64 << 20
 
@@ -47,6 +48,7 @@ class FileCache:
                 db.execute("DELETE FROM leases")
             yield
 
+    @observed("file_transfer_total")
     def transfer(self, key, ranges, operation):
         """Synchronous raw-byte copies; caller retains native page references."""
         import torch
@@ -97,9 +99,11 @@ class FileCache:
     def transaction(self):
         db = sqlite3.connect(self.root / "index.sqlite", timeout=60)
         try:
-            db.execute("BEGIN IMMEDIATE")
-            yield db
-            db.commit()
+            with phase("sqlite_lock_wait"):
+                db.execute("BEGIN IMMEDIATE")
+            with phase("sqlite_transaction"):
+                yield db
+                db.commit()
         except BaseException:
             db.rollback()
             raise
@@ -128,6 +132,7 @@ class FileCache:
         finally:
             db.close()
 
+    @observed("file_put_including_staging")
     def put(self, key, chunks, size):
         group = self.checkpoint(key)
         with self.transaction() as db:
@@ -159,11 +164,13 @@ class FileCache:
                 if count != size:
                     raise ValueError("cache payload length mismatch")
                 out.flush()
-                os.fsync(out.fileno())
+                with phase("file_fsync"):
+                    os.fsync(out.fileno())
             temporary.replace(target)
             directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                os.fsync(directory)
+                with phase("directory_fsync"):
+                    os.fsync(directory)
             finally:
                 os.close(directory)
             with self.transaction() as db:

@@ -65,7 +65,7 @@ class CheckpointScheduler:
         self.coordinator = scheduler.kv_cache_manager.coordinator
         self.pool = self.coordinator.block_pool
 
-    def observe(self, request, computed):
+    def observe(self, request, computed, *, draining=False):
         if not self.ready or request.request_id in self.attempted:
             return
         endpoint = self.policy.terminal_position(request.num_prompt_tokens)
@@ -81,7 +81,8 @@ class CheckpointScheduler:
             self.attempted.add(request.request_id)
             self.pending_saves.pop(request.request_id, None)
             return
-        if any(job.operation == "save" for job in self.jobs.values()):
+        if (any(job.operation == "save" for job in self.jobs.values())
+                or (self.pending_saves and not draining)):
             if request.request_id not in self.pending_saves:
                 if len(self.pending_saves) >= self.native.max_num_running_reqs:
                     self.status.record_counter("save_queue_full")
@@ -137,10 +138,16 @@ class CheckpointScheduler:
                     or prefix_hash(request, endpoint, self.coordinator.hash_block_size) != key_hash):
                 self.status.record_counter("pending_save_invalidated")
                 continue
-            self.observe(request, request.num_computed_tokens)
+            self.observe(request, request.num_computed_tokens, draining=True)
             if any(job.operation == "save" for job in self.jobs.values()):
                 return
             self.status.record_counter("pending_save_not_admitted")
+
+    def required_pages(self, checkpoint, local_tokens):
+        from vllm.v1.kv_cache_interface import MambaSpec
+        return tuple(page for page in checkpoint.pages
+                     if isinstance(self.coordinator.single_type_managers[page.group].kv_cache_spec, MambaSpec)
+                     or (page.logical_index + 1) * self.coordinator.single_type_managers[page.group].block_size > local_tokens)
 
     def lookup(self, request, local_tokens):
         if not self.ready:
@@ -166,7 +173,8 @@ class CheckpointScheduler:
             if sum(job.operation == "load" for job in self.jobs.values()) >= self.MAX_LOADS:
                 self.status.record_counter("load_slots_full")
                 return None, False
-            keys = [page.rank_key(rank) for page in checkpoint.pages for rank in range(self.world_size)]
+            keys = [page.rank_key(rank) for page in self.required_pages(checkpoint, local_tokens)
+                    for rank in range(self.world_size)]
             self._lease_files("select:" + request.request_id, keys)
             present = self.transport.exists(keys)
             if self.files is not None:
@@ -196,7 +204,7 @@ class CheckpointScheduler:
             raise ValueError("offload allocation changed the selected checkpoint")
         from vllm.v1.kv_cache_interface import MambaSpec
         pages = []
-        for page in checkpoint.pages:
+        for page in self.required_pages(checkpoint, local):
             manager = self.coordinator.single_type_managers[page.group]
             if not isinstance(manager.kv_cache_spec, MambaSpec) and (page.logical_index + 1) * manager.block_size <= local:
                 continue  # Never write to shared local-prefix blocks.
