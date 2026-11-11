@@ -314,3 +314,28 @@ minimum of one decode request. Actual reuse remains visible in the report;
 APC enabled does not prove zero hits. Transfer reporting is not applicable.
 Paste the same bounded summary block; traces remain local. Native baseline
 uses observation hooks only. No real NPU validation is claimed by host tests.
+
+### Recover an interrupted offline profile analysis
+
+Do not rerun the benchmark or collect profiles again. Reuse the existing run:
+
+```bash
+python3 -m tools.profile_report /path/to/profile-run --analyze --analysis-timeout 1800 --skip-trace
+```
+
+Complete CSV/trace exports are reused; incomplete exports are regenerated from
+the retained raw data. The timeout applies separately to each capture, not to
+all ranks combined. Progress identifies each capture and its local analysis log.
+Do not run recovery concurrently with an older SDK parser still exporting this
+run. New recovery processes use a run lock and terminate their owned process
+group on timeout; raw files are never deleted by the recovery tool.
+
+`--skip-trace` gives the CSV/kernel and host report without expensive trace stage
+attribution (explicitly marked deferred). Later get full attribution for one rank:
+
+```bash
+python3 -m tools.profile_report /path/to/profile-run --rank 0 --section stages
+```
+
+Rank filtering now applies before parsing, so this does not analyze other ranks.
+No service or model is started by these commands.

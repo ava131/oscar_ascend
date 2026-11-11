@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 
@@ -22,8 +23,9 @@ def read(path, default=None):
         return default
 
 
-def evidence(root):
-    from tools.summarize_timer import parse_csv, _union, _task_key, _exclusive_scopes
+def evidence(root, rank=None, skip_trace=False):
+    from tools.summarize_timer import parse_csv, _union, _task_key
+    from tools.profile_recovery import exclusive_scopes as _exclusive_scopes
     from tools.profile_stages import parse_stages
     root = Path(root)
     captures = root if root.name == 'profiles' else root / 'profiles'
@@ -36,6 +38,9 @@ def evidence(root):
         if not isinstance(raw, dict):
             result['missing'].append(f'unreadable manifest: {path}')
             continue
+        if rank is not None and raw.get('rank') != rank:
+            continue
+        print(f'[profile-report] reading {path.parent}', flush=True)
         missing = []
         recorded = [s for s in raw.get('steps', []) if s.get('recorded')]
         tasks = []
@@ -61,7 +66,9 @@ def evidence(root):
                 missing.append(pattern + ' missing')
         traces = sorted(path.parent.rglob('trace_view.json'))
         stages = defaultdict(float)
-        if len(traces) != 1:
+        if skip_trace:
+            missing.append('trace stage attribution deferred (--skip-trace)')
+        elif len(traces) != 1:
             missing.append(f'expected one trace_view export, found {len(traces)}')
         else:
             for task in parse_stages(traces[0], missing):
@@ -150,8 +157,8 @@ def evidence(root):
     return result
 
 
-def report(root, rank=None, top=10, section='all'):
-    result = evidence(root)
+def report(root, rank=None, top=10, section='all', skip_trace=False):
+    result = evidence(root, rank, skip_trace)
     root = Path(root)
     destination = root.parent if root.name == 'profiles' else root
     destination.mkdir(parents=True, exist_ok=True)
@@ -211,23 +218,22 @@ def main():
     parser.add_argument('--top', type=int, default=10)
     parser.add_argument('--section', choices=['all','kernels','stages','host','transfers','reuse'], default='all')
     parser.add_argument('--analyze', action='store_true')
+    parser.add_argument('--skip-trace', action='store_true', help='fast CSV/host report; stage attribution explicitly deferred')
+    parser.add_argument('--analysis-timeout', type=int, default=1800, help='seconds per raw capture, not for the whole run')
     args = parser.parse_args()
     captures = args.directory if args.directory.name == 'profiles' else args.directory / 'profiles'
     if args.analyze:
         run = read(captures.parent / 'run.json', {})
         if not run.get('lifecycle', {}).get('cleanup_complete') or run.get('resource_release', {}).get('status') != 'passed':
             parser.error('offline SDK analysis requires confirmed owned-service cleanup and NPU memory release')
-        from torch_npu.profiler.profiler import analyse
-        for path in sorted(captures.glob('rank*/**/window.json')):
-            row = read(path, {})
-            if row.get('status') not in ('captured', 'partial'):
-                continue
-            for capture in row.get('captures', []):
-                source = (path.parent / capture).resolve()
-                if not source.is_relative_to(path.parent.resolve()):
-                    raise ValueError('capture path escapes its window')
-                analyse(str(source), max_process_number=2)
-    print(report(args.directory, args.rank, max(1, min(args.top, 20)), args.section))
+        from tools.profile_recovery import resume
+        if args.analysis_timeout <= 0:
+            parser.error('--analysis-timeout must be positive')
+        try:
+            resume(captures, rank=args.rank, timeout=args.analysis_timeout)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f'[profile-analysis] incomplete: {error}; raw data retained; rerun the same command', flush=True)
+    print(report(args.directory, args.rank, max(1, min(args.top, 20)), args.section, args.skip_trace))
 
 
 if __name__ == '__main__':

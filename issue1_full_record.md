@@ -28932,3 +28932,17 @@ capacity and no get/allocation failures. See
 retained prompt-state ownership, host-only flight recorder, transfer changes,
 and remaining evidence limits. These local host regressions are not new
 real-machine success/performance evidence; frozen kernels were not changed.
+
+## 2026-11-11 Offline profiling analysis timeout (profile-15c23a25d101)
+
+User-reported real-machine evidence: the complete offline analysis subprocess
+exceeded 600 seconds; its fallback text report then exceeded 60 seconds and
+raised an uncaught TimeoutExpired. A CANN parser completion message appeared
+after the first timeout. This does not establish capture corruption or identify
+which report operation dominated elapsed time.
+
+Recovery changes: reuse structurally complete exports; bound each SDK export in
+an owned process group; retain raw data; offer trace-free and rank-filtered
+reports; replace quadratic host interval accounting and deduplicate trace scopes.
+Local recovery regressions pass; recovery on these real-machine files remains
+unverified. No new profiling or benchmark run is required for this recovery path.

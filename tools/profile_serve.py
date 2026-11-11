@@ -200,14 +200,14 @@ def main(argv=None):
         if stopped:
             try:
                 subprocess.run([sys.executable, '-m', 'tools.profile_report', str(captures), '--analyze'],
-                               check=True, timeout=600)
+                               check=True)
             except (subprocess.SubprocessError, OSError) as error:
                 print(f'[oscar-profile] analysis incomplete: {error}', flush=True)
                 rc = 1
-                subprocess.run([sys.executable, '-m', 'tools.profile_report', str(captures)], timeout=60)
+                print('[oscar-profile] Raw data retained. Recover with the offline report command above.', flush=True)
         else:
             print('[oscar-profile] analysis deferred: service cleanup not confirmed', flush=True)
-            subprocess.run([sys.executable, '-m', 'tools.profile_report', str(captures)], timeout=60)
+            print('[oscar-profile] Raw data retained; report with --skip-trace after cleanup.', flush=True)
     return rc
 
 

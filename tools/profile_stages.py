@@ -83,6 +83,9 @@ displayTimeUnit changes only Chrome's UI, not the timestamp unit.
                 anchors[key].append(scope)
     correlations = {}
     for key, scopes in anchors.items():
+        # Many launches share one enclosing stage and correlation ID.
+        # Deduplicate identical scopes before containment comparisons.
+        scopes = list({(s["pid"], s["tid"], s["ts"], s["end"], s["name"]): s for s in scopes}.values())
         leaves = [s for s in scopes if not any(t["pid"] == s["pid"] and t["tid"] == s["tid"]
                   and t["ts"] >= s["ts"] and t["end"] <= s["end"] and t["dur"] < s["dur"] for t in scopes)]
         correlations[key] = {_stage(s["name"]) for s in leaves}
