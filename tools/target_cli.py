@@ -22,6 +22,13 @@ def diagnose_guard_enabled(config: dict) -> bool:
 
 
 def serve_argv(config: dict) -> list[str]:
+    speculative = config.get("speculative_config")
+    if (not isinstance(speculative, dict)
+            or type(speculative.get("num_speculative_tokens")) is not int
+            or speculative["num_speculative_tokens"] not in (1, 2, 3)
+            or speculative.get("method") != "qwen3_5_mtp"
+            or speculative.get("enforce_eager") is not True):
+        raise ValueError("speculative_config requires qwen3_5_mtp, depth 1–3 and enforce_eager=true")
     from oscar_ascend.offload_config import normalize_offload_config, offload_enabled
     config = normalize_offload_config(config)
     config = apply_model_options(config)

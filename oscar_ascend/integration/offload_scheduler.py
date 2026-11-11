@@ -195,8 +195,11 @@ class CheckpointScheduler:
         return 0, False
 
     def allocated(self, request, blocks, external_tokens):
+        # Archive #177: async resume has no new lookup; retain admitted coverage.
+        had_lookup = request.request_id in self.lookup_local
         local = self.lookup_local.pop(request.request_id, 0)
-        self.admissions[request.request_id] = (local, external_tokens, request.num_preemptions)
+        if had_lookup:
+            self.admissions[request.request_id] = (local, external_tokens, request.num_preemptions)
         if not external_tokens:
             return
         checkpoint, local = self.selected.pop(request.request_id)
@@ -287,6 +290,14 @@ class CheckpointScheduler:
         if (admission is not None and successful and request.num_preemptions == admission[2]
                 and request.num_computed_tokens >= request.num_prompt_tokens):
             local, external, _ = admission
+            self.status.record_counter("completed_requests")
+            self.status.record_counter("completed_prompt_tokens", request.num_prompt_tokens)
+            if local + external:
+                self.status.record_counter("completed_reuse_requests")
+            if request.num_prompt_tokens - local - external <= 1:
+                self.status.record_counter("completed_logits_only_requests")
+            if local + external >= self.policy.terminal_position(request.num_prompt_tokens):
+                self.status.record_counter("completed_full_checkpoint_requests")
             self.status.record_counter("completed_prefill_tokens", request.num_prompt_tokens - local - external)
             self.status.record_counter("completed_local_prefix_tokens", local)
             if local:

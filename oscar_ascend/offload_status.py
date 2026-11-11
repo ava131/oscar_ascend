@@ -83,6 +83,10 @@ class OffloadStatus:
             now = time.monotonic()
             if not force and now - self._last_summary < 30.0:
                 return False
+            total = self.counters.get("completed_prompt_tokens", 0)
+            requests = self.counters.get("completed_requests", 0)
+            fields["request_reuse_fraction"] = (self.counters.get("completed_reuse_requests", 0) / requests if requests else None)
+            fields["combined_token_reuse_fraction"] = (1 - self.counters.get("completed_prefill_tokens", 0) / total if total else None)
             self.emit("SUMMARY", **fields)
             self._last_summary = now
             return True

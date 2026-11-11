@@ -360,6 +360,8 @@ def _patch_prefix_checkpoint_coordinator(cls):
 def _patch_scheduler(module):
     _patch_prefix_checkpoint_scheduler(module)
     _patch_request_window_scheduler(module)
+    from .integration.serving_stats import install
+    install(module, _patch)
 
 
 def _patch_attention_registration(module: ModuleType) -> None:
@@ -512,6 +514,16 @@ def _patch_mtp_forward(module: ModuleType) -> None:
 
 def _patch_gdn_prefill_classification(module: ModuleType) -> None:
     """#163/#174: preserve prompt state in none/align; GDN kernels stay native."""
+    def boolean_sort(original):
+        def wrapped(tensor):
+            import torch
+            if tensor.dtype == torch.bool:
+                return torch.argsort(tensor.to(torch.float32), stable=True)
+            return original(tensor)
+        return wrapped
+    if hasattr(module, "_stable_argsort_for_npu"):
+        _patch(module, "_stable_argsort_for_npu", boolean_sort)
+
     def retain_prefill(original):
         def wrapped(builder, common_attn_metadata, spec_sequence_masks_cpu, num_accepted_tokens):
             from .integration.prefill_state_contract import keep_prefill_state
