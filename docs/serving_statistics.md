@@ -29,7 +29,7 @@ One completed-request record plus lifecycle/transfer records and periodic
 aggregates are written by a background thread. The queue holds at most4096
 records; saturation drops diagnostic records, never blocks inference. Summaries
 report dropped records, persistence errors and unfinished work. Abrupt process
- death can lose the unflushed tail. JSONL files are append-only per run; use
+death can lose the unflushed tail. JSONL files are append-only per run; use
 normal run-log retention. No raw prompts/token IDs are logged.
 
 MTP configuration remains in `configs/target.json`:
@@ -61,10 +61,10 @@ Native `SpecDecoding metrics` integer counts are interval counts, summed without
 assuming10-second windows. Acceptance is total accepted/total drafted, never an
 average of percentages. Text means and per-position values are rounded window
 observations; aggregate exact mean/positions are unavailable without exact draft
- event counts. The script retains those observations and highlights recent ones.
+event counts. The script retains those observations and highlights recent ones.
 JSONL statistics can also be passed as input: the latest cumulative snapshot per
 run supplies exact event counts, including zero-effective-draft events. Text in
- the same file is not double-counted. Reset segments, duplicate timestamp/identity/
+the same file is not double-counted. Reset segments, duplicate timestamp/identity/
 payload records, malformed lines and partial telemetry are reported. Unidentified
 engine/process fields remain unknown. Logs without timestamps cannot be safely
 deduplicated. No throughput is reconstructed from rounded timestamps.

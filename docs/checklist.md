@@ -208,3 +208,13 @@ hash的只读临时快照提供，references树不改。CANN/timer/数值合同�
 文件预算口径是 payload 1 TiB，索引和文件系统开销另计；仅同 engine session
 复用。详见 docs/host_shm_startup_20261110.md 与
 reports/offload_file_tier_20261110/validation.json。
+
+
+### 2026-11-11 serving statistics delivery
+
+Host-only validation: 229 tests passed for scheduler/cache lifecycle, standalone
+MTP and cache analysis, asynchronous journal shutdown, plugin isolation and
+launch propagation. Live interval/cumulative summaries and async-resume
+accounting are implemented; see `docs/serving_statistics.md`. No new NPU, graph
+replay, quality or end-to-end performance acceptance is claimed. Frozen kernels
+and timer modules were not changed.
