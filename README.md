@@ -17,6 +17,59 @@ q1 小用例增加线程并不总能提速。
 五项 A2 仿真用例及 443 项主机回归已通过，详细来源见上述指南；这些存在后台竞争的本地
 仿真结果不能视为真机性能或 Memcache RDMA / 完整服务验收。
 
+## MTP 接受率分析（原生 baseline / OSCAR 通用）
+
+独立脚本 [`tools/analyze_mtp.py`](tools/analyze_mtp.py) 仅依赖 Python 标准库。
+在项目根目录执行即可，不需要安装 OSCAR、PyTorch 或连接 NPU，也不需要重新运行 baseline。
+输入使用**服务端日志**，其中应包含 `SpecDecoding metrics:` 及整数 `Accepted` / `Drafted`
+计数；AISBench 的 E2EL/TTFT/TPOT 汇总表不包含这些计数，不能用于推算 MTP 接受率。
+
+分析单个 baseline 或 OSCAR 日志：
+
+```bash
+python3 tools/analyze_mtp.py --log /path/to/baseline.log
+python3 tools/analyze_mtp.py --log /path/to/oscar.log --output mtp-oscar.json
+```
+
+比较两次运行，并保存完整分析结果：
+
+```bash
+python3 tools/analyze_mtp.py \
+  --baseline /path/to/baseline.log \
+  --candidate /path/to/oscar.log \
+  --output mtp-comparison.json
+```
+
+命令会直接打印 JSON 摘要；`--output` 可选，指定后还会保存完整采样、来源行号、进程分组和告警。
+请替换示例路径；输出文件的父目录须已存在。尽量使用各自同一轮、覆盖相同负载阶段的完整原始日志，
+并核对模型、MTP 深度、采样参数和请求负载是否一致。
+
+主要字段的含义：
+
+| 字段 | 含义 |
+| --- | --- |
+| `accepted` / `drafted` | 已观测日志范围内的接受 / 草稿 token 总数 |
+| `acceptance` | `sum(accepted) / sum(drafted)`，取值 0–1；不是各窗口百分比的算术平均 |
+| `acceptance_change_percentage_points` | OSCAR 减 baseline 的接受率差，单位为百分点；例如 `-5` 表示下降 5 个百分点 |
+| `recent_native_intervals` | 最近三个原生日志窗口，包括打印的平均接受长度和逐位置接受率 |
+| `mean_acceptance_length` / `position_acceptance` | 有精确草稿事件计数时才给出聚合结果；普通文本日志缺少该计数时为 `null` |
+| `decode_only` | 结构化统计提供的纯 decode 批次 MTP 结果；普通原生日志无法可靠识别时为 `null` |
+| `warnings` / `coverage` | 缺失或异常计数、重复记录、计数重置及覆盖范围说明 |
+
+普通文本中的平均接受长度与逐位置比例经过舍入；工具保留这些窗口观测，不用 `drafted / 3`
+猜测草稿事件数。`null` 表示无法确定，不表示接受率为零。缺少日志的时段不会被补造。
+
+也可以把 OSCAR 自动保存的**单个统计 JSONL 文件**作为输入。启动时打印 `statistics_dir`，
+调度器随后打印 `statistics_file`；将后者的实际路径传给脚本：
+
+```bash
+python3 tools/analyze_mtp.py --log /path/to/run/statistics/process-run.jsonl --output mtp-exact.json
+```
+
+结构化输入按每个运行的最新累计快照计算精确接受长度、逐位置比例和纯 decode 统计；
+同一文件里的原生文本计数不会再次累加。原生 baseline 的已有日志仍可直接分析，无需开启额外插件。
+实时 cache reuse / pure decode 输出和独立缓存分析命令见[服务统计说明](docs/serving_statistics.md)。
+
 ## fe0 精度基准与历史复用实验
 
 用户最新candidate完整耗时约19分钟，8分钟目标尚未达到。本轮已实现q4/q1/C4共用的精确fast unpack候选（位平面布局和FP16 metadata批量转换），CANN编译与官方CPU-debug22/22通过；目标NPU精度/图/净收益仍须短probe。完整方案与边界见[fast unpack](docs/fast_unpack.md)。
