@@ -154,7 +154,7 @@ def test_real_constructor_reports_configuration_mismatch_before_backend_init(
         config.kv_transfer_config.kv_connector_module_path = "other.plugin"
     elif mismatch == "extras":
         config.kv_transfer_config.kv_connector_extra_config = {
-            **config.kv_transfer_config.kv_connector_extra_config, "load_async": False}
+            **config.kv_transfer_config.kv_connector_extra_config, "load_async": True}
     elif mismatch == "parallel":
         config.parallel_config.tensor_parallel_size = 2
     else:
@@ -218,6 +218,7 @@ class Transport:
 
 def worker(module):
     connector = object.__new__(module.OscarAscendStoreConnector)
+    connector.load_async = True
     connector.rank = 2
     connector.identity = "prepared-model-pt"
     connector.status = Status()
@@ -601,3 +602,29 @@ def test_load_submission_remains_nonblocking_with_real_worker(connector_module, 
         item._futures["event-1"][1].result(timeout=5)
     assert item.trace == ["record", "device", "ready", "get"]
     assert item.get_finished(set()) == (set(), {"request-1"})
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_synchronous_load_retains_notifications(connector_module, monkeypatch, fail):
+    from concurrent.futures import ThreadPoolExecutor
+    item = worker(connector_module)
+    item.load_async = False
+    install_events(monkeypatch, item)
+    if fail:
+        def broken(*args):
+            raise RuntimeError("load error")
+        item.transport.get = broken
+    item.bind_connector_metadata(connector_module.OscarStoreMetadata((transfer(),), ("released",)))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        item._load_executor = executor
+        if fail:
+            with pytest.raises(RuntimeError, match="incomplete hybrid state"):
+                item.start_load_kv(NS(attn_metadata={}))
+        else:
+            item.start_load_kv(NS(attn_metadata={}))
+            assert item.trace[-1] == "get"
+    assert not item._futures
+    assert item.get_finished(set()) == ({"released"}, set() if fail else {"request-1"})
+    receipts = item.build_connector_worker_meta().receipts
+    assert len(receipts) == 1 and receipts[0].success is not fail
+    assert item.get_finished(set()) == (set(), set())

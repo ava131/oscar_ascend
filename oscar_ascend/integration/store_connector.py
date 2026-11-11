@@ -10,7 +10,7 @@ Pinned API: vLLM 0fc695f KVConnectorBase_V1/SupportsHMA; vllm-ascend
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 import json
 import os
@@ -102,6 +102,7 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             self.groups = tuple(kv_cache_config.kv_cache_groups)
             self.world_size = parallel.tensor_parallel_size
             extra = transfer["kv_connector_extra_config"]
+            self.load_async = extra["load_async"]
             os.environ["MMC_LOCAL_CONFIG_PATH"] = extra["memcache_config_path"]
             if extra.get("memcache_meta_config_path"):
                 os.environ["MMC_META_CONFIG_PATH"] = extra["memcache_meta_config_path"]
@@ -310,13 +311,18 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             event.record(torch.npu.current_stream())
             record("load_dependency_recorded", rank=self.rank, batch_id=metadata.batch_id,
                    transfers=[job.event_id for job in metadata.jobs if job.operation == "load"])
+        load_ids = []
         for job in metadata.jobs:
             if job.operation == "load":
                 if job.event_id in self._futures:
                     raise RuntimeError("duplicate OSCAR load transaction")
                 self._futures[job.event_id] = (job, self._load_executor.submit(self._transfer, job, event))
+                load_ids.append(job.event_id)
             elif job.operation != "save":
                 raise ValueError("unknown OSCAR transfer operation")
+        if load_ids and not self.load_async:
+            wait([self._futures[key][1] for key in load_ids])
+            self._collect_finished(set(load_ids))
         if forward_context is None or getattr(forward_context, "attn_metadata", None) is None:
             # Native no-forward polling skips wait_for_save. These pages were
             # produced by a previous forward; record its stream dependency now.
@@ -342,9 +348,10 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
                 raise RuntimeError("duplicate OSCAR save transaction")
             self._futures[job.event_id] = (job, self._save_executor.submit(self._transfer, job, event))
 
-    def get_finished(self, finished_req_ids):
+    def _collect_finished(self, event_ids=None):
+        failure = None
         for event_id, (job, future) in tuple(self._futures.items()):
-            if not future.done():
+            if (event_ids is not None and event_id not in event_ids) or not future.done():
                 continue
             del self._futures[event_id]
             try:
@@ -371,7 +378,12 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
                                  event_id=event_id, request_id=job.request_id,
                                  endpoint=job.endpoint, objects=len(job.pages))
                 if job.operation == "load":
-                    raise RuntimeError("OSCAR load failed; incomplete hybrid state cannot run") from error
+                    failure = failure or error
+        if failure is not None:
+            raise RuntimeError("OSCAR load failed; incomplete hybrid state cannot run") from failure
+
+    def get_finished(self, finished_req_ids):
+        self._collect_finished()
         sending, self._releases = self._releases, set()
         receiving, self._receiving = self._receiving, set()
         return sending, receiving

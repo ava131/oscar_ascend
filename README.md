@@ -204,3 +204,25 @@ bash scripts/validate_vm.sh
 默认旋转为论文明确支持的data-free Hadamard，在NPU生成、绑定模型/PR指纹，不能冒充样本校准。严格artifact加载、样本统计和旋转构造API另在 `rotations.py`；缺层不能静默identity，MTP draft采用档案#86的明确identity策略并告警。模型级质量容差仍须在目标实测前定义。
 
 详细状态：[检查清单](docs/checklist.md)、[全局设计](docs/design.md)、[原生接缝](docs/native_integration.md)、[运行时](docs/runtime_implementation.md)、[参考语义](docs/semantics.md)、[算子清单](docs/operator_inventory.md)、[服务探针](docs/service_probe.md)。`references/` 只读且不入新工程Git；目标部署不依赖它，本地完整native源码契约测试需要这些已提供的参考树。
+
+
+### Editable offload settings
+
+Edit `oscar_kv_offload` in `configs/target.json`, then use the normal candidate
+launch. `enabled` defaults to false; `load_async` defaults to false. Set both
+true for background loading. Synchronous loading waits before model execution;
+request admission still uses the existing all-rank receipt barrier. Scheduler
+async mode, MTP and graph settings are independent and unchanged.
+
+`host_pool_gib` is total TP4 RAM (default160GiB, positive multiple of4).
+The launcher generates per-rank profile sizes without modifying source profiles.
+Profile paths override environment variables; null uses the environment or the
+bundled host_shm local profile. Relative profile paths are repository-relative.
+The optional metadata profile and namespace may be null. `file_cache` contains
+absolute directory, capacity_bytes and headroom_bytes (defaults /home/kvcache_lxl,
+1TiB and256GiB); null disables files. Existing CLI budget/directory overrides
+do not change load_async. Dry runs write nothing, and disabled offload performs
+no profile or cache initialization. Settings are reported at startup.
+
+Archive #177: dependency ordering and fatal load errors remain enforced. Host
+regressions do not establish device stability or a performance advantage.

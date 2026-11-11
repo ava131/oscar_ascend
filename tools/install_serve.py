@@ -65,35 +65,20 @@ def main(argv=None) -> int:
         if args.diagnose_trap:
             config["diagnose_guard"] = True
         from oscar_ascend.offload_config import normalize_offload_config, offload_enabled, offload_summary
-        if args.kv_offload_host_gib is not None:
-            from oscar_ascend.offload_config import _read_properties
-            options = dict(config.get("oscar_kv_offload", {}))
-            source = options.get("memcache_config_path") or os.environ.get("MMC_LOCAL_CONFIG_PATH") or str(ROOT / "configs/mmc-local.tp4-host-shm.conf")
-            properties = _read_properties(source)
-            # Archive #176: Memcache 1.2.0 rejects this previously emitted key.
-            # Remove stale copies from supplied profiles without editing originals.
-            properties.pop("ock.mmc.ubs_io.enable", None)
-            properties.update({"ock.mmc.local_service.protocol": "host_shm",
-                               "ock.mmc.local_service.storage.enabled": "false"})
-            options.update(memcache_properties=properties, memcache_config_path=source)
-            options.setdefault("file_cache", {"directory": "/home/kvcache_lxl", "capacity_bytes": 1 << 40,
-                                               "headroom_bytes": 256 << 30})
-            if not args.plan:
-                local = log_dir / "mmc-local.conf"
-                local.write_text("".join(f"{k} = {v}\n" for k, v in properties.items()))
-                options["memcache_config_path"] = str(local)
-            config["oscar_kv_offload"] = options
         if args.kv_offload_cache_dir is not None:
             options = dict(config.get("oscar_kv_offload", {}))
             if args.kv_offload_host_gib is None and not options.get("enabled", False):
                 raise ValueError("--kv-offload-cache-dir requires --kv-offload-host-gib or enabled offload in --config")
-            files = dict(options.get("file_cache", {"capacity_bytes": 1 << 40,
-                                                     "headroom_bytes": 256 << 30}))
+            files = dict(options.get("file_cache") or {"capacity_bytes": 1 << 40,
+                                                     "headroom_bytes": 256 << 30})
             files["directory"] = str(args.kv_offload_cache_dir.expanduser().resolve())
             options["file_cache"] = files
             config["oscar_kv_offload"] = options
         config = normalize_offload_config(config, cli_host_pool_gib=args.kv_offload_host_gib,
                                           prefix_override=args.enable_prefix_caching)
+        if not args.plan:
+            from oscar_ascend.offload_config import materialize_offload_config
+            config = materialize_offload_config(config, log_dir)
         config = variant_config(config, args.variant)
         if args.rear_cards:
             # Explicit user-selected placement, never inherited from a prior

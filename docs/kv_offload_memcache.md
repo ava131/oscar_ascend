@@ -635,3 +635,25 @@ suite. The host protocol tests separately cover GDN bytes and all-rank lifecycle
 A simulator pass therefore supports the tested operator/byte-layout behavior;
 production offload still needs target-device transport and successful external
 reuse evidence from the unchanged service launch (`WORKING`, not merely `READY`).
+
+
+### Editable offload settings
+
+Edit `oscar_kv_offload` in `configs/target.json`, then use the normal candidate
+launch. `enabled` defaults to false; `load_async` defaults to false. Set both
+true for background loading. Synchronous loading waits before model execution;
+request admission still uses the existing all-rank receipt barrier. Scheduler
+async mode, MTP and graph settings are independent and unchanged.
+
+`host_pool_gib` is total TP4 RAM (default160GiB, positive multiple of4).
+The launcher generates per-rank profile sizes without modifying source profiles.
+Profile paths override environment variables; null uses the environment or the
+bundled host_shm local profile. Relative profile paths are repository-relative.
+The optional metadata profile and namespace may be null. `file_cache` contains
+absolute directory, capacity_bytes and headroom_bytes (defaults /home/kvcache_lxl,
+1TiB and256GiB); null disables files. Existing CLI budget/directory overrides
+do not change load_async. Dry runs write nothing, and disabled offload performs
+no profile or cache initialization. Settings are reported at startup.
+
+Archive #177: dependency ordering and fatal load errors remain enforced. Host
+regressions do not establish device stability or a performance advantage.

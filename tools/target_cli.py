@@ -135,10 +135,13 @@ def main(argv=None) -> int:
         import shlex
         print("vllm " + shlex.join(command))
         return 0
-    if config != original:
+    if config != original or offload_enabled(config):
         # Workers consume the same model choice as the native CLI, including
         # direct target_cli overrides. Keep it alive until vLLM exits.
         with tempfile.TemporaryDirectory(prefix="oscar-target-") as directory:
+            from oscar_ascend.offload_config import materialize_offload_config
+            config = materialize_offload_config(config, directory)
+            command = serve_argv(config)
             effective = Path(directory) / "effective-target.json"
             effective.write_text(json.dumps(config, indent=2) + "\n")
             return _run_service(config, effective, command, native=args.native)

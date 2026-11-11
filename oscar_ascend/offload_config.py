@@ -28,12 +28,15 @@ def offload_enabled(config: dict) -> bool:
 
 
 def _path(options: dict, name: str, variable: str, *, required: bool) -> str | None:
-    value = options.get(name, os.environ.get(variable))
+    value = options.get(name) or os.environ.get(variable)
     if value is None and not required:
         return None
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"enabled KV offload requires {name} or {variable}")
-    return str(Path(value).expanduser().resolve())
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parents[1] / path
+    return str(path.resolve())
 
 
 def normalize_offload_config(config: dict, *, cli_host_pool_gib: int | None = None,
@@ -51,6 +54,11 @@ def normalize_offload_config(config: dict, *, cli_host_pool_gib: int | None = No
             raise ValueError("oscar_kv_offload must be an object")
         selected["oscar_kv_offload"] = {**options, "enabled": True,
                                        "host_pool_gib": cli_host_pool_gib}
+    options = selected.get("oscar_kv_offload") or {}
+    if not isinstance(options, dict):
+        raise ValueError("oscar_kv_offload must be an object")
+    if type(options.get("load_async", False)) is not bool:
+        raise ValueError("oscar_kv_offload.load_async must be a boolean")
     enabled = offload_enabled(selected)
     current = selected.get("kv_transfer_config")
     own_connector = isinstance(current, dict) and current.get("kv_connector") == CONNECTOR_NAME
@@ -74,12 +82,14 @@ def normalize_offload_config(config: dict, *, cli_host_pool_gib: int | None = No
     namespace = options.get("namespace")
     if namespace is not None and (not isinstance(namespace, str) or not namespace.strip()):
         raise ValueError("oscar_kv_offload.namespace must be a nonempty string")
+    if not options.get("memcache_config_path") and not os.environ.get("MMC_LOCAL_CONFIG_PATH"):
+        options["memcache_config_path"] = str(Path(__file__).resolve().parents[1] / "configs/mmc-local.tp4-host-shm.conf")
     local_path = _path(options, "memcache_config_path", "MMC_LOCAL_CONFIG_PATH", required=True)
     meta_path = _path(options, "memcache_meta_config_path", "MMC_META_CONFIG_PATH", required=False)
     options["memcache_config_path"] = local_path
     if meta_path is not None:
         options["memcache_meta_config_path"] = meta_path
-    extra = {"backend": "memcache", "use_layerwise": False, "load_async": True,
+    extra = {"backend": "memcache", "use_layerwise": False, "load_async": options.get("load_async", False),
              "save_decode_cache": False, "host_pool_gib_total": budget,
              "host_pool_bytes_per_rank": budget * GIB // tp,
              "memcache_config_path": local_path}
@@ -97,6 +107,12 @@ def normalize_offload_config(config: dict, *, cli_host_pool_gib: int | None = No
         extra["memcache_meta_config_path"] = meta_path
     if namespace is not None:
         extra["namespace"] = namespace
+    properties = dict(options.get("memcache_properties") or _read_properties(local_path))
+    properties.pop("ock.mmc.ubs_io.enable", None)
+    for key in ("ock.mmc.local_service.dram.size", "ock.mmc.local_service.max.dram.size"):
+        properties[key] = str(budget * GIB // tp)
+    options["memcache_properties"] = properties
+    extra["memcache_properties"] = properties
     validate_memcache_config(extra)
     selected["oscar_kv_offload"] = options
     selected["enable_prefix_caching"] = True
@@ -173,7 +189,22 @@ def offload_summary(config: dict) -> dict:
     extra = config["kv_transfer_config"]["kv_connector_extra_config"]
     return {"enabled": True, "state": "CONFIGURED", "backend": "memcache",
             "protocol": validate_memcache_config(extra)["local"]["ock.mmc.local_service.protocol"],
+            "load_async": extra["load_async"],
             "file_cache": extra.get("file_cache"),
             "connector": CONNECTOR_NAME, "host_pool_gib_total": extra["host_pool_gib_total"],
             "host_pool_bytes_per_rank": extra["host_pool_bytes_per_rank"],
             "reuse_verified": False}
+
+
+def materialize_offload_config(config, directory):
+    """Write only launch-owned properties; source profiles remain read-only."""
+    selected = normalize_offload_config(config)
+    if not offload_enabled(selected):
+        return selected
+    options = dict(selected["oscar_kv_offload"])
+    path = Path(directory) / "mmc-local.conf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{key} = {value}\n" for key, value in options["memcache_properties"].items()))
+    options["memcache_config_path"] = str(path.resolve())
+    selected["oscar_kv_offload"] = options
+    return normalize_offload_config(selected)

@@ -73,6 +73,9 @@ def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom
     args = ["--config", str(target), "--log-dir", str(logs),
             "--kv-offload-host-gib", "16", "--plan"]
     cache_dir = tmp_path / "custom cache"
+    if not custom:
+        configured["oscar_kv_offload"]["file_cache"] = dict(directory="/home/kvcache_lxl", capacity_bytes=1 << 40, headroom_bytes=256 << 30)
+        target.write_text(json.dumps(configured))
     if custom:
         args += ["--kv-offload-cache-dir", str(cache_dir)]
     assert install_serve.main(args) == 0
@@ -81,7 +84,7 @@ def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom
     extra = json.loads(argv[argv.index("--kv-transfer-config") + 1])["kv_connector_extra_config"]
     assert extra["file_cache"]["directory"] == (str(cache_dir) if custom else "/home/kvcache_lxl")
     assert extra["file_cache"]["capacity_bytes"] == 1 << 40
-    assert extra["memcache_properties"]["ock.mmc.local_service.protocol"] == "host_shm"
+    assert extra["memcache_properties"]["ock.mmc.local_service.protocol"] == "device_rdma"
     assert "ock.mmc.ubs_io.enable" not in extra["memcache_properties"]
     assert extra["memcache_properties"]["ock.mmc.local_service.storage.enabled"] == "false"
     assert source.read_bytes() == before
@@ -91,8 +94,8 @@ def test_cli_file_profile_plan_is_read_only(configured, tmp_path, capsys, custom
 
 def test_actual_memcache_budget_cannot_exceed_declared_total(configured):
     configured["oscar_kv_offload"]["host_pool_gib"] = 8
-    with pytest.raises(ValueError, match="explicit per-rank budget"):
-        normalize_offload_config(configured)
+    extra = normalize_offload_config(configured)["kv_transfer_config"]["kv_connector_extra_config"]
+    assert extra["memcache_properties"]["ock.mmc.local_service.dram.size"] == str(2 * GIB)
 
 
 @pytest.mark.parametrize("key", ["hbm.size", "max.hbm.size"])
@@ -193,8 +196,8 @@ def test_example_requires_budget_edit_and_plans_with_real_config(configured, tmp
 def test_invalid_ubs_key_fails_before_native_init(configured):
     local = Path(configured["oscar_kv_offload"]["memcache_config_path"])
     local.write_text(local.read_text() + "\nock.mmc.ubs_io.enable=false\n")
-    with pytest.raises(ValueError, match="Remove unsupported Memcache key"):
-        normalize_offload_config(configured)
+    extra = normalize_offload_config(configured)["kv_transfer_config"]["kv_connector_extra_config"]
+    assert "ock.mmc.ubs_io.enable" not in extra["memcache_properties"]
 
 
 def test_generated_local_file_removes_stale_key(configured, tmp_path, monkeypatch):
@@ -214,3 +217,17 @@ def test_generated_local_file_removes_stale_key(configured, tmp_path, monkeypatc
     assert "ock.mmc.ubs_io.enable" not in text
     assert "ock.mmc.local_service.storage.enabled = false" in text
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("mode", [False, True])
+def test_load_mode_reaches_effective_configuration(configured, mode):
+    configured["oscar_kv_offload"]["load_async"] = mode
+    effective = normalize_offload_config(configured)
+    assert effective["kv_transfer_config"]["kv_connector_extra_config"]["load_async"] is mode
+    assert normalize_offload_config(effective) == effective
+
+@pytest.mark.parametrize("mode", [0, 1, "false", None])
+def test_invalid_load_mode(configured, mode):
+    configured["oscar_kv_offload"]["load_async"] = mode
+    with pytest.raises(ValueError, match="load_async"):
+        normalize_offload_config(configured)

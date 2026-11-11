@@ -78,5 +78,18 @@
   "v_clip_ratio": 0.92,
   "phase_timeout_seconds": 1800,
   "shutdown_timeout_seconds": 30,
-  "max_num_batched_tokens": 16384
+  "max_num_batched_tokens": 16384,
+  "oscar_kv_offload": {
+    "enabled": false,
+    "load_async": false,
+    "host_pool_gib": 160,
+    "memcache_config_path": null,
+    "memcache_meta_config_path": null,
+    "namespace": null,
+    "file_cache": {
+      "directory": "/home/kvcache_lxl",
+      "capacity_bytes": 1099511627776,
+      "headroom_bytes": 274877906944
+    }
+  }
 }
