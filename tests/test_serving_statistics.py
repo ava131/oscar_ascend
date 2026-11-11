@@ -199,7 +199,7 @@ def test_background_persistence_drains_on_shutdown(tmp_path, monkeypatch, capsys
     assert "acceptance" not in summary["cumulative"]["mtp"]
     printed=capsys.readouterr().out
     assert '"mtp"' not in printed and '"decode_mtp"' not in printed
-    assert '"token_shares"' in printed and '"decode_only_batches"' in printed
+    assert "cache total:" in printed and "decode batches/" in printed
     ServingStats.print_record(summary)
     assert '"mtp"' not in capsys.readouterr().out
     report=analyze(s.writer.path)
@@ -283,3 +283,37 @@ def test_periodic_interval_is_reset_but_totals_survive():
     now[0]=60; s.report()
     assert rows[-1]["interval"]["mtp"]["accepted"]==0
     assert rows[-1]["cumulative"]["mtp"]["accepted"]==1
+
+
+def test_console_empty_partial_populated_and_immutable(monkeypatch):
+    from copy import deepcopy
+    from oscar_ascend.integration.serving_stats import console_record, totals, cohort
+    empty = dict(event="SUMMARY", cumulative=ServingStats.rendered(totals()),
+                 interval=ServingStats.rendered(totals()), interval_seconds=30, incomplete_requests=0)
+    assert "reuse=0/0 (-)" in console_record(empty)
+    assert "TTFT=- E2E=- TPOT=-" in console_record(empty)
+    assert "local=- external=- fresh=-" in console_record(empty)
+    assert len(console_record({}).splitlines()) == 3
+    total = totals()
+    total.update(requests=120, cache_accounted_requests=100, reused_requests=90,
+                 prompt_tokens=1000, local_tokens=462, external_tokens=238, fresh_tokens=300)
+    full = cohort()
+    full.update(N=18, ttft_n=10, ttft_sum_s=8, e2e_sum_s=429.3, tpot_n=10, tpot_sum_s=.451)
+    total["cohorts"] = {"zero_prompt_compute": full, "logits_only": dict(cohort(), N=7),
+                        "full_checkpoint_with_tail": dict(cohort(), N=90)}
+    row = dict(empty, cumulative=ServingStats.rendered(total), incomplete_requests=27,
+               interval=dict(requests=8, decode_only_batches=145))
+    before = deepcopy(row)
+    calls = []
+    monkeypatch.setattr("builtins.print", lambda *args, **kwargs: calls.append((args, kwargs)))
+    ServingStats.print_record(row)
+    assert len(calls) == 1 and calls[0][1] == {"flush": True}
+    assert calls[0][0][0] == (
+        "[oscar-stats] requests: total=120 (+8/30s) pending=27 | reuse=90/100 (90.0%)\n"
+        "[oscar-stats] cache total: local=46.2% external=23.8% fresh=30.0% | full-hit=18 logits-only=7\n"
+        "[oscar-stats] full-hit total: TTFT=0.80s E2E=23.85s TPOT=45.1ms | decode batches/30s=145")
+    assert row == before
+    for fields in (dict(dropped_records=2), dict(persistence_error="bad\nerror"),
+                   dict(dropped_records=2, persistence_error="bad")):
+        lines = console_record(dict(row, **fields)).splitlines()
+        assert len(lines) == 4 and lines[-1].startswith("[oscar-stats] warning:")

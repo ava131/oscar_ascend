@@ -3,9 +3,29 @@
 Archive #130/#157/#171/#177: host observations do not establish device speed,
 model quality, or that the native ArgSort warning caused the measured regression.
 
-Normal candidate serving automatically prints `[oscar-stats] SUMMARY` every
+Normal candidate serving prints this plain-text block in one call every
 30 seconds (including idle periods after the first request), and on graceful
-shutdown. Each summary has **interval** and **cumulative** views:
+shutdown:
+
+```text
+[oscar-stats] requests: total=120 (+8/30s) pending=27 | reuse=90/100 (90.0%)
+[oscar-stats] cache total: local=46.2% external=23.8% fresh=30.0% | full-hit=18 logits-only=7
+[oscar-stats] full-hit total: TTFT=0.80s E2E=23.85s TPOT=45.1ms | decode batches/30s=145
+```
+
+`total` and reuse are cumulative completed-request statistics; `pending` is
+registered but unfinished requests. `+8/30s` and decode batches use the actual
+elapsed reporting interval (also at shutdown), not a rate extrapolated to30s.
+Reuse divides reused requests by eligible cache-accounted requests, not all
+completed requests. Cache shares all divide by those eligible requests' prompt
+tokens. `full-hit` means **zero prompt tokens computed**; `logits-only` means
+one prompt token computed and is excluded from full-hit counts and timings.
+Full-hit TTFT/E2E/TPOT are cumulative cohort means, each over available samples.
+Unavailable measurements print `-`, percentages one decimal, seconds two,
+and milliseconds one. A single additional warning line reports dropped records
+or persistence failure when present. No ANSI formatting or MTP summary is used.
+
+Full JSONL summaries retain both **interval** and **cumulative** views:
 
 - Completed request cohorts, counts, mean scheduler-observed TTFT/E2E/TPOT.
 - Combined local/external/fresh token shares using one prompt-token denominator,
@@ -18,7 +38,7 @@ shutdown. Each summary has **interval** and **cumulative** views:
 
 `zero_prompt_compute` and `logits_only` (at most one prompt token recomputed)
 are separate from `full_checkpoint_with_tail`. A maximum valid checkpoint can
-still require thousands of prefill tokens. Empty cohorts print N=0/null timings.
+still require thousands of prefill tokens. Empty cohorts print count0 and `-` timings (JSONL retains null).
 Request times are observed by the scheduler, not AISBench or network clients.
 Fully cached requests can still share batches with other requests doing prefill.
 
@@ -47,7 +67,7 @@ MTP configuration remains in `configs/target.json`:
 ```
 
 Depths1/2/3 are configurable; default remains3. The launcher prints the selected
-configuration and the scheduler reports the effective draft depth. Eager here
+configuration and the JSONL CONFIGURED record retains the effective draft depth. Eager here
 applies to drafting; target graph settings remain separate. Fixed historical
 MTP3 timing experiments retain their own restrictions. Host tests are not NPU
 certification of all depths.

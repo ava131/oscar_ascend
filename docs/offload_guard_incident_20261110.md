@@ -97,3 +97,32 @@ recorder bounds/rotation, plugin hooks, guard diagnostics and launcher tests.
 No NPU connection, performance measurement or model-quality acceptance is
 claimed. Pending candidates that finish before their turn cannot be saved;
 the queue does not guarantee a hit-rate improvement for every workload.
+
+
+## Async load destination ordering correction (host-only)
+
+Archive #177 follow-up: before submitting any load jobs in a batch, the worker
+records an event on the current compute stream. The background transfer worker
+sets its device and waits for this event before DRAM get or file restore can
+write a destination. Scheduling stays asynchronous; save finalization after
+MTP, graph settings and the four-rank completion barrier remain unchanged.
+Dependency failure propagates through the existing failed-load receipt and
+fatal load error without restoring bytes. The bounded flight recorder records
+load_dependency_recorded and transfer_dependency_wait/ready/failed with rank
+and transaction identity; destination_wait measures only host wait time.
+
+This closes a source-level ordering gap. It does not establish that the gap
+caused the reported MTP guard failure. Device stability and performance remain
+unverified; no NPU connection or benchmark was run.
+
+Host validation: 263 passed, one pre-existing failure across connector,
+statistics/analyzers, offload scheduler/protocol/files/backend/plugin/config,
+diagnostics/status/roundtrip, flight recorder, serving variants, direct launcher
+and universal BF16 protection tests. The failure is the exact host-extension
+fixture for tools/target_cli.py in test_universal_bf16_regression_protection;
+the current file equals HEAD and the fixture already fails to match HEAD.
+No frozen fixture was relaxed. New tests include a real background executor
+blocked on a synthetic dependency, failure before both restore backends, and
+exact empty/partial/populated terminal output without JSONL mutation.
+Executed with the existing llm_deploy Python and
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 for host-only PyTorch tests.

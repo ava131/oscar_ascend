@@ -71,6 +71,19 @@ python3 tools/analyze_mtp.py --log /path/to/run/statistics/process-run.jsonl --o
 
 结构化输入按每个运行的最新累计快照计算精确接受长度、逐位置比例和纯 decode 统计；
 同一文件里的原生文本计数不会再次累加。原生 baseline 的已有日志仍可直接分析，无需开启额外插件。
+服务每30秒及正常退出时一次打印三行纯文本：
+
+```text
+[oscar-stats] requests: total=120 (+8/30s) pending=27 | reuse=90/100 (90.0%)
+[oscar-stats] cache total: local=46.2% external=23.8% fresh=30.0% | full-hit=18 logits-only=7
+[oscar-stats] full-hit total: TTFT=0.80s E2E=23.85s TPOT=45.1ms | decode batches/30s=145
+```
+
+`total`为累计完成量，`pending`为未完成量；增量和decode批次标注实际区间。
+reuse以可统计缓存覆盖的请求为分母，三种token占比共用这些请求的prompt token总数。
+full-hit仅指零prompt计算，与重算一个token的logits-only分开；耗时为full-hit累计均值。
+缺失测量显示`-`，丢记录或持久化失败时另加一行警告，完整JSONL保持不变。
+
 实时 cache reuse / pure decode 输出和独立缓存分析命令见[服务统计说明](docs/serving_statistics.md)。
 
 ## fe0 精度基准与历史复用实验

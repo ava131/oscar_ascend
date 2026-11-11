@@ -239,10 +239,19 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
         record("transfer_begin", event_id=job.event_id, operation=job.operation, rank=self.rank)
         self.transport.set_device()
         if event is not None:
-            # Required producer dependency, not a measurement synchronization.
+            # Save producer / load destination dependency; worker-only wait.
             from .offload_diagnostics import phase
-            with phase("producer_wait"):
-                event.synchronize()
+            dependency = "destination" if job.operation == "load" else "producer"
+            fields = dict(event_id=job.event_id, operation=job.operation,
+                          rank=self.rank, dependency=dependency)
+            record("transfer_dependency_wait", **fields)
+            try:
+                with phase(dependency + "_wait"):
+                    event.synchronize()
+            except Exception as error:
+                record("transfer_dependency_failed", **fields, reason=str(error)[:512])
+                raise
+            record("transfer_dependency_ready", **fields)
         if job.identity != self.identity:
             raise ValueError("OSCAR transfer identity changed")
         keys, pointers, lengths = [], [], []
@@ -291,11 +300,21 @@ class OscarAscendStoreConnector(KVConnectorBase_V1, SupportsHMA):
             raise RuntimeError("OSCAR checkpoint producer was not finalized after MTP")
         self._step_saves = tuple(job for job in metadata.jobs if job.operation == "save")
         self._releases.update(metadata.release_requests)
+        # Archive #177: recycled destinations may still have queued compute.
+        # Record before submission; never wait on the scheduling thread.
+        event = None
+        if any(job.operation == "load" for job in metadata.jobs):
+            import torch
+            from .flight_recorder import record
+            event = torch.npu.Event()
+            event.record(torch.npu.current_stream())
+            record("load_dependency_recorded", rank=self.rank, batch_id=metadata.batch_id,
+                   transfers=[job.event_id for job in metadata.jobs if job.operation == "load"])
         for job in metadata.jobs:
             if job.operation == "load":
                 if job.event_id in self._futures:
                     raise RuntimeError("duplicate OSCAR load transaction")
-                self._futures[job.event_id] = (job, self._load_executor.submit(self._transfer, job))
+                self._futures[job.event_id] = (job, self._load_executor.submit(self._transfer, job, event))
             elif job.operation != "save":
                 raise ValueError("unknown OSCAR transfer operation")
         if forward_context is None or getattr(forward_context, "attn_metadata", None) is None:

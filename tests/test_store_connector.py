@@ -241,7 +241,7 @@ def worker(module):
 
 def test_file_restore_on_confirmed_dram_miss(connector_module):
     item = worker(connector_module)
-    item.transport.exists = lambda keys: (False,)
+    item.transport.exists = lambda keys: (False,) * len(keys)
     copies = []
     item.files = NS(transfer=lambda key, ranges, operation:
                     copies.append((key, operation)) or sum(r.size_bytes for r in ranges))
@@ -252,7 +252,7 @@ def test_file_restore_on_confirmed_dram_miss(connector_module):
 
 def test_dram_error_does_not_silently_fall_back_to_file(connector_module):
     item = worker(connector_module)
-    item.transport.exists = lambda keys: (True,)
+    item.transport.exists = lambda keys: (True,) * len(keys)
     def fail(*args):
         raise RuntimeError("ambiguous transfer failure")
     item.transport.get = fail
@@ -270,9 +270,10 @@ def transfer(operation="load", event="event-1", **changes):
     return Transfer(**fields)
 
 
-def test_receive_reports_once_only_after_transfer_finishes(connector_module):
+def test_receive_reports_once_only_after_transfer_finishes(connector_module, monkeypatch):
     module = connector_module
     item = worker(module)
+    install_events(monkeypatch, item)
     item.bind_connector_metadata(module.OscarStoreMetadata((transfer(),)))
     item.start_load_kv(NS(attn_metadata={}))
     assert item.get_finished(set()) == (set(), set())
@@ -287,9 +288,10 @@ def test_receive_reports_once_only_after_transfer_finishes(connector_module):
                                      [[1112, 2112], [3176]], [[8, 8], [8]])]
 
 
-def test_failed_load_never_returns_finished_receiving(connector_module):
+def test_failed_load_never_returns_finished_receiving(connector_module, monkeypatch):
     module = connector_module
     item = worker(module)
+    install_events(monkeypatch, item)
 
     def failed(*args):
         raise RuntimeError("GDN object was evicted")
@@ -313,9 +315,10 @@ def test_transfer_namespace_mismatch_fails_before_memcache(connector_module):
     assert item.transport.calls == []
 
 
-def test_inflight_duplicate_receive_is_rejected(connector_module):
+def test_inflight_duplicate_receive_is_rejected(connector_module, monkeypatch):
     module = connector_module
     item = worker(module)
+    install_events(monkeypatch, item)
     item.bind_connector_metadata(module.OscarStoreMetadata((transfer(),)))
     item.start_load_kv(NS(attn_metadata={}))
     with pytest.raises(RuntimeError, match="duplicate OSCAR load"):
@@ -532,3 +535,69 @@ def test_runtime_shared_pool_uses_native_alignment_only_when_offloading(
         assert native_calls == []
         assert ordinary_calls == [(8192, {"dtype": fake_torch.int8, "device": "npu:0"})]
         assert provider._offload_alignment_bytes == 0
+
+
+@pytest.mark.parametrize("file_restore", [False, True])
+@pytest.mark.parametrize("fail", [False, True])
+def test_load_destination_dependency_before_any_restore(connector_module, monkeypatch, file_restore, fail):
+    item = worker(connector_module)
+    from oscar_ascend.integration import flight_recorder
+    records = []
+    monkeypatch.setattr(flight_recorder, "record", lambda event, **kw: records.append((event, kw)))
+    class Event:
+        def record(self, stream):
+            item.trace.append("record")
+        def synchronize(self):
+            item.trace.append("wait")
+            if fail:
+                raise RuntimeError("dependency failed")
+    monkeypatch.setitem(sys.modules, "torch", NS(npu=NS(Event=Event, current_stream=lambda: "compute")))
+    if file_restore:
+        item.transport.exists = lambda keys: [False] * len(keys)
+        item.files = NS(transfer=lambda *args: item.trace.append("file") or 8)
+    item.bind_connector_metadata(connector_module.OscarStoreMetadata((transfer(),)))
+    item.start_load_kv(NS(attn_metadata={}))
+    assert item.trace == ["record"]  # submission never synchronizes
+    assert item.get_finished(set()) == (set(), set())
+    item._load_executor.complete()
+    if fail:
+        with pytest.raises(RuntimeError, match="incomplete hybrid state"):
+            item.get_finished(set())
+        assert item.trace == ["record", "device", "wait"]
+        assert not item.build_connector_worker_meta().receipts[0].success
+        assert records[-1][0] == "transfer_dependency_failed"
+    else:
+        assert item.trace == ["record", "device", "wait"] + (["file", "file"] if file_restore else ["get"])
+        assert item.get_finished(set()) == (set(), {"request-1"})
+        assert any(event == "transfer_dependency_ready" for event, _ in records)
+
+
+def test_load_submission_remains_nonblocking_with_real_worker(connector_module, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    item = worker(connector_module)
+    entered, release = threading.Event(), threading.Event()
+    caller = threading.get_ident()
+    class Event:
+        def record(self, stream):
+            assert threading.get_ident() == caller
+            item.trace.append("record")
+        def synchronize(self):
+            assert threading.get_ident() != caller
+            entered.set()
+            assert release.wait(5)
+            item.trace.append("ready")
+    monkeypatch.setitem(sys.modules, "torch", NS(npu=NS(Event=Event, current_stream=lambda: "compute")))
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        item._load_executor = executor
+        item.bind_connector_metadata(connector_module.OscarStoreMetadata((transfer(),)))
+        try:
+            item.start_load_kv(NS(attn_metadata={}))
+            assert entered.wait(5)
+            assert not item.transport.calls
+            assert item.get_finished(set()) == (set(), set())
+        finally:
+            release.set()
+        item._futures["event-1"][1].result(timeout=5)
+    assert item.trace == ["record", "device", "ready", "get"]
+    assert item.get_finished(set()) == (set(), {"request-1"})

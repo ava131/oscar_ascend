@@ -105,11 +105,37 @@ def add_mtp(dst, src):
 
 
 def console_record(row):
-    """Keep raw MTP counters in the journal only; analysis is offline."""
-    if isinstance(row, dict):
-        return {key: console_record(value) for key, value in row.items()
-                if key not in {"mtp", "decode_mtp"}}
-    return row
+    """Pure terminal projection; full JSONL and offline MTP stay intact."""
+    total, interval = row.get("cumulative", {}), row.get("interval", {})
+    cohorts = total.get("cohorts", {})
+    full = cohorts.get("zero_prompt_compute", {})
+    shares = total.get("token_shares", {})
+
+    def number(value, precision=0, scale=1, suffix=""):
+        return "-" if value is None else f"{value * scale:.{precision}f}{suffix}"
+
+    def count(mapping, key):
+        return number(mapping.get(key))
+
+    duration = number(row.get("interval_seconds"), suffix="s")
+    lines = [
+        f"[oscar-stats] requests: total={count(total, 'requests')} "
+        f"(+{count(interval, 'requests')}/{duration}) pending={count(row, 'incomplete_requests')} | "
+        f"reuse={count(total, 'reused_requests')}/{count(total, 'cache_accounted_requests')} "
+        f"({number(total.get('request_reuse_fraction'), 1, 100, '%')})",
+        "[oscar-stats] cache total: " + " ".join(
+            f"{label}={number(shares.get(key), 1, 100, '%')}"
+            for label, key in (("local", "local_tokens"), ("external", "external_tokens"), ("fresh", "fresh_tokens")))
+        + f" | full-hit={count(full, 'N')} logits-only={count(cohorts.get('logits_only', {}), 'N')}",
+        f"[oscar-stats] full-hit total: TTFT={number(full.get('mean_ttft_s'), 2, suffix='s')} "
+        f"E2E={number(full.get('mean_e2e_s'), 2, suffix='s')} "
+        f"TPOT={number(full.get('mean_tpot_s'), 1, 1000, 'ms')} | "
+        f"decode batches/{duration}={count(interval, 'decode_only_batches')}",
+    ]
+    if row.get("dropped_records") or row.get("persistence_error"):
+        lines.append(f"[oscar-stats] warning: dropped={row.get('dropped_records', 0)} "
+                     f"persistence={'failed' if row.get('persistence_error') else 'ok'}")
+    return "\n".join(lines)
 
 
 def totals():
@@ -142,8 +168,8 @@ class ServingStats:
 
     @staticmethod
     def print_record(row):
-        if row["event"] in {"SUMMARY", "CONFIGURED"}:
-            print("[oscar-stats] " + json.dumps(console_record(row), allow_nan=False), flush=True)
+        if row["event"] == "SUMMARY":
+            print(console_record(row), flush=True)
 
     def emit(self, event, **fields):
         self.sequence += 1
