@@ -317,6 +317,14 @@ uses observation hooks only. No real NPU validation is claimed by host tests.
 
 ### Recover an interrupted offline profile analysis
 
+`profile_serve.sh` now defaults to `--report-mode quick`: automatic offline
+export/report for rank 0 with trace attribution skipped. Capture still runs on
+all ranks; raw data is retained. This reduces initial analysis work without
+changing inference or the benchmark. The initial report is scoped evidence,
+not a full-rank performance conclusion. Pass `--report-mode full` to the launcher
+for automatic analysis of all ranks and traces instead. Either report mode works
+with the offload and accuracy scenes; it is independent of `--mode control`.
+
 Do not rerun the benchmark or collect profiles again. Reuse the existing run:
 
 ```bash

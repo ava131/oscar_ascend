@@ -126,6 +126,8 @@ def main(argv=None):
     parser.add_argument('--decode-steps', type=int, default=30)
     parser.add_argument('--expected-requests', type=int, default=250)
     parser.add_argument('--mode', choices=['profile', 'control'], default='profile')
+    parser.add_argument('--report-mode', choices=['quick', 'full'], default='quick',
+                        help='quick: export/report rank 0 without trace attribution; full: analyze all ranks and traces')
     parser.add_argument('--idle-timeout', type=float, default=900)
     parser.add_argument('--workload-timeout', type=float, default=3600)
     parser.add_argument('--drain-timeout', type=float, default=120)
@@ -193,14 +195,19 @@ def main(argv=None):
         settings['enabled'] = False
         atomic(control, settings)
         os.environ.pop('OSCAR_PROFILE_CONTROL', None)
-        print(f'[oscar-profile] Offline report: python3 -m tools.profile_report {captures} --analyze', flush=True)
+        report_command = [sys.executable, '-m', 'tools.profile_report', str(captures), '--analyze']
+        if args.report_mode == 'quick':
+            report_command += ['--rank', '0', '--skip-trace']
+            print('[oscar-profile] Quick report: rank 0 only; trace attribution deferred. All raw captures retained.', flush=True)
+        import shlex
+        print('[oscar-profile] Offline report: ' + shlex.join(report_command), flush=True)
+        print(f'[oscar-profile] Full follow-up: python3 -m tools.profile_report {shlex.quote(str(captures))} --analyze', flush=True)
         status_path = root / 'run.json'
         status = json.loads(status_path.read_text()) if status_path.exists() else {}
         stopped = status.get('lifecycle', {}).get('cleanup_complete') is True and status.get('resource_release', {}).get('status') == 'passed'
         if stopped:
             try:
-                subprocess.run([sys.executable, '-m', 'tools.profile_report', str(captures), '--analyze'],
-                               check=True)
+                subprocess.run(report_command, check=True)
             except (subprocess.SubprocessError, OSError) as error:
                 print(f'[oscar-profile] analysis incomplete: {error}', flush=True)
                 rc = 1

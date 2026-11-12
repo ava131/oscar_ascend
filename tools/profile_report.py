@@ -164,6 +164,10 @@ def report(root, rank=None, top=10, section='all', skip_trace=False):
     destination.mkdir(parents=True, exist_ok=True)
     (destination / 'profile-report.json').write_text(json.dumps(result, indent=2))
     lines = ['OSCAR_PROFILE_SUMMARY_BEGIN', result['status'] + ': instrumented capture; task sums are not wall time.']
+    if rank is not None:
+        lines.append(f'ANALYSIS_SCOPE rank={rank}; other ranks not analyzed; full-rank conclusions deferred.')
+    if skip_trace:
+        lines.append('ANALYSIS_SCOPE trace processing skipped; target/MTP device attribution deferred.')
     run = result['run']
     lines.append('WORKLOAD ' + json.dumps(run.get('workload', {}), separators=(',', ':')))
     config = run.get('config', {})

@@ -1,4 +1,5 @@
 import json
+import pytest
 from types import SimpleNamespace
 
 from oscar_ascend import serving_profile as profile
@@ -179,3 +180,27 @@ def test_accuracy_single_request_and_transport(tmp_path, monkeypatch):
     for restored in (pickle.loads(pickle.dumps(carrier)), copy.deepcopy(carrier)):
         assert restored == carrier
     assert json.loads((tmp_path/'scheduler.json').read_text())['jobs'] == 0
+
+
+@pytest.mark.parametrize('report_mode, expected', [('quick', ['--rank', '0', '--skip-trace']), ('full', [])])
+def test_launcher_automatic_report_scope(tmp_path, monkeypatch, report_mode, expected):
+    from tools import profile_serve, install_serve
+    config = tmp_path/'config.json'
+    config.write_text(json.dumps({'oscar_kv_offload': {'enabled': True}}))
+    root = tmp_path/'run'
+    calls = []
+    def install(argv, **kwargs):
+        (root/'run.json').write_text(json.dumps({'lifecycle': {'cleanup_complete': True},
+                                              'resource_release': {'status': 'passed'}}))
+        return 0
+    monkeypatch.setattr(install_serve, 'main', install)
+    monkeypatch.setattr(profile_serve.subprocess, 'run', lambda command, **kwargs: calls.append(command))
+    for name in ('OSCAR_PROFILE_CONTROL', 'OSCAR_TIMER_CONTROL', 'OSCAR_PASSIVE_TIMING_CONTROL'):
+        monkeypatch.delenv(name, raising=False)
+    flags = [] if report_mode == 'quick' else ['--report-mode', 'full']
+    assert profile_serve.main(['--config', str(config), '--log-dir', str(root), *flags]) == 0
+    assert len(calls) == 1
+    assert calls[0][4:] == ['--analyze', *expected]
+    control = json.loads((root/'profile-control.json').read_text())
+    assert control['decode_steps'] == 30
+    assert control['enabled'] is False
