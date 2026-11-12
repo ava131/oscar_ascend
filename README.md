@@ -347,3 +347,26 @@ python3 -m tools.profile_report /path/to/profile-run --rank 0 --section stages
 
 Rank filtering now applies before parsing, so this does not analyze other ranks.
 No service or model is started by these commands.
+
+Compare existing baseline and OSCAR exports without collecting another profile:
+
+```bash
+python3 -m tools.profile_report /path/to/oscar-run \
+  --compare-baseline /path/to/baseline-run --rank 0 --skip-trace --top 5
+```
+
+Both sides use the same rank (comparison defaults to rank 0). The bounded text
+report includes kernel call counts, total/mean/p50/p95/max durations and captured
+pipeline counters with units and sample coverage. Full details are saved in
+`/path/to/oscar-run/profile-comparison.json`. Export raw captures separately with
+`--analyze` if needed; comparison itself reuses exports. Omit `--skip-trace` for
+slower exact trace attribution. Unmatched or ambiguous tasks remain unknown;
+stage totals use the CSV task population and include unattributed communication.
+
+Shape summaries expose missing/inconsistent older metadata; they do not prove
+identical contexts. Early windows dominated by decode are not prefill benchmarks.
+Host inclusive elapsed time includes blocking and submission, not just CPU work;
+nested scope coverage can differ between native and OSCAR. Pipeline percentages
+overlap and must not be added. Memory counters absent from the capture cannot be
+recovered offline. These commands neither launch a service nor change serving
+parameters or the launcher's default quick rank-zero analysis.

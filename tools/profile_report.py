@@ -23,6 +23,55 @@ def read(path, default=None):
         return default
 
 
+def reconcile(tasks, traces):
+    from tools.summarize_timer import _join_key, _compatible
+    lookup = defaultdict(list)
+    for row in traces:
+        if (key := _join_key(row)) is not None:
+            lookup[key].append(row)
+    stages = defaultdict(float)
+    matched = 0
+    for row in tasks:
+        matches = [t for t in lookup.get(_join_key(row), []) if _compatible(row, t)]
+        phase = matches[0]['phase'] if len(matches) == 1 else 'unknown'
+        matched += len(matches) == 1
+        stages[phase] += row['duration_ms']
+    return dict(stages), dict(tasks=len(tasks), matched=matched)
+
+
+def kernel_stats(tasks):
+    from tools.summarize_timer import _counter_stats
+    groups = defaultdict(list)
+    for row in tasks:
+        groups[row['name']].append(row)
+    result = {}
+    for name, rows in groups.items():
+        values = sorted(r['duration_ms'] for r in rows)
+        def percentile(q):
+            index = (len(values)-1)*q
+            lo = int(index)
+            return values[lo]+(values[min(lo+1,len(values)-1)]-values[lo])*(index-lo)
+        result[name] = dict(count=len(rows), total_ms=sum(values), mean_ms=sum(values)/len(rows),
+                            p50_ms=percentile(.5), p95_ms=percentile(.95), max_ms=values[-1],
+                            counters=_counter_stats(rows))
+    return result
+
+
+def shapes(steps):
+    buckets = defaultdict(int)
+    fields = defaultdict(list)
+    inconsistent = 0
+    for step in steps:
+        meta = step.get('metadata', {})
+        buckets[meta.get('bucket', 'unknown')] += 1
+        for key in ('request_count', 'context_min', 'context_max', 'scheduled_prompt_tokens', 'scheduled_decode_requests'):
+            if meta.get(key) is not None:
+                fields[key].append(meta[key])
+        inconsistent += bool(meta.get('bucket') == 'decode' and meta.get('scheduled_prompt_requests'))
+    return dict(buckets=dict(buckets), fields={k:dict(min=min(v),max=max(v),samples=len(v)) for k,v in fields.items()},
+                inconsistent_steps=inconsistent, exact_shape_match='unverified')
+
+
 def evidence(root, rank=None, skip_trace=False):
     from tools.summarize_timer import parse_csv, _union, _task_key
     from tools.profile_recovery import exclusive_scopes as _exclusive_scopes
@@ -65,20 +114,25 @@ def evidence(root, rank=None, skip_trace=False):
             if not any(p.stat().st_size > 0 for p in files):
                 missing.append(pattern + ' missing')
         traces = sorted(path.parent.rglob('trace_view.json'))
-        stages = defaultdict(float)
+        trace_tasks = []
         if skip_trace:
             missing.append('trace stage attribution deferred (--skip-trace)')
         elif len(traces) != 1:
             missing.append(f'expected one trace_view export, found {len(traces)}')
         else:
-            for task in parse_stages(traces[0], missing):
-                stages[task['phase']] += task['duration_ms']
+            trace_tasks = parse_stages(traces[0], missing)
+        stages, attribution = reconcile(tasks, trace_tasks)
         if not stages:
             missing.append('no device stage correlation evidence')
         elif stages.get('unknown', 0) > 0:
             missing.append('some device tasks have unknown target/draft attribution')
-        if raw.get('status') != 'captured' or any(s.get('unexpected_graph_capture') or s.get('error') or s.get('dropped_scopes') for s in raw.get('steps', [])):
-            missing.append('capture incomplete, failed, or graph capture contaminated')
+        if raw.get('status') != 'captured':
+            missing.append('capture status: '+str(raw.get('status', 'unknown')))
+        if path.parent.name == 'early' and sum(s.get('metadata', {}).get('bucket') in ('prefill', 'mixed') for s in recorded) < 8:
+            missing.append('early_quota_unmet: mixed window, not clean prefill')
+        for flag in ('unexpected_graph_capture', 'error', 'dropped_scopes'):
+            if any(s.get(flag) for s in raw.get('steps', [])):
+                missing.append(flag)
         kernels, families, host, exclusive = (defaultdict(float) for _ in range(4))
         for task in tasks:
             kernels[task['name']] += task['duration_ms']
@@ -95,7 +149,8 @@ def evidence(root, rank=None, skip_trace=False):
                       decode_steps=sum(s['metadata']['bucket'] == 'decode' and s['metadata'].get('scheduled_decode_requests', 0) >= s.get('min_decode_requests', 24) for s in recorded),
                       task_sum_ms=sum(k['duration_ms'] for k in tasks),
                       busy_union_ms=_union(intervals) if len(devices) <= 1 else None,
-                      kernels=dict(kernels), families=dict(families), stages=dict(stages),
+                      kernels=dict(kernels), kernel_stats=kernel_stats(tasks), shape=shapes(recorded),
+                      attribution=attribution, families=dict(families), stages=dict(stages),
                       host_inclusive_ms=dict(host), host_exclusive_ms=dict(exclusive), missing=missing,
                       setup_ms=raw.get('setup_ms'), finalize_ms=raw.get('finalize_ms'))
         result['windows'].append(window)
@@ -173,7 +228,7 @@ def report(root, rank=None, top=10, section='all', skip_trace=False):
     config = run.get('config', {})
     lines.append('CONFIG ' + json.dumps({k:config.get(k) for k in ('devices', 'max_num_batched_tokens', 'speculative_config')}, separators=(',', ':')))
     offload = config.get('oscar_kv_offload', {})
-    lines.append('OFFLOAD ' + json.dumps({k:offload.get(k) for k in ('load_async', 'host_pool_gib', 'file_cache')}, separators=(',', ':')))
+    lines.append('OFFLOAD ' + json.dumps(dict(enabled=bool(offload.get('enabled')), **({k:offload.get(k) for k in ('load_async', 'host_pool_gib', 'file_cache')} if offload.get('enabled') else {})), separators=(',', ':')))
     if section in ('all', 'reuse') and 'cache' in result:
         cache = result['cache']
         if run.get('scene') == 'accuracy':
@@ -215,9 +270,44 @@ def report(root, rank=None, top=10, section='all', skip_trace=False):
     return '\n'.join(lines).encode()[:15800].decode(errors='ignore')+'\nOSCAR_PROFILE_SUMMARY_END'
 
 
+def compare(candidate, baseline, rank=0, skip_trace=True, top=8):
+    results = {name:evidence(path, rank, skip_trace) for name,path in
+               (('baseline', baseline), ('oscar', candidate))}
+    lines = ['OSCAR_PROFILE_COMPARISON_BEGIN',
+             f'rank={rank}; instrumented task sums, not wall time; exact shapes unverified']
+    for label, result in results.items():
+        for w in result['windows']:
+            lines.append(f"{label} {w['window']} steps={w['steps']} task_ms={w['task_sum_ms']:.3f} busy_ms={w['busy_union_ms']}")
+            lines.append('  SHAPE '+json.dumps(w['shape'], separators=(',', ':')))
+            lines.append('  COVERAGE '+json.dumps(w['missing']))
+            lines.append('  STAGES '+json.dumps(w['stages']))
+            lines.append('  HOST inclusive elapsed (not CPU time) '+json.dumps(w['host_inclusive_ms']))
+            lines.append('  HOST scope coverage '+json.dumps(sorted(w['host_exclusive_ms'])))
+            for name, stats in sorted(w['kernel_stats'].items(), key=lambda item:-item[1]['total_ms'])[:max(1,min(top,10))]:
+                compact = {k:v for k,v in stats.items() if k != 'counters'}
+                lines.append('  '+name+' '+json.dumps(compact, separators=(',', ':')))
+                counters = list(stats['counters'].items())
+                if counters:
+                    lines.append('    PMU '+json.dumps(dict(counters[:4]), separators=(',', ':')))
+                    if len(counters) > 4:
+                        lines.append('    Additional counters retained in profile-comparison.json.')
+    destination = Path(candidate)
+    if destination.name == 'profiles':
+        destination = destination.parent
+    (destination/'profile-comparison.json').write_text(json.dumps(results, indent=2))
+    bounded = []
+    for line in lines:
+        if len(bounded) >= 76 or len(('\n'.join(bounded+[line])).encode()) > 15000:
+            bounded.append('Details omitted; full evidence in profile-comparison.json.')
+            break
+        bounded.append(line)
+    return '\n'.join(bounded)+'\nOSCAR_PROFILE_COMPARISON_END'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--compare-baseline', type=Path, help='compare existing exports at the same rank (default 0)')
     parser.add_argument('--rank', type=int, choices=range(4))
     parser.add_argument('--top', type=int, default=10)
     parser.add_argument('--section', choices=['all','kernels','stages','host','transfers','reuse'], default='all')
@@ -225,6 +315,11 @@ def main():
     parser.add_argument('--skip-trace', action='store_true', help='fast CSV/host report; stage attribution explicitly deferred')
     parser.add_argument('--analysis-timeout', type=int, default=1800, help='seconds per raw capture, not for the whole run')
     args = parser.parse_args()
+    if args.compare_baseline is not None:
+        if args.analyze:
+            parser.error('export each run with --analyze first; comparison reuses existing exports')
+        print(compare(args.directory, args.compare_baseline, 0 if args.rank is None else args.rank, args.skip_trace, args.top))
+        return
     captures = args.directory if args.directory.name == 'profiles' else args.directory / 'profiles'
     if args.analyze:
         run = read(captures.parent / 'run.json', {})
