@@ -178,6 +178,45 @@ def test_bounded_reads_and_ansi():
         list(analysis.relevant_lines(BoundedStream(b"Current exp folder: " + noise)))
 
 
+FAILED_ROUND = (
+    "[2026-11-13 09:27:23,603] [ais_bench] [INFO] Current exp folder: outputs/default/20261113_092706\n"
+    "[2026-11-13 09:34:03,093] [ais_bench] [INFO] Warmup finished Total Count: 1 Success Count: 0 Failed Count: 1\n"
+    "[2026-11-13 09:40:17,387] [ais_bench] [WARNING] Task vllm-api-stream-chat/LongBenchv2: No predictions found.\n"
+)
+
+
+def test_failed_round_excluded_and_later_scores_preserved(tmp_path, capsys):
+    path = tmp_path / "mixed.log"
+    path.write_text(FAILED_ROUND + round_log(1, 40) + FAILED_ROUND)
+    assert analysis.main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err.count("No predictions found (failed round)") == 2
+    with path.with_name("mixed-rounds.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 1 and rows[0]["accuracy"] == "40"
+    assert rows[0]["output_dir"] == "/workspace/outputs/1"
+
+
+def test_failed_only_log_has_no_statistics(tmp_path, capsys):
+    path = tmp_path / "failed.log"
+    path.write_text(FAILED_ROUND)
+    assert analysis.main([str(path)]) == 1
+    captured = capsys.readouterr()
+    assert "No predictions found (failed round)" in captured.err
+    assert "no full-precision LongBenchv2 rounds found" in captured.err
+    assert not list(tmp_path.glob("*.csv"))
+
+
+@pytest.mark.parametrize("score_first", [False, True])
+def test_no_predictions_cannot_hide_conflicting_scores(tmp_path, score_first):
+    header, warning = FAILED_ROUND.split("[2026-11-13 09:40:17,387]", 1)
+    score = "Task m/LongBenchv2: {'accuracy': 20}\n"
+    path = tmp_path / "conflict.log"
+    path.write_text(header + (score + warning if score_first else warning + score))
+    with pytest.raises(ValueError, match="conflicting"):
+        analysis.parse_log(path, lambda _: None)
+
+
 def test_real_six_round_fixture():
     path = Path(__file__).resolve().parents[1] / "logs/bf16_acc_baseline_pc_output4k_20261105.log"
     if not path.exists():

@@ -29076,3 +29076,17 @@ device copy execution count0，包含prefill/decode。OLD/NEW数值臂因此未�
 现同样处理self_attn的output参数，支持keyword及已核实第二位置参数。
 保持真实返回值、输入、stamp与完整性门；不忽略跳过、不改生产数值或PT。
 新增实际attach路径CPU fullgraph多形状/重复调用回归；NPU回放和模型质量仍待用户验证。
+
+## #185 — 2026-11-16 LongBench日志分析将无预测警告误判为分数
+
+用户在sink1024分支分析`oscar_pc_fulllongbenchv2_bench_20261113.log`，报告
+`ERROR: line 40: malformed score or missing Current exp folder`。
+用户随后提供原始节选：2026-11-13 09:27:23已记录Current exp folder；
+09:34:03 warmup唯一请求因Bad Request失败；09:40:17评估输出
+`Task vllm-api-stream-chat/LongBenchv2: No predictions found.`。
+分析器把所有`/LongBenchv2:`行当作分数字典，因而中断整个日志分析。
+现精确识别该无预测事件，将所属轮次明确警告并排除，继续后续轮次；
+全无有效分数时仍非零退出且不生成统计。同轮同时出现分数与无预测事件仍报错，
+不将失败轮次计为0分，不放宽其他格式/数值验证。
+本地验证25 passed、1 skipped（缺本地原始日志fixture）；未连接真机。
+该修复仅处理离线分析器，不修复Bad Request；用户节选未给出服务端拒绝原因。

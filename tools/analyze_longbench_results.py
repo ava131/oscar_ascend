@@ -20,6 +20,7 @@ MARKERS = (b"Current exp folder:", b"/LongBenchv2:", b"write summary to",
            b"Api infer task time elapsed:")
 ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 TASK = re.compile(r"\bTask\s+([^\s]+)/LongBenchv2:\s*(\{.*\})\s*$")
+NO_PREDICTIONS = re.compile(r"\bTask\s+([^\s]+)/LongBenchv2:\s*No predictions found\.\s*$")
 TIMESTAMP = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[,.]\d+)\]")
 TIME_FIELDS = ("started_at", "finished_at", "round_elapsed_seconds", "warmup_started_at",
                "warmup_finished_at", "warmup_seconds", "testing_started_at",
@@ -64,7 +65,8 @@ def parse_log(path, warn):
         if current is None:
             return
         if not current["scores"]:
-            warn(f"line {current['line']}: no full-precision LongBenchv2 score; "
+            reason = current.get("failure") or "no full-precision LongBenchv2 score"
+            warn(f"line {current['line']}: {reason}; "
                  f"excluded {current['output_dir']}")
             return
         identity = current["output_dir"]
@@ -93,9 +95,19 @@ def parse_log(path, warn):
                                **dict.fromkeys(TIME_FIELDS, None))
                 current["started_at"] = timestamp(line)
             elif "/LongBenchv2:" in line:
+                missing = NO_PREDICTIONS.search(line)
+                if missing:
+                    if current is None:
+                        raise ValueError(f"line {number}: missing Current exp folder")
+                    if current["scores"]:
+                        raise ValueError(f"line {number}: conflicting score and no-predictions events in one round")
+                    current["failure"] = f"line {number}: No predictions found (failed round)"
+                    continue
                 match = TASK.search(line)
                 if not match or current is None:
                     raise ValueError(f"line {number}: malformed score or missing Current exp folder")
+                if current.get("failure"):
+                    raise ValueError(f"line {number}: conflicting score and no-predictions events in one round")
                 try:
                     raw = ast.literal_eval(match[2])
                 except (ValueError, SyntaxError) as exc:
