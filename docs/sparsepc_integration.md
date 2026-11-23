@@ -110,6 +110,25 @@ $PYTHON -m pytest -q tests/test_sparsepc_retention.py \
 Result: **95 passed in 2.82 seconds**. These overlap earlier groups and are
 not added together as a unique-test count.
 
+```bash
+$PYTHON -m pytest -q tests/test_sparsepc_plugin.py tests/test_plugin.py \
+  tests/test_prefill_state_contract_hooks.py tests/test_prefix_checkpoint_integration.py \
+  tests/test_prefix_checkpoint_retention.py tests/test_prefix_checkpoint_lifecycle.py \
+  tests/test_prefix_checkpoint_audit.py tests/test_runtime_native.py \
+  tests/test_prefill_state_performance_protection.py
+```
+
+Result: **250 passed in 25.01 seconds** (overlapping focused host tests).
+The broader selection also ran `tests/test_prefill_state_numeric.py` (5 tests)
+and `tests/test_align_prefill_state_contract.py` (13 tests); these **18 tests
+failed because required read-only reference files are absent**:
+
+- `references/vllm-ascend/tests/e2e/nightly/single_node/ops/singlecard_ops/test_recurrent_gated_delta_rule.py`
+- `references/vllm/vllm/v1/attention/backends/utils.py`
+
+Those tests are not recorded as passes and remain an explicit validation gap;
+the reference tree was not altered to bypass them.
+
 ## Acceptance boundary
 
 No NPU connection, hardware build, graph capture/replay, model-quality run or

@@ -269,7 +269,7 @@ def test_install_after_cleanup_recreates_live_retention(monkeypatch, setup):
     assert second.closed
 
 
-def test_actual_native_hash_pool_turnover_and_optional_release(monkeypatch):
+def test_actual_native_hash_pool_turnover_and_optional_release(monkeypatch, capsys):
     from test_prefix_checkpoint_retention import _setup
     from oscar_ascend import plugin
 
@@ -293,8 +293,11 @@ def test_actual_native_hash_pool_turnover_and_optional_release(monkeypatch):
             retention.observe(request, endpoint)
         assert len(retention.requests[request.request_id]) == 3
         assert len(retention.pages) == 9  # Three real GDN groups, three endpoints.
-        hit_before = cache.find_longest_cache_hit(request.block_hashes, 6911)[1]
+        hit_blocks, hit_before = cache.find_longest_cache_hit(request.block_hashes, 6911)
         assert hit_before == 2304  # Native per-group EAGLE trimming remains authoritative.
+        retention.observe_hit(hit_before, hit_blocks)
+        assert retention.retained_hit_count == 1
+        assert "SPARSEPC_HIT checkpoint_tokens=2304" in capsys.readouterr().out
         cache.free(request.request_id)
         retention.release(request.request_id)
         assert cache.block_pool.get_num_free_blocks() == 99
@@ -302,3 +305,27 @@ def test_actual_native_hash_pool_turnover_and_optional_release(monkeypatch):
     finally:
         retention.close()
         plugin.unregister()
+
+
+def test_hit_logging_requires_all_retained_groups_and_is_rate_limited(setup, capsys):
+    retention, request, pool, managers, full = setup(groups=2)
+    hits = [full.req_to_blocks["a"]] + [m.req_to_blocks["a"] for m in managers]
+    retention.observe_hit(16, hits)  # Native hit without sparse ownership.
+    assert retention.retained_hit_count == 0
+    retention.observe(request, 16)
+    retention.observe_hit(0, hits)
+    retention.observe_hit(16, hits[:-1])  # Incomplete recurrent group coverage.
+    replacement = NS(**vars(hits[-1][0]))  # Same id is insufficient.
+    retention.observe_hit(16, hits[:-1] + [[replacement]])
+    assert retention.retained_hit_count == 0
+    assert capsys.readouterr().out == ""
+    for _ in range(101):
+        retention.observe_hit(16, hits)
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 11  # First ten, then the hundredth.
+    assert "retained_hits=100 " in lines[-1]
+    assert retention.retained_hit_count == 101
+    retention.release("a")
+    retention.observe_hit(16, hits)
+    assert retention.retained_hit_count == 101
+    assert capsys.readouterr().out == ""

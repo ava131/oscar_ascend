@@ -35,7 +35,7 @@ def sparsepc_stub(monkeypatch, events):
         def release(self, request_id):
             events.append(("sparse_free", request_id))
 
-        def observe_hit(self, length):
+        def observe_hit(self, length, blocks=None):
             events.append(("sparse_hit", length))
 
         def release_for_pressure(self, required):

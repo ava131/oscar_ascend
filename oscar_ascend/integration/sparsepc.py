@@ -179,14 +179,46 @@ class SparseCheckpointRetention:
         self.pages = OrderedDict()  # block id -> (block, request owners)
         self.requests = {}  # request id -> {position: tuple(block ids)}
         self.closed = False
+        self.retained_hit_count = 0
+        self.positive_lookup_count = 0
 
     @property
     def retained_bytes(self):
         return len(self.pages) * self.geometry.page_bytes
 
-    def observe_hit(self, hit_length):
-        if not self.closed:
-            self.planner.observe(hit_length)
+    def observe_hit(self, hit_length, hit_blocks=None):
+        """Report lookup evidence, not admission or incremental benefit.
+
+        Inspect one returned endpoint per GDN group, never request histories.
+        """
+        if self.closed:
+            return
+        self.planner.observe(hit_length)
+        if hit_length <= 0:
+            return
+        self.positive_lookup_count += 1
+        if hit_blocks is None or hit_length % self.geometry.alignment:
+            return
+        for manager in self.geometry.mamba_managers:
+            gid = manager.kv_cache_group_id
+            index = hit_length // manager.block_size - 1
+            if gid >= len(hit_blocks) or index < 0 or index >= len(hit_blocks[gid]):
+                return
+            block = hit_blocks[gid][index]
+            retained = self.pages.get(block.block_id)
+            if (block.is_null or block.block_hash is None or block.ref_cnt <= 0
+                    or retained is None or retained[0] is not block):
+                return
+        if not self.geometry.mamba_managers:
+            return
+        self.retained_hit_count += 1
+        count = self.retained_hit_count
+        if count <= 10 or count % 100 == 0:
+            print(f"[sparsepc] SPARSEPC_HIT checkpoint_tokens={hit_length} "
+                  f"retained_gdn_groups={len(self.geometry.mamba_managers)} "
+                  f"retained_hits={count} positive_native_lookups={self.positive_lookup_count} "
+                  f"retained_pages={len(self.pages)} retained_bytes={self.retained_bytes} "
+                  "evidence=native_lookup_with_sparse_retention", flush=True)
 
     def _published_block(self, manager, request, position):
         from vllm.v1.core.kv_cache_utils import (

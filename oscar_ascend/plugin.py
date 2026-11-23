@@ -420,7 +420,7 @@ def _patch_sparsepc_coordinator(cls, *, cached=None, freed=None):
             result = original(coordinator, *args, **kwargs)
             retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
             if retention is not None:
-                retention.observe_hit(result[1])
+                retention.observe_hit(result[1], result[0])
             return result
         return wrapped
 

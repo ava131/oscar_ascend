@@ -31,6 +31,15 @@ git pull --ff-only && bash scripts/install_serve.sh --variant candidate
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
+### sparsePC 命中日志
+
+服务终端中的 `[sparsepc] SPARSEPC_HIT checkpoint_tokens=... retained_hits=...`
+表示原生 prefix lookup 返回的该位置所有 GDN 组均对应 sparsePC 当前持有的实际页。
+日志还包含 `positive_native_lookups`、`retained_pages`、`retained_bytes`；计数按 scheduler 实例累计，
+不是唯一请求数。前 10 次命中逐次打印，此后每 100 次打印，避免高频日志影响服务。
+这是带 sparsePC 保留引用的真实 lookup 命中，不证明请求已经执行，也不证明关闭 sparsePC 就不会命中。
+默认 DP 暖机需要 100 次正向原生命中观察，此前不新增稀疏保留；没有 HIT 日志不能单独判定故障。
+
 ## LongBench v2 离线统计：按输入长度分析准确率与无答案回复
 
 使用已完成的 AISBench 日志和对应 `outputs/` 结果，无需重跑 benchmark、启动模型或连接 NPU。脚本从日志自动查找各轮保存的结果，默认按 **4096 token** 分桶，并使用最多 **8 个工作线程**并行分析。
