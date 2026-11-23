@@ -1,5 +1,24 @@
 # OSCAR Ascend 外部适配工程
 
+## 阶段备份：checkpoint（2026-11-23）
+
+`checkpoint` 保存本次 OSCAR 性能开发阶段的已提交代码快照，供后续对照和恢复：
+
+- 来源分支：`codex/oscar-perf-profile`（oscar-perf）。
+- 来源提交：`fb1a507882009f884ea81ae79e213b49d5ded971`（`Add LongBench v2 subset extractor for speed-test JSONL`）。
+- 备份范围：该提交的全部 Git 跟踪文件及历史；本次仅额外更新 README，代码、配置和启动入口与来源提交一致。不包含未跟踪文件、本地数据集、模型权重或生成产物。
+- 此为阶段归档，不新增质量、性能或真机验收结论；下文既有实验与验证边界继续适用。
+
+获取阶段备份（在工作区干净时执行）：
+
+```bash
+git fetch origin checkpoint
+git switch checkpoint
+git pull --ff-only origin checkpoint
+```
+
+若需精确恢复本次来源快照，可使用 `git switch --detach fb1a507882009f884ea81ae79e213b49d5ded971`。
+
 固定优化交付入口：`git pull --ff-only && bash scripts/install_serve.sh --variant candidate`。每轮实现均须同步编译、候选配置和实际算子路由；直启与probe共用`tools/serving_variants.py`候选预设。该直启命令仍不运行测试/probe/AISBench，后四卡只需追加`--rear-cards`。
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
