@@ -133,6 +133,7 @@ def test_probe_only_finishes_after_operator_gate_without_model(monkeypatch, tmp_
     monkeypatch.setattr(observe_serve, "_decode_bundle_gate", lambda *args: seen.append("decode-bundle-gate"))
     monkeypatch.setattr(observe_serve, "_mdl_decode_gate", lambda *args: seen.append("mdl-decode-gate"))
     monkeypatch.setattr(observe_serve, "_current_only_gate", lambda *args: seen.append("current-only-gate"))
+    monkeypatch.setattr(observe_serve, "_prefix_cache_gate", lambda *args: seen.append("prefix-cache-gate"))
     monkeypatch.setattr(observe_serve, "_first_mtp_current_gate", lambda *args: seen.append("first-mtp-current-gate"))
     monkeypatch.setattr(observe_serve, "_mixed_decode_split_gate", lambda *args: seen.append("mixed-decode-split-gate"))
     monkeypatch.setattr(observe_serve, "_q4_diagnostic", lambda *args: seen.append("q4-diagnostic"))
@@ -144,10 +145,10 @@ def test_probe_only_finishes_after_operator_gate_without_model(monkeypatch, tmp_
     assert observe_serve.run(config, logs, "candidate", probe_only=True, diagnose_mixed=diagnose_mixed) == 0
     legacy = ["preflight", "candidate-gates", "fast-unpack-gate", "mixed-optimization-gate", "striped-cache-gate",
                     "mixed-prepare-reuse-gate", "c4-member-pipeline-gate", "c16-l1-reuse-gate",
-                    "decode-bundle-gate", "mdl-decode-gate", "hybrid-l1-decode-gate", "current-only-gate",
+                    "decode-bundle-gate", "mdl-decode-gate", "hybrid-l1-decode-gate", "prefix-cache-gate", "current-only-gate",
                     "first-mtp-current-gate", "mixed-decode-split-gate"]
     correctness=["preflight","bf16-gate","striped-cache-gate","mixed-prepare-reuse-gate",
-                 "current-only-gate","first-mtp-current-gate","mixed-decode-split-gate"]
+                 "prefix-cache-gate","current-only-gate","first-mtp-current-gate","mixed-decode-split-gate"]
     assert seen == (correctness if bf16 else legacy)
     status = json.loads((logs / "status.json").read_text())
     assert status["service_started"] is False

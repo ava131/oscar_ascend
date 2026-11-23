@@ -253,8 +253,14 @@ def test_real_schedule_normal_decode_matches_unpatched_native(native_groups, mon
 
 @pytest.mark.parametrize("name,entry", [("direct", install_serve), ("observe", observe_serve)])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_candidate_entrypoints_keep_frozen_argv_for_both_prefix_modes(name, entry, enabled, capsys):
-    args = ["--variant", "candidate", "--plan"]
+def test_candidate_entrypoints_keep_frozen_argv_for_both_prefix_modes(name, entry, enabled, capsys, tmp_path):
+    # SparsePC explicitly requires APC. Protect the existing OSCAR-only argv
+    # in both native APC modes independently of the combined branch default.
+    config = json.loads((install_serve.ROOT / "configs/target.json").read_text())
+    config["enable_sparsepc"] = False
+    path = tmp_path / "oscar-only.json"
+    path.write_text(json.dumps(config))
+    args = ["--config", str(path), "--variant", "candidate", "--plan"]
     if enabled:
         args.append("--enable-prefix-caching")
     else:

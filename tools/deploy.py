@@ -14,6 +14,7 @@ from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv
 from .model_config import add_model_arguments, apply_model_options
 from .serving_variants import variant_config
+from .serving_features import resolve_features, feature_mode
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +118,59 @@ def _bf16_plan(config_path: Path, log_dir: Path):
     ]
 
 
+def _native_attention_plan(config_path: Path, log_dir: Path):
+    """No OSCAR binary/calibration dependencies when its compute is disabled."""
+    return [
+        ("install-plugin", [sys.executable, "-m", "pip", "install", "--no-deps", "--no-build-isolation", "-e", str(ROOT)]),
+        ("service-probe", [sys.executable, "-m", "tools.service_probe", "--config", str(config_path),
+            "--correctness-only", "--log-dir", str(log_dir / "service-probe"),
+            "--output", str(log_dir / "service-probe-report.json")]),
+    ]
+
+
+def _run_native_attention_deployment(config, config_path, log_dir, status, env) -> int:
+    status.update(performance="not_run_user_requested", validation_mode="native_attention_service_correctness")
+    report_path = log_dir / "service-probe-report.json"
+    report_path.unlink(missing_ok=True)
+    for name, command in _native_attention_plan(config_path, log_dir):
+        result = run_phase(name, command, cwd=ROOT, log_dir=log_dir, env=env,
+            timeout=config["phase_timeout_seconds"], grace=config["shutdown_timeout_seconds"], heartbeat=60)
+        status["phases"].append(asdict(result))
+        atomic_json(log_dir / "status.json", status)
+        if result.returncode or result.timed_out or not result.cleanup_complete:
+            status.update(status="failed", failed_phase=name, returncode=result.returncode or 1)
+            atomic_json(log_dir / "status.json", status)
+            return result.returncode or 1
+    try:
+        report = _report(report_path)
+        if (report.get("status") != "passed" or report.get("resource_release") != "passed"
+                or report.get("server", {}).get("cleanup_complete") is not True
+                or report.get("device_completion") != "real_service_requests_completed"
+                or report.get("mtp", {}).get("status") != "passed"
+                or report.get("enable_oscar") is not False
+                or report.get("enable_sparsepc") is not config["enable_sparsepc"]
+                or report.get("target_config_sha256") != hashlib.sha256(config_path.read_bytes()).hexdigest()):
+            raise RuntimeError("native-attention service requests, MTP, configuration or owned-resource evidence incomplete")
+    except (RuntimeError, OSError, ValueError, TypeError, AttributeError) as error:
+        return _gate_failed(status, log_dir, "service-probe", str(error))
+    status.update(status="probes_passed", service_correctness={"status": "passed", "report": str(report_path)},
+                  graph_acceptance="not_established", sparsepc_acceptance="not_established")
+    atomic_json(log_dir / "status.json", status)
+    from .service_probe import main as service_main
+    command = ["service_probe", "--config", str(config_path), "--serve", "--correctness-only",
+               "--log-dir", str(log_dir / "serve"), "--output", str(log_dir / "serve.json")]
+    try:
+        with _temporary_process_context(env, command):
+            rc = service_main()
+    except BaseException as error:
+        status.update(status="failed", failed_phase="serve", error=f"{type(error).__name__}: {error}")
+        atomic_json(log_dir / "status.json", status)
+        raise
+    status.update(status="stopped" if rc == 0 else "failed", service_returncode=rc)
+    atomic_json(log_dir / "status.json", status)
+    return rc
+
+
 def _run_bf16_deployment(config, config_path, log_dir, status, env) -> int:
     status.update(performance="not_run_user_requested", validation_mode="correctness_only_user_requested")
     digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
@@ -209,8 +263,13 @@ def main(argv=None) -> int:
             atomic_json(log_dir / "status.json", status)
         raise
     effective_path = log_dir / "effective-target.json" if config != original_config else args.config.resolve()
-    bf16 = config.get("experimental_bf16_attention", False) and not args.only
-    stages = _bf16_plan(effective_path, log_dir) if bf16 else plan(args.config, log_dir)
+    features = resolve_features(config)
+    bf16 = features["enable_oscar"] and config.get("experimental_bf16_attention", False) and not args.only
+    native_attention = not features["enable_oscar"] and not args.only
+    if not features["enable_oscar"] and args.only in {"build-ops", "probe-ops", "probe-cv", "prepare-rotations", "native-synthetic"}:
+        raise ValueError(f"--only {args.only} requires enable_oscar=true")
+    stages = (_native_attention_plan(effective_path, log_dir) if native_attention else
+              _bf16_plan(effective_path, log_dir) if bf16 else plan(args.config, log_dir))
     if args.only:
         stages = [x for x in stages + diagnostic_plan(log_dir) if x[0] == args.only]
         if len(stages) != 1:
@@ -223,8 +282,9 @@ def main(argv=None) -> int:
             command[command.index("--config") + 1] = str(effective_path)
     if args.plan:
         print(json.dumps({"stages": stages, "serve": [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)],
+                          **features, "mode": feature_mode(config),
                           "vllm_argv": serve_argv(config), "model_resolution": config["model_resolution"],
-                          "performance": "not_run_user_requested" if bf16 else "legacy_paired_protocol",
+                          "performance": "not_run_user_requested" if bf16 or native_attention else "legacy_paired_protocol",
                           "target_devices": config["devices"], "production_status": "requires_target_probes_and_resource_release"}, indent=2))
         return 0
     # Observation can run without hardware ownership; actual NPU phases require it.
@@ -238,13 +298,19 @@ def main(argv=None) -> int:
     rc = 0
     if effective_path != args.config.resolve():
         atomic_json(effective_path, config)
-    status.update(effective_config=str(effective_path), model_resolution=config["model_resolution"])
+    status.update(effective_config=str(effective_path), model_resolution=config["model_resolution"],
+                  **features, mode=feature_mode(config))
     env["OSCAR_TARGET_CONFIG"]=str(effective_path)
     env["OSCAR_RUN_NPU_TESTS"]="1"
     if not args.only:
         env["OSCAR_TERMINAL_LOG_MODE"] = "compact"
     print(f"[oscar] devices={env.get('ASCEND_RT_VISIBLE_DEVICES', 'diagnostic')} port={config['port']}", flush=True)
     print("[oscar] MODEL_SELECTION " + json.dumps(config["model_resolution"], sort_keys=True), flush=True)
+    if native_attention:
+        try:
+            return _run_native_attention_deployment(config, effective_path, log_dir, status, env)
+        except Exception as error:
+            return _gate_failed(status, log_dir, "native-attention-deployment", f"{type(error).__name__}: {error}")
     if bf16:
         try:
             return _run_bf16_deployment(config, effective_path, log_dir, status, env)

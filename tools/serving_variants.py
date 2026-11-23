@@ -7,6 +7,8 @@ Historical generated whole32K/64K files are normalized without retaining an
 OSCAR scheduling override. No native default is guessed here.
 """
 
+from .serving_features import resolve_features, feature_mode
+
 FEATURE_FLAGS = {
     "c4_resident_kv": "experimental_c4_resident_kv",
     "cluster_lazy_acc_init": "experimental_cluster_lazy_acc_init",
@@ -93,6 +95,11 @@ def variant_config(config: dict, variant: str | None) -> dict:
     if variant not in {None, "baseline", "candidate", "native"}:
         raise ValueError(f"unknown serving variant: {variant}")
     selected = dict(config)
+    selected.update(resolve_features(selected, native=variant == "native"))
+    # OSCAR presets cannot reactivate disabled compute. sparsePC remains an
+    # independent startup choice even when native attention is selected.
+    if not selected["enable_oscar"]:
+        variant = "native"
     # User withdrew the unsuccessful exact-current delivery. A reused
     # generated config must not carry its retired policy into any variant.
     selected.pop('oscar_current_only_policy', None)
@@ -238,9 +245,18 @@ def variant_features(config: dict) -> dict:
 
 def runtime_feature_summary(config: dict, variant: str | None) -> dict:
     """One compact startup line shows the actual effective feature selection."""
+    features = resolve_features(config)
+    if not features["enable_oscar"]:
+        return {"variant": variant, **features, "mode": feature_mode(config),
+                "optimizations": variant_features(config), "attention_backend": "native",
+                "prefix_caching": config.get("enable_prefix_caching", False),
+                "token_budget_source": "native" if config.get("use_native_token_budget", False) else "explicit",
+                "max_num_batched_tokens": config.get("max_num_batched_tokens"),
+                "scheduler_cls": config.get("scheduler_cls"),
+                "devices": config.get("devices"), "port": config.get("port")}
     from oscar_ascend.ops.cv_dispatch import cluster_optimization_mask, official_cv_operator
     cluster_mask = cluster_optimization_mask(config)
-    return {"variant":variant,"optimizations":variant_features(config),
+    return {"variant":variant, **features, "mode": feature_mode(config), "optimizations":variant_features(config),
             "cluster_optimization_mask": cluster_mask,
             **({"cluster_operators": [official_cv_operator(f"attention_cv_official_cluster{size}_out", config)
                                       for size in (4, 16)]}

@@ -17,6 +17,7 @@ import importlib.abc
 import inspect
 import json
 from contextlib import contextmanager
+from contextvars import ContextVar
 import os
 from pathlib import Path
 import sys
@@ -46,6 +47,9 @@ _finder = None
 _enabled = False
 _passive_only = False
 _stats_only = False
+_sparse_only = False
+_sparsepc_enabled = False
+_sparsepc_reservation = ContextVar("oscar_sparsepc_reservation", default=(None, 0))
 _prefix_checkpoint_leases = WeakSet()
 
 
@@ -139,47 +143,10 @@ def _patch_runner(module: ModuleType) -> None:
                 lambda config, raw: original(runner, config, raw))
         return wrapped
 
-    def dummy_run(original):
-        def wrapped(runner, *args, **kwargs):
-            # Native model_runner_v1.py warmup may use ordinary builder.build
-            # with ChunkedPrefill even though every dummy slot is -1. Keep an
-            # exact, nested scope around the original call; the builder marks
-            # dummy_origin without reading slots back from NPU. Import only
-            # when this deferred native seam actually executes (#77/#78).
-            from .integration.dummy_context import native_dummy_run
-            with native_dummy_run():
-                return original(runner, *args, **kwargs)
-        return wrapped
-
     _patch(cls, "get_kv_cache_spec", specs)
     _patch(cls, "_allocate_kv_cache_tensors", allocate)
     _patch(cls, "_reshape_kv_cache_tensors", reshape)
-    _patch(cls, "_dummy_run", dummy_run)
-
-    def classified_dispatch(original):
-        signature = inspect.signature(original)
-
-        def wrapped(runner, *args, **kwargs):
-            from .integration.prefill_state_contract import force_prefill_eager
-            bound = signature.bind(runner, *args, **kwargs)
-            bound.apply_defaults()
-            values = bound.arguments
-            if force_prefill_eager(
-                    runner, values["num_reqs"], values["num_scheduled_tokens_np"],
-                    values["max_num_scheduled_tokens"], values.get("force_uniform_decode")):
-                values["force_eager"] = True
-                if not getattr(runner, "_oscar_prefill_state_logged", False):
-                    cache = getattr(runner, "cache_config", None)
-                    if cache is None:
-                        cache = runner.vllm_config.cache_config
-                    print(f"[oscar] PREFILL_STATE_FIX cache_mode={cache.mamba_cache_mode} "
-                          "route=native_prefill mtp=enabled decode_graph=retained", flush=True)
-                    runner._oscar_prefill_state_logged = True
-            return original(*bound.args, **bound.kwargs)
-        return wrapped
-
-    if hasattr(cls, "_determine_batch_execution_and_padding"):
-        _patch(cls, "_determine_batch_execution_and_padding", classified_dispatch)
+    _patch_prefill_state_runner(module)
 
     # Validate target identity before Attention constructors select rotations;
     # request-window sidecars are sealed after native loading. Registration is light.
@@ -229,6 +196,55 @@ def _patch_runner(module: ModuleType) -> None:
                           ("_update_states", updated)):
         if hasattr(cls, name):
             _patch(cls, name, wrapper)
+    _patch_passive_runner(module)
+
+
+def _patch_prefill_state_runner(module: ModuleType) -> None:
+    """Shared native GDN prompt-state protection; no OSCAR provider needed."""
+    cls = module.NPUModelRunner
+
+    def dummy_run(original):
+        def wrapped(runner, *args, **kwargs):
+            # Native model_runner_v1.py warmup may use ordinary builder.build
+            # with ChunkedPrefill even though every dummy slot is -1. Keep an
+            # exact, nested scope around the original call; the builder marks
+            # dummy_origin without reading slots back from NPU. Import only
+            # when this deferred native seam actually executes (#77/#78).
+            from .integration.dummy_context import native_dummy_run
+            with native_dummy_run():
+                return original(runner, *args, **kwargs)
+        return wrapped
+
+    _patch(cls, "_dummy_run", dummy_run)
+
+    def classified_dispatch(original):
+        signature = inspect.signature(original)
+
+        def wrapped(runner, *args, **kwargs):
+            from .integration.prefill_state_contract import force_prefill_eager
+            bound = signature.bind(runner, *args, **kwargs)
+            bound.apply_defaults()
+            values = bound.arguments
+            if force_prefill_eager(
+                    runner, values["num_reqs"], values["num_scheduled_tokens_np"],
+                    values["max_num_scheduled_tokens"], values.get("force_uniform_decode")):
+                values["force_eager"] = True
+                if not getattr(runner, "_oscar_prefill_state_logged", False):
+                    cache = getattr(runner, "cache_config", None)
+                    if cache is None:
+                        cache = runner.vllm_config.cache_config
+                    print(f"[oscar] PREFILL_STATE_FIX cache_mode={cache.mamba_cache_mode} "
+                          "route=native_prefill mtp=enabled decode_graph=retained", flush=True)
+                    runner._oscar_prefill_state_logged = True
+            return original(*bound.args, **bound.kwargs)
+        return wrapped
+
+    if hasattr(cls, "_determine_batch_execution_and_padding"):
+        _patch(cls, "_determine_batch_execution_and_padding", classified_dispatch)
+
+
+def _patch_sparsepc_runner(module: ModuleType) -> None:
+    _patch_prefill_state_runner(module)
     _patch_passive_runner(module)
 
 
@@ -299,6 +315,8 @@ def _patch_prefix_checkpoint_scheduler(module):
                       "terminal=last_token_and_full_drop low_budget=native_state_blocks "
                       "retention=active_prompt_checkpoint_v1",
                       flush=True)
+            if _sparsepc_enabled:
+                _install_sparsepc_scheduler(scheduler)
             return result
         return wrapped
 
@@ -343,8 +361,117 @@ def _patch_prefix_checkpoint_coordinator(cls):
             return result
         return wrapped
 
-    _patch(cls, "cache_blocks", cached)
-    _patch(cls, "free", freed)
+    if _sparsepc_enabled:
+        _patch_sparsepc_coordinator(cls, cached=cached, freed=freed)
+    else:
+        _patch(cls, "cache_blocks", cached)
+        _patch(cls, "free", freed)
+
+
+def _install_sparsepc_scheduler(scheduler):
+    # Deferred until the actual native cache groups exist. The module performs
+    # geometry validation before retaining any pages; it never imports NPU code.
+    from .integration.sparsepc import install_sparsepc
+    install_sparsepc(scheduler)
+    coordinator = scheduler.kv_cache_manager.coordinator
+    _patch_sparsepc_coordinator(type(coordinator))
+
+
+def _patch_sparsepc_scheduler(module):
+    def initialized(original):
+        def wrapped(scheduler, *args, **kwargs):
+            result = original(scheduler, *args, **kwargs)
+            _install_sparsepc_scheduler(scheduler)
+            return result
+        return wrapped
+    _patch(module.Scheduler, "__init__", initialized)
+    _patch_stats_scheduler(module)
+
+
+def _patch_sparsepc_coordinator(cls, *, cached=None, freed=None):
+    """Compose sparse retention and OSCAR leases in one reversible owner.
+
+    Native lookup and checkpoint publication remain authoritative. Optional
+    references are released before admission decisions, then the native page
+    predictor is recomputed because cached hit reference counts may change.
+    """
+    def observed_cache(original):
+        native = cached(original) if cached is not None else original
+        def wrapped(coordinator, request, num_computed_tokens):
+            result = native(coordinator, request, num_computed_tokens)
+            retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
+            if retention is not None:
+                retention.observe(request, num_computed_tokens)
+            return result
+        return wrapped
+
+    def observed_free(original):
+        native = freed(original) if freed is not None else original
+        def wrapped(coordinator, request_id):
+            result = native(coordinator, request_id)
+            retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
+            if retention is not None:
+                retention.release(request_id)
+            return result
+        return wrapped
+
+    def observed_hit(original):
+        def wrapped(coordinator, *args, **kwargs):
+            result = original(coordinator, *args, **kwargs)
+            retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
+            if retention is not None:
+                retention.observe_hit(result[1])
+            return result
+        return wrapped
+
+    def pressure(original):
+        parameters = tuple(inspect.signature(original).parameters)
+        cap_index = (parameters.index("apply_admission_cap") - 1
+                     if "apply_admission_cap" in parameters else None)
+
+        def wrapped(coordinator, *args, **kwargs):
+            required = original(coordinator, *args, **kwargs)
+            retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
+            owner, reserved = _sparsepc_reservation.get()
+            admission_cap = kwargs.get("apply_admission_cap", (
+                args[cap_index] if cap_index is not None and len(args) > cap_index else False))
+            # Native full-sequence admission uses the raw free count; only
+            # the subsequent step-allocation check subtracts reservations.
+            reserve = reserved if owner is coordinator and not admission_cap else 0
+            if retention is not None and retention.release_for_pressure(required + reserve):
+                required = original(coordinator, *args, **kwargs)
+            return required
+        return wrapped
+
+    _patch(cls, "cache_blocks", observed_cache)
+    _patch(cls, "free", observed_free)
+    _patch(cls, "find_longest_cache_hit", observed_hit)
+    _patch(cls, "get_num_blocks_to_allocate", pressure)
+
+
+def _patch_sparsepc_cache_manager(module):
+    if not _sparsepc_enabled:
+        return
+
+    def allocation(original):
+        parameters = tuple(inspect.signature(original).parameters)
+        if "reserved_blocks" not in parameters:
+            raise OscarHookConflictError("sparsePC requires native reserved_blocks admission")
+        reserved_index = parameters.index("reserved_blocks") - 1
+
+        def wrapped(manager, *args, **kwargs):
+            reserved = kwargs.get("reserved_blocks", (
+                args[reserved_index] if len(args) > reserved_index else 0))
+            if reserved == 0:
+                return original(manager, *args, **kwargs)
+            token = _sparsepc_reservation.set((manager.coordinator, reserved))
+            try:
+                return original(manager, *args, **kwargs)
+            finally:
+                _sparsepc_reservation.reset(token)
+        return wrapped
+
+    _patch(module.KVCacheManager, "allocate_slots", allocation)
 
 
 def _patch_scheduler(module):
@@ -513,7 +640,7 @@ def _patch_mtp_forward(module: ModuleType) -> None:
         return wrapped
     if _observer_requested():
         _patch(cls, "forward", draft_model)
-    if not _passive_only:
+    if not _passive_only and not _sparse_only:
         def compact(original):
             def wrapped(model, *args, **kwargs):
                 provider = require_runtime()
@@ -679,6 +806,7 @@ _callbacks = {
     "vllm_ascend.spec_decode.llm_base_proposer": _patch_mtp_proposer,
     "vllm.model_executor.layers.attention.attention": _patch_attention_registration,
     "vllm.v1.core.sched.scheduler": _patch_scheduler,
+    "vllm.v1.core.kv_cache_manager": _patch_sparsepc_cache_manager,
     "vllm_ascend.ops.triton.reject_sample": _patch_native_greedy_sampling,
     "vllm_ascend.sample.rejection_sampler": _patch_native_greedy_sampling,
     "vllm_ascend.ops.gdn_attn_builder": _patch_gdn_prefill_classification,
@@ -845,6 +973,16 @@ _callbacks["vllm_ascend.worker.worker"] = _patch_internal_profile_rpc
 
 
 def _apply_callback(callback, module: ModuleType) -> None:
+    if _sparse_only:
+        if callback is _patch_scheduler:
+            callback = _patch_sparsepc_scheduler
+        elif callback is _patch_runner:
+            callback = _patch_sparsepc_runner
+        elif callback not in {_patch_gdn_prefill_classification, _patch_graph_evidence,
+                              _patch_mtp_forward, _patch_native_attention,
+                              _patch_native_gdn, _patch_internal_profile_rpc,
+                              _patch_sparsepc_cache_manager}:
+            return
     if _stats_only:
         if callback is not _patch_scheduler:
             return
@@ -924,8 +1062,10 @@ def register() -> None:
     This function imports no torch, torch_npu, vllm, or vllm_ascend module.
     It also performs no operator loading or device initialization.
     """
-    global _enabled, _finder, _stats_only
-    if os.environ.get("OSCAR_ENABLED") != "1":
+    global _enabled, _finder, _stats_only, _sparse_only, _sparsepc_enabled
+    oscar_enabled = os.environ.get("OSCAR_ENABLED") == "1"
+    sparsepc_enabled = os.environ.get("OSCAR_SPARSEPC_ENABLED") == "1"
+    if not oscar_enabled and not sparsepc_enabled:
         # Spawned native TP workers invoke this general-plugin entry point.
         # They must install only observation, never the OSCAR runtime factory.
         if os.environ.get("OSCAR_PROFILE_CONTROL"):
@@ -947,8 +1087,11 @@ def register() -> None:
         return
     if _enabled:
         return
-    from .integration.runtime_api import ensure_default_runtime_factory
-    ensure_default_runtime_factory()
+    if oscar_enabled:
+        from .integration.runtime_api import ensure_default_runtime_factory
+        ensure_default_runtime_factory()
+    _sparse_only = sparsepc_enabled and not oscar_enabled
+    _sparsepc_enabled = sparsepc_enabled
     _enabled = True
     _finder = _NativeSeamFinder()
     sys.meta_path.insert(0, _finder)
@@ -988,13 +1131,16 @@ def register_passive_observer() -> None:
 
 def unregister() -> None:
     """Restore exact original descriptors; refuse to erase another plugin."""
-    global _enabled, _finder, _passive_only, _stats_only
+    global _enabled, _finder, _passive_only, _stats_only, _sparse_only, _sparsepc_enabled
     for patch in _patches:
         if patch.owner.__dict__.get(patch.name) is not patch.replacement:
             raise OscarHookConflictError(f"cannot restore externally changed {patch.owner.__name__}.{patch.name}")
     for leases in _prefix_checkpoint_leases:
         leases.release_all()
     _prefix_checkpoint_leases.clear()
+    sparsepc = sys.modules.get("oscar_ascend.integration.sparsepc")
+    if _sparsepc_enabled and sparsepc is not None:
+        sparsepc.close_sparsepc_all()
     for patch in reversed(_patches):
         if patch.had_own_attribute:
             setattr(patch.owner, patch.name, patch.original)
@@ -1007,6 +1153,8 @@ def unregister() -> None:
     _enabled = False
     _passive_only = False
     _stats_only = False
+    _sparse_only = False
+    _sparsepc_enabled = False
     _clear_loaded_selector_cache()
 
 

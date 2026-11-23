@@ -101,6 +101,7 @@ def calibration_process_env(base=None):
     env = dict(os.environ if base is None else base)
     env["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     env["OSCAR_ENABLED"] = "0"
+    env["OSCAR_SPARSEPC_ENABLED"] = "0"
     env.pop("OSCAR_PASSIVE_TIMING_CONTROL", None)
     env.pop("OSCAR_TRACE_DIR", None)
     return env

@@ -23,6 +23,7 @@ from test_runtime_native import (definitions, native_specs, native_groups,
 @pytest.mark.parametrize("prefix", [None, False, True])
 def test_explicit_prefix_policy_reaches_native_argv_without_budget_override(variant, prefix):
     config = json.loads((install_serve.ROOT / "configs/target.json").read_text())
+    config["enable_sparsepc"] = False  # Exercise OSCAR/native APC independently.
     config.pop("enable_prefix_caching", None)
     if prefix is not None:
         config["enable_prefix_caching"] = prefix
@@ -37,6 +38,7 @@ def test_explicit_prefix_policy_reaches_native_argv_without_budget_override(vari
 
 def test_raw_service_callers_keep_stable_prefix_off_without_variant_normalization():
     config = json.loads((install_serve.ROOT / "configs/target.json").read_text())
+    config["enable_sparsepc"] = False
     assert config["enable_prefix_caching"] is True
     config.pop("enable_prefix_caching")
     assert "--no-enable-prefix-caching" in serve_argv(config)
@@ -66,8 +68,12 @@ def test_prefix_flag_cannot_be_silently_coerced(value):
 @pytest.mark.parametrize("enabled", [True, False])
 def test_both_candidate_entrypoints_expose_the_same_native_switch(entry, enabled, tmp_path, capsys):
     log_dir = tmp_path / "not_created"
+    config = json.loads((install_serve.ROOT / "configs/target.json").read_text())
+    config["enable_sparsepc"] = False
+    path = tmp_path / "oscar-only.json"
+    path.write_text(json.dumps(config))
     switch = "--enable-prefix-caching" if enabled else "--no-enable-prefix-caching"
-    assert entry.main(["--variant", "candidate", "--plan", "--log-dir", str(log_dir), switch]) == 0
+    assert entry.main(["--config", str(path), "--variant", "candidate", "--plan", "--log-dir", str(log_dir), switch]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["runtime_selection"]["prefix_caching"] is enabled
     assert not log_dir.exists()

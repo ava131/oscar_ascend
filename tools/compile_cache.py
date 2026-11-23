@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from .serving_features import resolve_features, feature_mode
 
 SCHEMA = "oscar-compile-v1"
 # These settings are read by the orchestration helpers, never by model execution.
@@ -113,10 +114,12 @@ def select_compile_cache(config: dict, *, native: bool,
     """
     env = os.environ if env is None else env
     package = _package_root() if source_root is None else Path(source_root).resolve()
-    identity = {"schema": SCHEMA, "mode": "native" if native else "oscar",
+    features = resolve_features(config, native=native)
+    identity = {"schema": SCHEMA, "mode": feature_mode(config, native=native),
                 "c16_armed": bool(env.get("OSCAR_C16_BREAKDOWN_DIR")),
                 "config": _config_identity(config), "versions": _versions(),
-                "source": _sources(package), "build": _build_identity(package, env)}
+                "source": _sources(package),
+                "build": _build_identity(package, env) if features["enable_oscar"] else {"status": "disabled"}}
     key = _digest(_json_bytes(identity))
     current = env.get("VLLM_CACHE_ROOT")
     if current and current == env.get("OSCAR_COMPILE_CACHE_ROOT") and env.get("OSCAR_COMPILE_CACHE_BASE"):

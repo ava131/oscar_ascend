@@ -29,7 +29,7 @@ def test_every_entrypoint_uses_same_model_controls(tmp_path, capsys, entry):
     assert argv[argv.index("--quantization") + 1] == "ascend"
     assert argv[argv.index("--dtype") + 1] == "bfloat16"
     assert argv[argv.index("--max-num-batched-tokens") + 1] == "16384"
-    assert "--no-enable-prefix-caching" in argv and "--scheduler-cls" not in argv
+    assert "--enable-prefix-caching" in argv and "--scheduler-cls" not in argv
     assert not (tmp_path / "unused").exists()
 
 

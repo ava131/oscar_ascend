@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 from .model_config import add_model_arguments, apply_model_options, resolve_mamba_cache_dtypes
+from .serving_features import resolve_features, feature_mode
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +23,7 @@ def diagnose_guard_enabled(config: dict) -> bool:
 
 
 def serve_argv(config: dict) -> list[str]:
+    resolve_features(config)
     speculative = config.get("speculative_config")
     if (not isinstance(speculative, dict)
             or type(speculative.get("num_speculative_tokens")) is not int
@@ -83,8 +85,9 @@ def serve_argv(config: dict) -> list[str]:
     return args
 
 
-def target_env(config: dict, base: dict[str, str] | None = None) -> dict[str, str]:
+def target_env(config: dict, base: dict[str, str] | None = None, *, native: bool = False) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
+    features = resolve_features(config, native=native)
     if config.get("experimental_bf16_attention",False) and not diagnose_guard_enabled(config):
         # User paused performance work. A stale inherited observer control
         # must not install NPU Event sampling in a normal BF16 service.
@@ -95,7 +98,8 @@ def target_env(config: dict, base: dict[str, str] | None = None) -> dict[str, st
     if not isinstance(devices, list) or len(devices) != 4 or len(set(devices)) != 4 or any(type(x) is not int or x < 0 for x in devices):
         raise ValueError("configs/target.json devices must contain the four physical NPU IDs selected for this task")
     env["ASCEND_RT_VISIBLE_DEVICES"] = ",".join(map(str, devices))
-    env["OSCAR_ENABLED"] = "1"
+    env["OSCAR_ENABLED"] = "1" if features["enable_oscar"] else "0"
+    env["OSCAR_SPARSEPC_ENABLED"] = "1" if features["enable_sparsepc"] else "0"
     plugins = [p.strip() for p in env.get("VLLM_PLUGINS", "").split(",") if p.strip()]
     # With no allowlist vLLM loads every registered plugin. Do not accidentally exclude Ascend.
     if plugins:
@@ -115,6 +119,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     original = json.loads(args.config.read_text())
     config = apply_model_options(original, args, require_model=not args.print_command)
+    config.update(resolve_features(config, native=args.native))
     command = serve_argv(config)
     if args.print_command:
         import shlex
@@ -132,7 +137,8 @@ def main(argv=None) -> int:
 
 def _run_service(config: dict, config_path: Path, command: list[str], *, native: bool) -> int:
     from .startup_threads import serving_env, THREAD_ENV
-    env = serving_env(target_env(config))
+    features = resolve_features(config, native=native)
+    env = serving_env(target_env(config, native=native))
     for key in THREAD_ENV:
         os.environ.pop(key, None)
     print("[oscar] SERVING_THREADS native_default=1", flush=True)
@@ -141,6 +147,7 @@ def _run_service(config: dict, config_path: Path, command: list[str], *, native:
     from .compile_cache import select_compile_cache
     cache = select_compile_cache(config, native=native, env=env)
     print("[oscar] COMPILE_CACHE " + json.dumps(cache, separators=(",", ":")), flush=True)
+    print("[oscar] SERVING_FEATURES " + json.dumps({**features, "mode": feature_mode(config, native=native)}, separators=(",", ":")), flush=True)
     if "OSCAR_PASSIVE_TIMING_CONTROL" not in env:
         os.environ.pop("OSCAR_PASSIVE_TIMING_CONTROL",None)
     os.environ.update(env)
@@ -159,8 +166,9 @@ def _run_service(config: dict, config_path: Path, command: list[str], *, native:
     else:
         from oscar_ascend.plugin import register
         register()
-        from oscar_ascend.integration.runtime_api import require_runtime
-        require_runtime().assert_ready()
+        if features["enable_oscar"]:
+            from oscar_ascend.integration.runtime_api import require_runtime
+            require_runtime().assert_ready()
     import torch
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "1")))
     # Same order as the engine, archive #28/#78.

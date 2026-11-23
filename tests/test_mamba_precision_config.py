@@ -51,7 +51,7 @@ def checkpoint(tmp_path, name="model", *, state="float32", quantized=False, nest
 
 def config_for(model, **overrides):
     config = json.loads((install_serve.ROOT / "configs/target.json").read_text())
-    config.update(model=str(model), quantization_mode="auto")
+    config.update(model=str(model), quantization_mode="auto", enable_sparsepc=False)
     config.update(overrides)
     return config
 
@@ -244,7 +244,7 @@ def test_standalone_rotation_entry_resolves_auto_before_profile_without_rewritin
     seen = []
     monkeypatch.setattr(prepare_rotations.os, "environ", dict(prepare_rotations.os.environ))
 
-    def prepare_double(selected, *, config_path, output, import_pair):
+    def prepare_double(selected, *, config_path, output, import_pair, workers):
         # This is the same raw file that the isolated collect() entry parses.
         capture_config = apply_model_options(
             json.loads(config_path.read_text()), require_model=True)

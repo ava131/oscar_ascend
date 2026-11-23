@@ -259,10 +259,12 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     lifecycle = {} if lifecycle is None else lifecycle
     trace_dir = log_dir / f"trace-{uuid.uuid4().hex}"
     trace_dir.mkdir()
-    environment = target_env(config)
+    from .serving_features import resolve_features, feature_mode
+    features = resolve_features(config, native=native)
+    environment = target_env(config, native=native)
     environment["OSCAR_TRACE_DIR"] = str(trace_dir)
     environment["OSCAR_TARGET_CONFIG"] = str(Path(config_path).resolve())
-    if not native and config.get("diagnostic_device_timing") is True:
+    if features["enable_oscar"] and config.get("diagnostic_device_timing") is True:
         environment["OSCAR_DEVICE_TIMING_CONTROL"] = str(trace_dir / "device-timing-control.json")
     else:
         environment.pop("OSCAR_DEVICE_TIMING_CONTROL", None)
@@ -282,7 +284,8 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     process = None
     ownership = None
     lifecycle.update(status="starting", command=command, variant="native" if native else "oscar",
-                     target_argv=serve_argv(config),
+                     **features, mode=feature_mode(config, native=native),
+                     target_argv=serve_argv({**config, **features}),
                      log=str(log), trace_dir=str(trace_dir), cleanup_complete=False,
                      debug_sync=environment.get("OSCAR_DEBUG_SYNC", "0").lower() in {"1", "true"})
     print(f"[oscar] worker checkpoints debug_sync={lifecycle['debug_sync']} trace={trace_dir}", flush=True)
@@ -897,7 +900,11 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
 
     try:
         config = json.loads(config_path.read_text())
-        correctness_only = correctness_only or config.get("experimental_bf16_attention", False)
+        from .serving_features import resolve_features, feature_mode
+        features = resolve_features(config)
+        report.update(**features, serving_mode=feature_mode(config))
+        correctness_only = (correctness_only or config.get("experimental_bf16_attention", False)
+                            or not features["enable_oscar"])
         if correctness_only:
             report.update(validation_mode="correctness_only_user_requested",
                           performance="not_run_user_requested",
@@ -968,9 +975,13 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
                 server.check_alive()
                 time.sleep(0.2)
             records = read_telemetry(server.trace_dir)
-            report["telemetry"] = evaluate_telemetry(records, tensor_parallel_size=4, expected_layers=expected_layers)
+            if features["enable_oscar"]:
+                report["telemetry"] = evaluate_telemetry(records, tensor_parallel_size=4, expected_layers=expected_layers)
+            else:
+                report["telemetry"] = {"status": "not_applicable", "reason": "OSCAR compute is disabled"}
+                report["scope"] = "native_attention_service_requests_mtp_not_graph_or_sparsepc_acceptance"
             atomic_json(log_dir / "telemetry_records.json", records)
-            if report["mtp"]["status"] != "passed" or report["telemetry"]["status"] != "passed":
+            if report["mtp"]["status"] != "passed" or (features["enable_oscar"] and report["telemetry"]["status"] != "passed"):
                 raise ServiceProbeError("HTTP completed, but mandatory TP4/FULL/graph/MTP evidence did not pass")
             report["device_completion"] = "real_service_requests_completed"
             if not serve and not correctness_only:
