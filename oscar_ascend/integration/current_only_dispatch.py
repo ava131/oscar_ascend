@@ -20,6 +20,7 @@ from .guard_diag import run_status_guard
 from .metadata import slice_window_map
 from .runtime_api import OscarReadinessError
 from ..timing import phase
+from ..runtime_evidence import record_dispatch, NATIVE_FIA
 
 
 def dispatch_current_suffix(impl, layer, query, key, value, kv_cache, metadata,
@@ -137,4 +138,7 @@ def dispatch_current_suffix(impl, layer, query, key, value, kv_cache, metadata,
         if official_math:
             from .official_math import guard_final_output
             guard_final_output(ops,state,fresh)
+    record_dispatch(impl.provider, metadata, operator=NATIVE_FIA,
+                    route="current_only", layer=layer.layer_name, tokens=fresh,
+                    stage=fields["stage"], fresh_tokens=fresh, prefix_tokens=cut)
     return output

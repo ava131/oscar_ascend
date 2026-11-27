@@ -27,6 +27,7 @@ from .prepare_reuse import (can_reuse_prepare, invalidate_prepare_reuse,
                             remember_prepared, reused_slots)
 from .runtime_api import OscarReadinessError, require_runtime
 from ..telemetry import emit_once, emit_throttled
+from ..runtime_evidence import record_dispatch, NATIVE_FIA
 from ..timing import phase
 from ..ops.cv_dispatch import CLUSTER_CV_OPS, select_cv_op
 
@@ -363,6 +364,10 @@ class OscarAttentionImpl(AttentionImpl):
                 from .official_math import guard_final_output
                 guard_final_output(ops,state,n,
                     capture=attn_metadata.capture_origin or attn_metadata.dummy_origin)
+        record_dispatch(self.provider, attn_metadata, operator=cv_name,
+                        route="ascendc_int2_cv", layer=layer.layer_name, tokens=n,
+                        stage=timing_fields["stage"],
+                        auxiliary_operator=NATIVE_FIA if native_current else None)
         emit_once("attention_dispatched", key=(layer.layer_name, n, attn_metadata.max_query_len),
                   layer=layer.layer_name, tokens=n, requests=attn_metadata.num_reqs,
                   max_query_len=attn_metadata.max_query_len,

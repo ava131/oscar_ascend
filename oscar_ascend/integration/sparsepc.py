@@ -241,8 +241,9 @@ class SparseCheckpointRetention:
         return block if block.block_hash == expected else None
 
     def observe(self, request, num_computed_tokens):
-        # Inspect only the actually committed prefill endpoint. Do not scan
-        # histories or retain speculative/decode states, partial/encoder input.
+        # Inspect a hash-published prefill endpoint. Native cache_blocks can
+        # publish before forward executes; native same-step admission and
+        # execution ordering, not this reference, establish state readiness.
         if (self.closed or num_computed_tokens <= 0
                 or num_computed_tokens > request.num_prompt_tokens
                 or num_computed_tokens % self.geometry.alignment
@@ -316,7 +317,8 @@ class SparseCheckpointRetention:
 
 def install_sparsepc(scheduler):
     global _cleanup_registered
-    if os.environ.get("OSCAR_SPARSEPC_ENABLED") != "1":
+    if (os.environ.get("OSCAR_SPARSEPC_ENABLED") != "1"
+            or os.environ.get("OSCAR_ENABLED") == "1"):
         return None
     coordinator = scheduler.kv_cache_manager.coordinator
     existing = getattr(coordinator, "_oscar_sparsepc_retention", None)

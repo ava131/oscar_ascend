@@ -1193,7 +1193,8 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
             selected["diagnose_guard"] = True
         config = variant_config(selected, variant)
         observer_variant = variant if config["enable_oscar"] else "native"
-        status.update(enable_oscar=config["enable_oscar"], enable_sparsepc=config["enable_sparsepc"])
+        from .serving_features import feature_report
+        status.update(feature_report(config))
         if not config["enable_oscar"] and (probe_only or diagnose_q4 or diagnose_mixed or diagnose_trap):
             raise ValueError("OSCAR operator diagnostics require enable_oscar=true")
         timing_disabled = config.get('experimental_bf16_attention',False) and not (diagnose_trap or diagnose_q4 or diagnose_mixed)

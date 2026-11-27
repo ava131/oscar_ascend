@@ -23,6 +23,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
+from .plugin_isolation import isolate_plugin_environment
 import os
 from pathlib import Path
 import re
@@ -259,7 +260,7 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     lifecycle = {} if lifecycle is None else lifecycle
     trace_dir = log_dir / f"trace-{uuid.uuid4().hex}"
     trace_dir.mkdir()
-    from .serving_features import resolve_features, feature_mode
+    from .serving_features import resolve_features, feature_report
     features = resolve_features(config, native=native)
     environment = target_env(config, native=native)
     environment["OSCAR_TRACE_DIR"] = str(trace_dir)
@@ -284,7 +285,7 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     process = None
     ownership = None
     lifecycle.update(status="starting", command=command, variant="native" if native else "oscar",
-                     **features, mode=feature_mode(config, native=native),
+                     **feature_report(config, native=native),
                      target_argv=serve_argv({**config, **features}),
                      log=str(log), trace_dir=str(trace_dir), cleanup_complete=False,
                      debug_sync=environment.get("OSCAR_DEBUG_SYNC", "0").lower() in {"1", "true"})
@@ -440,7 +441,7 @@ def request_with_deadline(server, payload, *, label, timeout, quiet=False):
                                              "payload": payload, "timeout": timeout})
     _terminal(f"[oscar] REQUEST_START {label} prompt={state['prompt_tokens']} timeout={timeout:.1f}s status={state_path}")
     process = None
-    environment = dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0")
+    environment = isolate_plugin_environment(dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0"))
     try:
         with (directory / "client.log").open("w") as log:
             process = subprocess.Popen([sys.executable, "-m", "tools.http_request",
@@ -621,7 +622,7 @@ def evaluate_mtp_metrics(before, after):
 def _timing_summary(trace_dir: Path, log_dir: Path):
     output = log_dir / "timing-summary.json"
     command = [sys.executable, "-m", "tools.summarize_timing", str(trace_dir), "--output", str(output)]
-    environment = dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0")
+    environment = isolate_plugin_environment(dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0"))
     result = subprocess.run(command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
     summary = json.loads(output.read_text()) if output.is_file() else {}
@@ -900,9 +901,11 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
 
     try:
         config = json.loads(config_path.read_text())
-        from .serving_features import resolve_features, feature_mode
+        from .serving_features import resolve_features, feature_report
         features = resolve_features(config)
-        report.update(**features, serving_mode=feature_mode(config))
+        feature_state = feature_report(config)
+        report.update(**{key: value for key, value in feature_state.items() if key != "mode"},
+                      serving_mode=feature_state["mode"])
         correctness_only = (correctness_only or config.get("experimental_bf16_attention", False)
                             or not features["enable_oscar"])
         if correctness_only:
@@ -1100,7 +1103,7 @@ def _progress_summary(trace_dir: Path, log_dir: Path, windows_path: Path, deadli
     output = log_dir / "progress-summary.json"
     command = [sys.executable, "-m", "tools.summarize_progress", str(trace_dir),
                "--windows", str(windows_path), "--output", str(output)]
-    environment = dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0")
+    environment = isolate_plugin_environment(dict(os.environ, PYTHONUNBUFFERED="1", TORCH_DEVICE_BACKEND_AUTOLOAD="0"))
     result = subprocess.run(command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             timeout=_remaining(deadline, 120))

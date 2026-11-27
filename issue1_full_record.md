@@ -28902,3 +28902,15 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 源码问题：无session的eager warmup绑定了永久stream身份，控制RPC的发布流也被当作模型提交流检查。修复将start/stop作为串行worker上的控制边界，发布前后device synchronize；start清理旧身份，首个采样模型step绑定stream，采样中仍拒绝第二提交流。停用前排空设备工作再发布disabled并排空，之后读取bank。start发布失败不安装session，native profiler启动后诊断失败则调用原生stop回滚。只改变显式诊断路径，不改生产核、图buffer地址、调度或数学。
 
 验证：50项主机测试通过，包括RPC与模型流不同、采样中换流拒绝、失败发布及两种native profile API回滚。未连接真机，现场start/stop与thread callback警告仍待验证。
+
+## [178] 质量反馈（2026-11-27 用户回传）· sparsePC 联合分支平均准确率59.84%，OSCAR性能分支61.5%
+
+**用户报告事实**：用户报告联合分支平均准确率为59.84%，`oscar-perf` 为61.5%，并确认数据集、生成设置与平均方法一致。差距为1.66个百分点。用户没有提供可读取的服务器日志、逐条结果、PT或运行二进制身份；不把当前交付SHA当作已核实现场SHA，也不自行补写轮数或样本数。
+
+**本地主机审计（不是现场根因结论）**：`fb1a507`与`2f1cb5b`的CANN、OSCAR算子选择、GDN prefill保护及数值配置一致。完整候选argv、固定模型身份下的PT选择一致。实际原生调度器/页池重现发现：仅调用容量估算`_request_remaining_blocks`、未发生分配时，可选GDN保留页从9降到0；原因是压力释放未限定在真实`allocate_slots`作用域。另发现启动/校准未隔离独立安装的参考sparsePC插件；其自动import会自行打补丁，但没有证据证明用户运行时加载了它。
+
+**数值机制证据边界**：同一32768-token prompt、16384预算、2304联合边界下，冷首块16128与命中2304后的暖首块16128，会改变位置4608查询的exact-current/INT2历史划分。现有独立oracle的D256合成输入在一维产生0.5与0.71484375，64维不同、LSE相同。这证明合法额外命中也可能改变有损量化路径；它不是用户真实激活或模型分数归因，不能声称解释全部1.66点。
+
+**已确认处置范围**：用户选择优先恢复OSCAR基线行为，明确接受联合模式暂不增加sparsePC端点保留、暂不获得额外命中收益。保留两配置请求开关，日志必须分别报告requested/effective及`additional_retention=0`。联合模式恢复原OSCAR checkpoint路径；单独sparsePC保留但修复纯估算副作用；隔离参考插件自动加载。新增默认有界日志只证明实际算子提交/图回放提交，不能把配置、dummy/capture或host返回称为设备完成。CANN/PT/clip/窗口/MTP/预算/timer不变，不复活native_exact，不增加全历史反量化或长度/数据集特判。
+
+**验收边界**：本轮仅本地回归，不连接真机。恢复61.5%及速度非退化仍需用户同协议结果；主机测试通过不等于模型验收。实现及具体验证见`docs/sparsepc_integration.md`。

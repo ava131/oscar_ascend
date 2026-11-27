@@ -1,6 +1,7 @@
 """SparsePC and OSCAR hook ownership; host tests, not NPU acceptance."""
 
 import json
+import ast
 import os
 import subprocess
 import sys
@@ -84,6 +85,7 @@ def scheduler_module(events):
 @pytest.mark.parametrize("oscar,sparse", [(False, False), (True, False),
                                         (False, True), (True, True)])
 def test_four_modes_have_one_owner_and_restore_exact_descriptors(monkeypatch, oscar, sparse):
+    effective_sparse = sparse and not oscar
     events = []
     sparsepc_stub(monkeypatch, events)
     platform, runner = platform_module(), runner_module()
@@ -114,20 +116,20 @@ def test_four_modes_have_one_owner_and_restore_exact_descriptors(monkeypatch, os
         assert runner.NPUModelRunner().get_kv_cache_spec() == {"native": "spec"}
     instance = scheduler.Scheduler()
     coordinator = instance.kv_cache_manager.coordinator
-    assert events.count("install_sparse") == int(sparse)
+    assert events.count("install_sparse") == int(effective_sparse)
     assert instance._mamba_block_aligned_split(None, 17) == 17
     assert coordinator.cache_blocks("r", 2304) == "cached"
     hits = ([object()],)
     assert coordinator.find_longest_cache_hit(hits, 2304) == (hits, 2304)
     assert coordinator.get_num_blocks_to_allocate("r", 7) == 7
     assert coordinator.free("r") == "freed"
-    assert (("sparse_cache", "r", 2304) in events) is sparse
-    assert (("sparse_hit", 2304) in events) is sparse
-    if sparse:
+    assert (("sparse_cache", "r", 2304) in events) is effective_sparse
+    assert (("sparse_hit", 2304) in events) is effective_sparse
+    if effective_sparse:
         assert events.index(("native_cache", "r", 2304)) < events.index(("sparse_cache", "r", 2304))
         assert events.index(("native_free", "r")) < events.index(("sparse_free", "r"))
     plugin.unregister()
-    assert events.count("close_sparse") == int(sparse)
+    assert events.count("close_sparse") == int(effective_sparse)
     for cls, descriptors in originals.items():
         assert dict(cls.__dict__) == descriptors
 
@@ -171,8 +173,103 @@ def test_pressure_recomputes_native_admission_after_reference_release(monkeypatc
     coordinator = cls()
     coordinator._oscar_sparsepc_retention = NS(release_for_pressure=release)
     plugin._patch_sparsepc_coordinator(cls)
-    assert coordinator.get_num_blocks_to_allocate("r", 9) == 5
-    assert calls == [("r", 9), ("r", 9)]
+    assert coordinator.get_num_blocks_to_allocate("r", 9) == 3
+    assert calls == [("r", 9)]  # Read-only accounting cannot release pages.
+    token = plugin._sparsepc_reservation.set((coordinator, 0))
+    try:
+        assert coordinator.get_num_blocks_to_allocate("r", 9) == 5
+    finally:
+        plugin._sparsepc_reservation.reset(token)
+    assert calls == [("r", 9), ("r", 9), ("r", 9)]
+
+
+def test_zero_reservation_allocation_has_scope_but_accounting_does_not(monkeypatch):
+    _, cls = scheduler_module([])
+    coordinator = cls()
+    releases = []
+    coordinator._oscar_sparsepc_retention = NS(
+        release_for_pressure=lambda count: releases.append(count) or False)
+    class Manager:
+        def allocate_slots(self, request, count, reserved_blocks=0):
+            return self.coordinator.get_num_blocks_to_allocate(request, count)
+    monkeypatch.setattr(plugin, "_sparsepc_enabled", True)
+    plugin._patch_sparsepc_cache_manager(NS(KVCacheManager=Manager))
+    plugin._patch_sparsepc_coordinator(cls)
+    manager = Manager()
+    manager.coordinator = coordinator
+    assert coordinator.get_num_blocks_to_allocate("r", 7) == 7
+    assert releases == []
+    assert manager.allocate_slots("r", 7) == 7
+    assert releases == [7]
+    assert plugin._sparsepc_reservation.get() == (None, 0)
+
+
+def test_native_same_step_admission_barrier_never_reclaims(monkeypatch):
+    _, cls = scheduler_module([])
+    coordinator = cls()
+    coordinator.block_pool = NS(num_gpu_blocks=10)
+    coordinator._oscar_sparsepc_retention = NS(
+        release_for_pressure=lambda count: pytest.fail("native barrier must be preserved"))
+    plugin._patch_sparsepc_coordinator(cls)
+    token = plugin._sparsepc_reservation.set((coordinator, 0))
+    try:
+        assert coordinator.get_num_blocks_to_allocate("r", 11) == 11
+    finally:
+        plugin._sparsepc_reservation.reset(token)
+
+
+def test_combined_checkpoint_behavior_matches_performance_milestone(monkeypatch):
+    """Execute milestone checkpoint wrappers as the independent comparator."""
+    source = subprocess.check_output(
+        ["git", "show", "fb1a507882009f884ea81ae79e213b49d5ded971:oscar_ascend/plugin.py"],
+        text=True)
+    names = {"_patch_prefix_checkpoint_scheduler", "_patch_prefix_checkpoint_coordinator"}
+    tree = ast.Module(body=[node for node in ast.parse(source).body
+                            if isinstance(node, ast.FunctionDef) and node.name in names],
+                      type_ignores=[])
+    results = []
+    for baseline in (True, False):
+        events = []
+        module, coordinator_cls = scheduler_module(events)
+        originals = {name: getattr(coordinator_cls, name)
+                     for name in ("find_longest_cache_hit", "get_num_blocks_to_allocate")}
+        class Leases:
+            def __init__(self, coordinator, policy):
+                events.append("terminal_init")
+            def observe(self, request, count):
+                events.append(("terminal_cache", request, count))
+            def release(self, request):
+                events.append(("terminal_free", request))
+            def release_all(self):
+                pass
+        monkeypatch.setattr(prefix_checkpoint, "PrefixCheckpointLeases", Leases)
+        monkeypatch.setattr(prefix_checkpoint, "policy_for_scheduler",
+                            lambda scheduler: NS(alignment_tokens=2304, state_block_tokens=768))
+        monkeypatch.setattr(prefix_checkpoint, "split_prefix_checkpoint", lambda *args: 2304)
+        if baseline:
+            namespace = {"__package__": "oscar_ascend", "_prefix_checkpoint_leases": set(),
+                         "_patch": lambda cls, name, wrap: setattr(cls, name, wrap(getattr(cls, name)))}
+            exec(compile(tree, "milestone_checkpoint_wrappers", "exec"), namespace)
+            namespace["_patch_prefix_checkpoint_scheduler"](module)
+        else:
+            monkeypatch.setenv("OSCAR_ENABLED", "1")
+            monkeypatch.setenv("OSCAR_SPARSEPC_ENABLED", "1")
+            monkeypatch.setattr(runtime_api, "ensure_default_runtime_factory", lambda: None)
+            monkeypatch.setattr(plugin, "_callbacks", {})
+            plugin.register()
+            assert not plugin._sparsepc_enabled
+            plugin._patch_prefix_checkpoint_scheduler(module)
+        scheduler = module.Scheduler()
+        coordinator = scheduler.kv_cache_manager.coordinator
+        assert scheduler._mamba_block_aligned_split("r", 5000) == 2304
+        coordinator.cache_blocks("r", 2304)
+        coordinator.free("r")
+        for name, original in originals.items():
+            assert getattr(coordinator_cls, name) is original
+        assert not hasattr(coordinator, "_oscar_sparsepc_retention")
+        results.append(events)
+        plugin.unregister()
+    assert results[0] == results[1]
 
 
 @pytest.mark.parametrize("positional", [False, True])

@@ -258,6 +258,7 @@ def test_install_after_cleanup_recreates_live_retention(monkeypatch, setup):
     coordinator.max_model_len = 1024
     scheduler = NS(kv_cache_manager=NS(coordinator=coordinator))
     monkeypatch.setenv("OSCAR_SPARSEPC_ENABLED", "1")
+    monkeypatch.setenv("OSCAR_ENABLED", "0")
     monkeypatch.setattr(sparsepc, "_geometry", lambda value: template.geometry)
     first = install_sparsepc(scheduler)
     assert install_sparsepc(scheduler) is first
@@ -267,6 +268,67 @@ def test_install_after_cleanup_recreates_live_retention(monkeypatch, setup):
     assert second is not first and not second.closed
     sparsepc.close_sparsepc_all()
     assert second.closed
+
+
+def test_combined_install_never_constructs_retention_or_planner(monkeypatch):
+    monkeypatch.setenv("OSCAR_SPARSEPC_ENABLED", "1")
+    monkeypatch.setenv("OSCAR_ENABLED", "1")
+    assert install_sparsepc(object()) is None
+
+
+def test_actual_native_accounting_query_does_not_release_retention(monkeypatch):
+    from test_prefix_checkpoint_retention import _setup
+    from test_runtime_native import definitions
+    from oscar_ascend import plugin
+    cache, scheduler, _, interface, _ = _setup(monkeypatch, 100, "control")
+    states = tuple(m for m in cache.single_type_managers
+                   if isinstance(m.kv_cache_spec, interface.MambaSpec))
+    full = tuple(m for m in cache.single_type_managers if m not in states)
+    geometry = SparseGeometry(cache.lcm_block_size, 1, states, full)
+    retention = SparseCheckpointRetention(
+        cache, geometry, PlacementPlanner(262144, geometry.alignment,
+                                         strategy="fixed_interval", interval=256))
+    request = NS(request_id="accounting", num_prompt_tokens=6912, num_tokens=6912,
+                 num_computed_tokens=0, has_encoder_inputs=False,
+                 block_hashes=[i.to_bytes(8, "big") for i in range(6912 // cache.hash_block_size)])
+    try:
+        for endpoint in (2304, 4608, 6912):
+            cache.new_step_starts()
+            cache.remove_skipped_blocks(request.request_id, request.num_computed_tokens)
+            cache.allocate_new_blocks(request.request_id, endpoint + 3, endpoint, 0)
+            cache.cache_blocks(request, endpoint)
+            retention.observe(request, endpoint)
+            request.num_computed_tokens = endpoint
+        predictor = definitions("references/vllm/vllm/v1/core/kv_cache_coordinator.py",
+            "sparsepc_native_predictor", set(),
+            {"CrossAttentionManager": type("NoCross", (), {})}, monkeypatch,
+            methods=[("KVCacheCoordinator", "get_num_blocks_to_allocate")]).get_num_blocks_to_allocate
+        monkeypatch.setattr(type(cache), "get_num_blocks_to_allocate", predictor, raising=False)
+        query = definitions("references/vllm/vllm/v1/core/sched/scheduler.py",
+            "sparsepc_native_accounting_query", set(), {}, monkeypatch,
+            methods=[("Scheduler", "_request_remaining_blocks")])._request_remaining_blocks
+        cache._oscar_sparsepc_retention = retention
+        scheduler.max_model_len = 262144
+        scheduler.kv_cache_manager.empty_kv_cache_blocks = NS(
+            blocks=tuple([] for _ in cache.single_type_managers))
+        request.num_tokens = 200000
+        before = (len(retention.pages), cache.block_pool.get_num_free_blocks(),
+                  tuple(block.ref_cnt for block in cache.block_pool.blocks))
+        predicted = query(scheduler, request)
+        # Exercise real memory pressure below the native capacity+1 sentinel;
+        # passing only because a native admission barrier was preserved is
+        # insufficient to prove that accounting queries are side-effect free.
+        assert before[1] < predicted <= cache.block_pool.num_gpu_blocks
+        plugin._patch_sparsepc_coordinator(type(cache))
+        assert plugin._sparsepc_reservation.get() == (None, 0)
+        assert query(scheduler, request) == predicted
+        after = (len(retention.pages), cache.block_pool.get_num_free_blocks(),
+                 tuple(block.ref_cnt for block in cache.block_pool.blocks))
+        assert before[:2] == (9, 77)
+        assert after == before
+    finally:
+        retention.close()
+        plugin.unregister()
 
 
 def test_actual_native_hash_pool_turnover_and_optional_release(monkeypatch, capsys):

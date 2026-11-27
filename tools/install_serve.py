@@ -14,7 +14,7 @@ from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv, diagnose_guard_enabled
 from .serving_variants import variant_config, variant_features, runtime_feature_summary
 from .model_config import add_model_arguments, apply_model_options
-from .serving_features import resolve_features, feature_mode
+from .serving_features import resolve_features, feature_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -102,7 +102,7 @@ def main(argv=None, *, serve=None, native=False) -> int:
         stages = [(name, command) for name, command in stages if name == "install-plugin"]
     serve_command = [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)] + (["--native"] if native else [])
     status.update(variant=variant, original_config=str(args.config.resolve()),
-                  **features, mode=feature_mode(config),
+                  **feature_report(config),
                   effective_config=str(effective_path),
                   placement="rear" if args.rear_cards else "configured",
                   target_devices=config["devices"], port=config["port"],
@@ -114,7 +114,7 @@ def main(argv=None, *, serve=None, native=False) -> int:
         print(json.dumps({"stages": stages, "serve": serve_command, "probes": "none",
                           "vllm_argv": serve_argv(config),
                           "variant": variant, "optimizations": status["optimizations"],
-                          **features, "mode": feature_mode(config),
+                          **feature_report(config),
                           "runtime_selection": runtime_feature_summary(config, variant),
                           "target_devices": config["devices"], "port": config["port"],
                           "model_resolution": config["model_resolution"],

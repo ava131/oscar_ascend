@@ -55,9 +55,10 @@ def supervise(root, settings, args, config, path, environment, log_dir):
     os.environ.update(environment)
     run = dict(status='starting', mode=args.mode, config=config, expected_ranks=4,
                expected_requests=args.expected_requests, run_id=root.name, scene=getattr(args, 'scene', 'accuracy'), lifecycle={}, resource_release={})
-    from tools.serving_features import resolve_features, feature_mode
-    run.update(**resolve_features(config, native=getattr(args, 'native', False)),
-               serving_mode=feature_mode(config, native=getattr(args, 'native', False)))
+    from tools.serving_features import feature_report
+    features = feature_report(config, native=getattr(args, 'native', False))
+    run.update(**{key: value for key, value in features.items() if key != "mode"},
+               serving_mode=features["mode"])
     run['source_commit'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     before = None
     work = Workload()

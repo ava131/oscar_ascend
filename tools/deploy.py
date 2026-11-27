@@ -14,7 +14,8 @@ from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv
 from .model_config import add_model_arguments, apply_model_options
 from .serving_variants import variant_config
-from .serving_features import resolve_features, feature_mode
+from .serving_features import resolve_features, feature_report
+from .plugin_isolation import isolate_plugin_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -282,14 +283,14 @@ def main(argv=None) -> int:
             command[command.index("--config") + 1] = str(effective_path)
     if args.plan:
         print(json.dumps({"stages": stages, "serve": [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)],
-                          **features, "mode": feature_mode(config),
+                          **feature_report(config),
                           "vllm_argv": serve_argv(config), "model_resolution": config["model_resolution"],
                           "performance": "not_run_user_requested" if bf16 or native_attention else "legacy_paired_protocol",
                           "target_devices": config["devices"], "production_status": "requires_target_probes_and_resource_release"}, indent=2))
         return 0
     # Observation can run without hardware ownership; actual NPU phases require it.
     try:
-        env = os.environ.copy() if args.only in {"environment", "runtime-readiness"} else target_env(config)
+        env = isolate_plugin_environment(os.environ) if args.only in {"environment", "runtime-readiness"} else target_env(config)
     except (ValueError, KeyError) as exc:
         (log_dir / "config.log").write_text(f"FAILED phase=config: {exc}\n")
         status.update(status="failed", failed_phase="config", error=str(exc))
@@ -299,7 +300,7 @@ def main(argv=None) -> int:
     if effective_path != args.config.resolve():
         atomic_json(effective_path, config)
     status.update(effective_config=str(effective_path), model_resolution=config["model_resolution"],
-                  **features, mode=feature_mode(config))
+                  **feature_report(config))
     env["OSCAR_TARGET_CONFIG"]=str(effective_path)
     env["OSCAR_RUN_NPU_TESTS"]="1"
     if not args.only:

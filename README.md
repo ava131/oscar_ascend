@@ -6,7 +6,7 @@
 
 | `enable_oscar` | `enable_sparsepc` | 服务模式 |
 | --- | --- | --- |
-| `true` | `true` | OSCAR INT2 attention + sparsePC 原生 GDN checkpoint 稀疏保留（本分支默认） |
+| `true` | `true` | 默认请求组合；当前精度保护策略实际运行原 OSCAR，额外 sparsePC 保留关闭 |
 | `true` | `false` | 既有 OSCAR 路径，关闭 sparsePC hook 与后台规划 |
 | `false` | `true` | 原生 FULL attention + sparsePC；不启用 OSCAR 量化、旋转或算子 |
 | `false` | `false` | 原生 vLLM Ascend |
@@ -19,9 +19,11 @@ git pull --ff-only && bash scripts/install_serve.sh --variant candidate
 
 后四卡仍追加 `--rear-cards`。旧配置缺少字段时，默认 `enable_oscar=true`、`enable_sparsepc=false`，保持旧行为。sparsePC 需要 `enable_prefix_caching=true` 和原生 GDN `align` 模式；非法组合明确报错。两个开关不修改模型、PT、clip、窗口、MTP、token budget 或计时配置。
 
-本地参考来自 `references/vllm-ascend-sparsepc-plugin` 提交 `a3df5010b02d91ca2facd480f5a1cfe579b29c6f`，保留其 Apache-2.0 算法署名。参考项目的 `all` 模式 snapshot hook 不直接加载；集成在原生已经产生且 hash 已发布的联合 FULL/GDN 边界上保留 GDN 页引用，原生 hash lookup、命中裁决、状态提交和恢复流程继续负责正确性。不制造中间状态，不增加 prefill 切块，不复制 GDN tensor，不重写 attention 数值链。
+2026-11-27：用户报告同协议下本分支准确率 **59.84**，OSCAR 性能分支为 **61.5**。当前保留两个请求开关，但 `enable_oscar=true` 时有效 `enable_sparsepc=false`，恢复 `fb1a507` 的原 OSCAR checkpoint 路径；不安装 sparsePC 规划、lookup 或分配预测 hook。启动明确打印 `SPARSEPC_POLICY additional_retention=0 reason=accuracy_baseline_protection`，不将请求配置冒充实际启用。恢复基线路径不代表已经实测恢复 61.5。
 
-默认收集 100 次正的原生命中深度后，在独立 CPU 子进程中求解一次最多 16 个位置的 DP；候选仅来自实际观察到的 checkpoint 端点，求解前沿用既有缓存保留行为。DP 选择的端点未来再次真实发布时才可增加引用，不能把计划位置当作缓存命中。每请求最多保留 16 个 checkpoint；按唯一物理页计账，全服务每 rank 预算上限 1 GiB，计入现有原生 pool；分配压力出现时先释放可选引用，完成、取消、抢占和插件清理时释放对应引用。既有 OSCAR 末端 checkpoint 保留独立维护。
+本地参考来自 `references/vllm-ascend-sparsepc-plugin` 提交 `a3df5010b02d91ca2facd480f5a1cfe579b29c6f`，保留其 Apache-2.0 算法署名。以下稀疏保留能力仅在 `enable_oscar=false, enable_sparsepc=true` 时启用，尚未通过模型精度和性能验收。参考项目的独立自动加载插件会在部署环境中排除；若它已经导入则明确失败，防止双重 patch。集成只在原生 hash 已发布的联合 FULL/GDN 边界上保留 GDN 页引用；发布可能发生在 forward 之前，不等同于设备状态完成，原生同一步准入屏障、状态提交和恢复流程仍负责时序。不制造中间状态，不增加 prefill 切块，不复制 GDN tensor，不重写 attention 数值链。
+
+sparse-only 默认收集 100 次正的原生命中深度后，在独立 CPU 子进程中求解一次最多 16 个位置的 DP；候选仅来自实际观察到的 checkpoint 端点，求解前沿用既有缓存保留行为。DP 选择的端点未来再次真实发布时才可增加引用，不能把计划位置当作缓存命中。每请求最多保留 16 个 checkpoint；按唯一物理页计账，每 rank 预算上限 1 GiB，计入现有原生 pool；仅真实 `allocate_slots` 准入压力可释放可选引用，纯容量/预留查询不改变缓存。完成、取消、抢占和插件清理时释放对应引用。
 
 可选环境变量 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_STRATEGY=fixed_interval` 使用固定间隔筛选真实端点；间隔由 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_CHECKPOINT_INTERVAL` 指定（默认 256 token），向上对齐实际联合块大小。该设置仍不要求调度器新增端点。默认策略名为 `hist_exp_decay`，本实现采用参考运行时的一次暖机求解后冻结策略，不持续重规划。
 
@@ -31,7 +33,7 @@ git pull --ff-only && bash scripts/install_serve.sh --variant candidate
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
-### sparsePC 命中日志
+### sparse-only 命中日志
 
 服务终端中的 `[sparsepc] SPARSEPC_HIT checkpoint_tokens=... retained_hits=...`
 表示原生 prefix lookup 返回的该位置所有 GDN 组均对应 sparsePC 当前持有的实际页。
@@ -39,6 +41,13 @@ git pull --ff-only && bash scripts/install_serve.sh --variant candidate
 不是唯一请求数。前 10 次命中逐次打印，此后每 100 次打印，避免高频日志影响服务。
 这是带 sparsePC 保留引用的真实 lookup 命中，不证明请求已经执行，也不证明关闭 sparsePC 就不会命中。
 默认 DP 暖机需要 100 次正向原生命中观察，此前不新增稀疏保留；没有 HIT 日志不能单独判定故障。
+OSCAR 开启时 sparsePC 额外保留被精度保护策略关闭，因此不应出现 `SPARSEPC_HIT`；以启动的请求/有效配置和 policy 行确认模式。
+
+### OSCAR 实际执行日志
+
+默认在终端输出一次 `OSCAR_RUNTIME_IDENTITY`，列出已加载模块、已验证扩展的路径/哈希和已验证 PT 的路径/模型指纹；PT 内容哈希未保留时明确显示 `unavailable`，不重新扫描文件。`OSCAR_EXECUTION` 在实际主机调用返回后记录 `operator`、`route`、`stage` 和 `draft_index`，覆盖 CV 与 current-only 原生 FIA。`eager_dispatch_return`、`graph_capture_return`、`graph_replay_return` 分开标记；回放只关联捕获时实际观察到的算子，缺少该证据时显示 `manifest=unknown`。
+
+每 rank 最多 16 条执行记录，其中捕获等准备记录最多 4 条；达到上限打印一次 `OSCAR_EXECUTION_SUPPRESSED`。dummy 回放不占用真实回放日志名额。所有记录均为 `device_completion=false`，不代表 NPU 完成、精度恢复或性能通过；既有 timer 保持不变。完整字段、主机测试及缓存命中可能改变量化路径的数值反例见[集成记录](docs/sparsepc_integration.md#actual-oscar-execution-evidence)。
 
 ## LongBench v2 离线统计：按输入长度分析准确率与无答案回复
 

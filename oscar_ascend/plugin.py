@@ -433,12 +433,21 @@ def _patch_sparsepc_coordinator(cls, *, cached=None, freed=None):
             required = original(coordinator, *args, **kwargs)
             retention = getattr(coordinator, "_oscar_sparsepc_retention", None)
             owner, reserved = _sparsepc_reservation.get()
+            # Scheduler reservation/accounting queries must remain pure. Only
+            # an actual allocate_slots call may reclaim optional owners.
+            if owner is not coordinator or retention is None:
+                return required
+            capacity = getattr(getattr(coordinator, "block_pool", None), "num_gpu_blocks", None)
+            if capacity is not None and required > capacity:
+                # Native Mamba uses capacity+1 to reject same-step unpublished
+                # states. Releasing optional pages cannot admit that request.
+                return required
             admission_cap = kwargs.get("apply_admission_cap", (
                 args[cap_index] if cap_index is not None and len(args) > cap_index else False))
             # Native full-sequence admission uses the raw free count; only
             # the subsequent step-allocation check subtracts reservations.
-            reserve = reserved if owner is coordinator and not admission_cap else 0
-            if retention is not None and retention.release_for_pressure(required + reserve):
+            reserve = reserved if not admission_cap else 0
+            if retention.release_for_pressure(required + reserve):
                 required = original(coordinator, *args, **kwargs)
             return required
         return wrapped
@@ -462,8 +471,6 @@ def _patch_sparsepc_cache_manager(module):
         def wrapped(manager, *args, **kwargs):
             reserved = kwargs.get("reserved_blocks", (
                 args[reserved_index] if len(args) > reserved_index else 0))
-            if reserved == 0:
-                return original(manager, *args, **kwargs)
             token = _sparsepc_reservation.set((manager.coordinator, reserved))
             try:
                 return original(manager, *args, **kwargs)
@@ -815,6 +822,35 @@ _callbacks = {
 
 
 def _patch_graph_evidence(module):
+    def actual_execution(builder):
+        # Keep every existing timing/diagnostic wrapper unchanged. This outer
+        # boundary only links observed operator submissions to native graphs.
+        if os.environ.get("OSCAR_ENABLED") != "1":
+            return builder
+
+        def decorate(original):
+            observed = builder(original)
+
+            def wrapped(wrapper, *args, **kwargs):
+                from .runtime_evidence import needs_graph_observation, graph_scope, graph_return
+                if not needs_graph_observation():
+                    return observed(wrapper, *args, **kwargs)
+                context = module.get_forward_context()
+                active = context.cudagraph_runtime_mode == wrapper.runtime_mode
+                descriptor = context.batch_descriptor
+                entry = wrapper.concrete_aclgraph_entries.get(descriptor) if active else None
+                replay = entry is not None and entry.aclgraph is not None
+                with graph_scope(active=active, replay=replay) as capture:
+                    result = observed(wrapper, *args, **kwargs)
+                if active:
+                    from .integration.dummy_context import is_native_dummy_run
+                    entry = wrapper.concrete_aclgraph_entries.get(descriptor)
+                    graph_return(wrapper, descriptor, getattr(entry, "aclgraph", None),
+                                 replay=replay, capture=capture, dummy=is_native_dummy_run())
+                return result
+            return wrapped
+        return decorate
+
     if os.environ.get("OSCAR_INTERNAL_BREAKDOWN_DIR"):
         def internal_graph(original):
             def wrapped(wrapper, *args, **kwargs):
@@ -824,7 +860,7 @@ def _patch_graph_evidence(module):
                 with observer().graph_scope(active, context.batch_descriptor):
                     return original(wrapper, *args, **kwargs)
             return wrapped
-        _patch(module.ACLGraphWrapper, "__call__", internal_graph)
+        _patch(module.ACLGraphWrapper, "__call__", actual_execution(internal_graph))
     if os.environ.get("OSCAR_FLIGHT_LOG_DIR"):
         def flight_graph(original):
             def wrapped(wrapper, *args, **kwargs):
@@ -848,10 +884,12 @@ def _patch_graph_evidence(module):
                 return result
             return wrapped
         if not os.environ.get("OSCAR_TRACE_DIR") and not _diagnostic_requested():
-            _patch(module.ACLGraphWrapper, "__call__", flight_graph)
+            _patch(module.ACLGraphWrapper, "__call__", actual_execution(flight_graph))
     # Native acl_graph.py:138-257 owns the capture/replay branch. Hook only
     # when explicitly collecting probe evidence, not in performance runs.
     if not os.environ.get("OSCAR_TRACE_DIR") and not _diagnostic_requested():
+        if os.environ.get("OSCAR_ENABLED") == "1":
+            _patch(module.ACLGraphWrapper, "__call__", actual_execution(lambda original: original))
         return
     def observe(original):
         def wrapped(wrapper,*args,**kwargs):
@@ -899,9 +937,9 @@ def _patch_graph_evidence(module):
                                        device_completion="not_established_by_launch")
             return result
         return wrapped
-    _patch(module.ACLGraphWrapper,"__call__",
+    _patch(module.ACLGraphWrapper,"__call__", actual_execution(
            (lambda original: flight_graph(observe(original)))
-           if os.environ.get("OSCAR_FLIGHT_LOG_DIR") else observe)
+           if os.environ.get("OSCAR_FLIGHT_LOG_DIR") else observe))
 
 
 _callbacks["vllm_ascend.compilation.acl_graph"]=_patch_graph_evidence
@@ -1064,7 +1102,13 @@ def register() -> None:
     """
     global _enabled, _finder, _stats_only, _sparse_only, _sparsepc_enabled
     oscar_enabled = os.environ.get("OSCAR_ENABLED") == "1"
-    sparsepc_enabled = os.environ.get("OSCAR_SPARSEPC_ENABLED") == "1"
+    # Accuracy baseline protection: combined requests retain OSCAR's original
+    # checkpoint path. Deployment reports requested and effective flags; this
+    # guard also protects direct plugin registration with stale environment.
+    sparsepc_enabled = os.environ.get("OSCAR_SPARSEPC_ENABLED") == "1" and not oscar_enabled
+    if oscar_enabled or sparsepc_enabled:
+        from tools.plugin_isolation import assert_no_external_sparsepc
+        assert_no_external_sparsepc()
     if not oscar_enabled and not sparsepc_enabled:
         # Spawned native TP workers invoke this general-plugin entry point.
         # They must install only observation, never the OSCAR runtime factory.
