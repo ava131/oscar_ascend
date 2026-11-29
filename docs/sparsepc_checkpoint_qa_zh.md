@@ -1,8 +1,10 @@
-# Qwen3.8-27B 的 SparsePC 检查点、显存与前缀复用
+# SparsePC 参考插件在 Qwen3.8-27B 上如何保存和复用检查点
 
-**结论。** 将固定间隔设为 768，不能保证与原生 vLLM-Ascend 同速。768 是此配置的原生页长。对于同一个驻留的 attention 前缀，固定间隔 256 和 768 甚至可以报告完全相同的命中长度。决定有效节省量的是下一轮请求到来时，还能在哪个位置同时取得正确的 attention K/V 和全部 GDN 状态。参考插件在确认这些条件之前就能让 scheduler 跳过 token。
+**把参考插件的固定间隔设为 768，不能保证与原生 vLLM-Ascend 同速。** 本文按题给的原生页长 768 token 分析。对于同一个驻留的 attention 前缀，固定间隔 256 和 768 甚至可以报告完全相同的命中长度。决定有效节省量的是下一轮请求到来时，还能在哪个位置同时取得正确的 attention K/V 和全部 GDN 状态。参考插件在确认这些条件之前就能让 scheduler 跳过 token。
 
-本文核对独立参考插件 `a3df501` 的 README、实际注册的 `vllm serve` 钩子，以及本仓参考树中的 vLLM 和 vLLM-Ascend。部署条件为 Qwen3.8-27B、4 张 32 GB Ascend 910B4、TP4、服务数据并行度 1、PD 融合、BF16、APC 开启、异步调度、每步预算 4,096、最大序列数 128、最大上下文 262,144、显存利用率 0.9 和 `FULL_DECODE_ONLY`。题给命令未启用 MTP 或 OSCAR。页长和容量推算采用本项目记录的 27B 模型几何及题给的原生 768；部署时应以实际模型目录的 text_config、缓存 dtype 和启动日志中的块长及容量核对。第 7、8 问分别讨论固定间隔 768 和 DP，下文用 **DP** 表示规划检查点的动态规划算法。调度反例来自主机源码检查，字节数由形状推算，暂无这批请求的逐请求恢复记录或真机配对测速。联合分支还实现了局部 BF16 KV 快照与预算管理，其日志和配置另见[本分支 README](../README.md)。
+本文核对独立参考插件 `vllm-ascend-sparsepc-plugin` 的提交 `a3df501`。在 `vllm serve` 的实际路径上，插件为 GDN 的 conv 和 SSM 状态选择候选位置并尝试复制，FULL attention 的 K/V 始终由原生块池管理。以下比较使用同版本、启用原生前缀缓存的 vLLM-Ascend 作为基线。[参考插件 README](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/README.md) · [GDN 捕获与恢复](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/runner.py#L82)
+
+题给服务使用 Qwen3.8-27B、4 张 32 GB Ascend 910B4、TP4、数据并行度 1、PD 融合、BF16、异步调度和 `FULL_DECODE_ONLY`。每步调度预算 4,096，最大序列数 128，最大上下文 262,144，显存利用率 0.9，未启用 MTP。下文的 DP 指检查点放置的动态规划。主机反例用于验证源码行为，容量数字按列明的模型形状估算。实际形状和页长以服务所用模型目录的 `text_config`、缓存 dtype 和启动日志为准。本次分析没有取得这批请求在原生服务和独立插件上的配对测速或逐请求恢复记录。
 
 ## 1. 旧检查点怎么释放？其他请求能用其 HBM 存 KV 吗？FIFO 多大？
 
@@ -69,7 +71,7 @@ CPU 检查中，真实的插件查询函数在给定六个匹配 attention 块�
 
 以 `C = 4608` 为例，**写入时**，worker 尝试从各层原生 GDN 缓存定位该位置的 conv 和 SSM 切片，分别执行 `.clone()`，再把引用存到由前 4,608 个 token IDs 构成的键下。**恢复时**，新请求用相同前缀查字典，尝试通过 `.copy_()` 写入块表指向的原生页。是否为新请求、该层组的正确目的页还受前述寻址问题影响。第 4 问中的六个 attention 块仍留在原生 KV 池，SparsePC 不复制这六块 K/V。[原生布局](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/worker/model_runner_v1.py#L4699) · [捕获与建键](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L502) · [写回原生块](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/runner.py#L108)
 
-该 BF16、TP4、无 MTP 配置下，每个位置、每层、每卡的状态载荷是 **15,360 字节 conv + 393,216 字节 SSM**。48 个 GDN 层合计，**每成功额外保存一个完整位置，每卡约 18.70 MiB，四卡共约 74.81 MiB**。这是成功复制的张量载荷，未含分配器开销及 CPU 字典，不能把候选位置数量直接当成成功副本数量。[状态形状计算](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/model_executor/layers/mamba/mamba_utils.py#L213) · [模型几何](attention_dtype_stage_map_20261016.md#L13)
+以 48 个 GDN 层、全模型 16 个线性注意力 K 头和 48 个 V 头、两者头维度均为 128、conv 核宽 4 为例。TP4、BF16、无 MTP 时，每层每卡的 conv 状态有 3 行，每行 `(2 × 16 + 48) × 128 / 4 = 2560` 个元素，共 15,360 B。SSM 状态占 `(48 / 4) × 128 × 128 × 2 = 393216 B`。**在这些形状下，每成功保存一个完整位置，每卡载荷约 18.70 MiB，四卡共约 74.81 MiB**，另有分配器与 CPU 字典开销。实际占用要按成功复制的位置数统计。[原生 Qwen 读取模型配置](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/model_executor/models/qwen3_5.py#L689) · [原生 GDN 状态形状](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/model_executor/layers/mamba/mamba_utils.py#L213)
 
 ## 6. SparsePC 会选择原生 GDN 生成的 checkpoint 吗？两个 selector 怎么协调？
 
@@ -87,7 +89,7 @@ CPU 检查中，真实的插件查询函数在给定六个匹配 attention 块�
 
 | 量 | 在题给配置下的含义 |
 |---|---|
-| 原生物理页长 768 | 每 rank、每 FULL 层的一个 token 的 K 占 `1 个 KV 头 × 256 × 2 B = 512 B`。Ascend 使一个 K 页对齐 393,216 B 的 SSM 切片，得到 `393216 / 512 = 768`。原生 `align` 可以交付已实际写出、完成对齐且仍在块池中的联合状态。 |
+| 原生物理页长 768 | 以每 rank 一个 KV 头、头维度 256、BF16 为例，每个 FULL 层一个 token 的 K 占 `1 个 KV 头 × 256 × 2 B = 512 B`。Ascend 使一个 K 页对齐 393,216 B 的 SSM 切片，得到 `393216 / 512 = 768`。原生 `align` 可以交付在同一边界上同时可用的 FULL 页和 GDN 状态。 |
 | SparsePC 的 `CHECKPOINT_INTERVAL=768` | 候选是 768 的正整数倍。不会强制每 768 个 token 做一次 forward，或让旧状态一直驻留。 |
 | SparsePC 的 `KERNEL_BLOCK_SIZE=16`（默认） | 插件用它向下取整候选，worker 又用它算 GDN 块表列。只改 interval 仍会出现 `768 // 16 - 1 = 47` 的错列。两项都改为 768，也仍需解决状态来源、分组、恢复顺序和生命周期问题。 |
 
@@ -101,7 +103,7 @@ CPU 检查中，真实的插件查询函数在给定六个匹配 attention 块�
 
 参考插件只从**上轮输入 prompt** 建键，未给该轮生成的 512 个输出 token 逐个发布状态。例如上轮输入恰为 32,768，固定 768 能为该 prompt 列出的最后一个候选是 32,256。若上轮回复也进入下轮输入，使真实公共前缀越过 33,024，原生在该处有已提交页时可以利用它。上轮 prompt 的捕获循环本身却无法产生 33,024 的快照。反过来，若较深的原生 GDN 页先周转而 FULL 页尚在，独立保留下来的正确状态就可能帮到下一轮。若 FULL 页已回收，两种策略都无法仅凭 GDN 副本越过缺失的 attention 前缀。[插件写入范围](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L492) · [原生状态页回收](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/single_type_kv_cache_manager.py#L1029)
 
-**容量要按每卡计算。** 仅计 16 个 FULL 层的 BF16 K/V，每 rank 每 token 占 `16 × 2（K、V）× 1 头 × 256 × 2 B = 16 KiB`，每条 32,768-token 前缀约 512 MiB。如果中间 22–28 条请求各触碰一份互不共享的完整前缀，每卡对应约 11–14 GiB 的不同 K/V 载荷。32 条若各持一份则约 16 GiB。这是工作集量级，实际同时驻留量还受共享、调度重叠、padding、权重、图和工作区影响。TP4 各卡要容纳自己的分片，利用率 0.9 覆盖的显存也有其他用途。可用启动报告的 KV 容量、运行时空闲块和抢占数验证压力。客户端 batch 32、服务上限 128 和每步总预算 4,096 分别约束不同环节。[模型几何](attention_dtype_stage_map_20261016.md#L13) · [原生容量报告](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_utils.py#L1735)
+**容量要按每卡计算。** 若部署模型有 16 个 FULL 层、每卡一个 KV 头、头维度 256，仅计 BF16 K/V 时，每 rank 每 token 占 `16 × 2（K、V）× 1 头 × 256 × 2 B = 16 KiB`，每条 32,768-token 前缀约 512 MiB。如果中间 22–28 条请求各触碰一份互不共享的完整前缀，每卡对应约 11–14 GiB 的不同 K/V 载荷。32 条若各持一份则约 16 GiB。这是工作集量级，实际同时驻留量还受共享、调度重叠、padding、权重、图和工作区影响。TP4 各卡要容纳自己的分片，利用率 0.9 覆盖的显存也有其他用途。可用启动报告的 KV 容量、运行时空闲块和抢占数验证压力。客户端 batch 32、服务上限 128 和每步总预算 4,096 分别约束不同环节。[原生每 token 的 K/V 字节数](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/patch/platform/patch_mamba_config.py#L89) · [原生容量报告](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_utils.py#L1735)
 
 | 对比 | 可检验的速度来源 |
 |---|---|
@@ -109,11 +111,11 @@ CPU 检查中，真实的插件查询函数在给定六个匹配 attention 块�
 | DP 对原生 | `hist_exp_decay` 预热时沿用固定间隔（题给环境默认 256）。引擎只观察正的 FULL 命中深度，默认累计 100 次观察后做一次 DP，冻结最多 16 个全局绝对位置，各前缀取其中的子集。100 次观察与 100 条样本可能不同。若少量点集中在可复用尾部，且实际恢复的 `C_dp > C_native`，可以少重算。若样本分布变化、点落在公共前缀外或没有副本，也可能更慢。约 250 条数据可能有相当一段仍在预热，甚至没有发布计划。 |
 | DP 对固定间隔 | 对**同一个** `P = n × 768`，有 `C_dp ≤ P = C_fixed256 = C_fixed768`。DP 在该查询上无法比这两种固定间隔多报命中 token。如果 DP 更快，应检验是否少做了 clone、降低了内存压力、改变了实际驻留和 P 的分布，或有错误跳算、输出长度及排队差异。DP 也增加一次求解和跨进程读取计划的成本。 |
 
-`NUM_CHECKPOINTS=16` 限制 DP 方案的位置数，服务 worker 的快照可以超过 16 份。实际服务 tracker 固定为 `mode="frozen"`，`GAMMA` 和 `REPLAN_INTERVAL` 不会启动衰减或定期重解。日志 `solved DP placement` 仅证明发布了位置。题给服务采用 PD 融合且数据并行度为 1，这两项在各组相同。[观察与求解](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L156) · [固定预热与冻结位置](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/coordinator.py#L76) · [计划跨进程共享](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/shared.py#L105)
+`NUM_CHECKPOINTS=16` 限制 DP 方案的位置数，服务 worker 的快照可以超过 16 份。实际服务 tracker 固定为 `mode="frozen"`，`GAMMA` 和 `REPLAN_INTERVAL` 不会启动衰减或定期重解。参考插件源码中的日志文本 `solved DP placement` 表示该次求解已发布位置，确认恢复还需检查对应请求的状态。题给服务采用 PD 融合且数据并行度为 1，这两项在各组相同。[观察与求解](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L156) · [固定预热与冻结位置](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/coordinator.py#L76) · [计划跨进程共享](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/shared.py#L105)
 
 ### 怎样区分实际加速、错误跳算和测量波动
 
-每组从新服务进程和相同的初始缓存状态开始，使用题给的完整 `vllm serve` 公共命令。固定模型、tokenizer、软件版本、卡、图配置、AISBench 顺序及并发、关闭 thinking、相同采样和停止配置、输出上限 512。配对时重放相同的已序列化请求，避免前一轮生成差异改变下一轮输入；真实多轮链另记最终任务得分。已有日志也可按以下分组分析。
+每组从新服务进程和相同的初始缓存状态开始，使用题给的完整 `vllm serve` 公共命令。固定模型、tokenizer、软件版本、卡、图配置、AISBench 顺序及并发、关闭 thinking、相同采样和停止配置、输出上限 512。配对时重放相同的已序列化请求，避免前一轮生成差异改变下一轮输入；真实多轮链另记最终任务得分。每组用独立运行编号关联服务日志、实际加载的插件、策略环境变量、指标和 AISBench 结果。当前仓库顶层的 `logs/` 全部来自 OSCAR 运行。下表的原生与 SparsePC 对照只使用能追溯到对应服务进程的记录。
 
 | 对照组 | 相对公共启动行的设置 | 能判别什么 |
 |---|---|---|
@@ -125,7 +127,7 @@ CPU 检查中，真实的插件查询函数在给定六个匹配 attention 块�
 1. **记录真实工作量。** 每个请求关联会话、轮次、LCP、输入数、间隔请求数、实际输出数和停止原因。按相同顺序分别汇总冷请求和续轮。记录排队、首 token 延迟（TTFT）的 p50/p95、prefill 时间及真实执行 token 数（含抢占重算）、decode 每 token 时间、总输出数和整批完成时间。512 是上限，提前 EOS 或错误输出也可能缩短时间。计时与详细 profile 分开，配对重复时报告差值和波动。
 2. **把报出的命中对到 worker。** 短合成探针或诊断版按请求关联 `P、C_native、C_selected`、实际交付的 FULL 页、各 GDN 组页标识、四 rank 的捕获和恢复位置及成功掩码。用同序原生组记录 `C_native`，或在诊断版对同一时刻的块池旁路只读查询原生 selector。核对 worker 实际从何处执行、各批 prefill/decode 行及 token 数、clone/copy 次数和字节、状态库条目/活跃字节、原生块压力和抢占。参考插件缺少逐 rank 凭据。原生 prefix-hit 计数直接采用 coordinator 的返回长度，只能用来筛样本。[原生统计点](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_manager.py#L223)
 3. **验证状态和输出。** 用长共享前缀、不同短后缀做冷算与缓存复用配对，覆盖完整页、非整页候选和经过多个其他会话后的恢复。冷算时单独送入恰好 C 个 token 或在诊断 forward 的 C 处显式导出状态，得到同一边界的参考值。逐层比对四个 rank 的 conv/SSM，再用同一固定后缀比较多个位置的 logits、贪心输出和任务得分。请求 prompt logprobs 可能导致服务跳过 APC，诊断时可在实际命中的 forward 内取 logits。状态不符的请求列为错误跳算，缺少凭据的列为未验证。只有状态正确、少做了前向且用时下降，才能把对应收益归给前缀复用。[跳过缓存读取的条件](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_manager.py#L201)
-4. **先读已有指标。** 对已运行的服务，在一段流量前后各抓一次以下指标，比较 counter 和 histogram 的增量，结合相同请求的客户端时间戳。`prompt_tokens_by_source_total{source="local_compute"}` 能帮助定位调度器计入本地计算的 token。`kv_cache_usage_perc` 是瞬时值，需在请求执行期间按固定间隔采样才能看到压力峰值。四卡状态另用上一步核实。
+4. **按运行编号采集指标。** 对每一组对应的服务进程，在一段流量前后各抓一次以下指标，比较 counter 和 histogram 的增量，结合相同请求的客户端时间戳。`prompt_tokens_by_source_total{source="local_compute"}` 能帮助定位调度器计入本地计算的 token。`kv_cache_usage_perc` 是瞬时值，需在请求执行期间按固定间隔采样才能看到压力峰值。四卡状态另用上一步核实。
 
 ```bash
 curl -fsS http://127.0.0.1:8011/metrics |
@@ -168,7 +170,7 @@ curl -fsS http://127.0.0.1:8011/metrics |
 | 所在路径 | 问题和量级 | 修正与验收 |
 |---|---|---|
 | 服务 worker | `_sparse_state_buffer` 对载荷无字节上限，`_sparse_captured_reqs` 对已标记请求 ID 无结束清理。相同键替换可能释放旧 clone，成功保存的不同键却可一直保留。挂在字典上的张量占池外 HBM，旧 FULL 前缀已被淘汰时也可能无法再复用。源码可确认无界持有；捕获也可能一次都没成功，没有证据证明本批次实际 OOM 或原生 BlockPool 引用泄漏。 | 对每 rank 记实际字节和峰值，入库前预留、满时淘汰无读者条目，异步 copy 完成后释放。请求结束、中止、抢占、重置时清理临时元数据和引用，保留有预算的跨请求缓存。用不断变化的前缀验证字节和条目达到上限后稳定，单独检查原生 free/refcount，以及分配器的 allocated 与 reserved。[服务端两个容器](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L383) · [载荷持有](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L502) |
-| 额外状态及键 | 同一状态可能同时有原生页与每 rank 18.70 MiB 的副本。按纯载荷算，1 GiB 最多容纳 54 个完整位置，服务字典没有这个上限。若一个 32,768-token prompt 的 128 个固定 256 候选都成功完整复制，载荷约 2.34 GiB/rank，**仅为设计容量算例**。按前述错列、空页及捕获条件，实际可能远少于此或为零。每个位置还复制一份前缀 token 引用，位置越密，CPU 键总长度越大。 | 同一原生语义前缀和状态代次只保存一次；比较为可用原生页持有有界引用与复制的成本，避免长期锁住无关页。键复用原生增量哈希加位置。原生哈希还包含适用的 LoRA、MM、salt 等身份，只有 token tuple 时可能跨语义覆盖；题给纯文本负载未报告使用这些特性。[张量 clone](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/runner.py#L94) · [原生哈希附加身份](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_utils.py#L525) |
+| 额外状态及键 | 按第 5 问的形状，同一位置可能同时有原生页与每 rank 18.70 MiB 的副本。按纯载荷算，1 GiB 最多容纳 54 个完整位置，服务字典没有这个上限。若一个 32,768-token prompt 的 128 个固定 256 候选都成功完整复制，载荷约 2.34 GiB/rank，**仅为设计容量算例**。按前述错列、空页及捕获条件，实际可能远少于此或为零。每个位置还复制一份前缀 token 引用，位置越密，CPU 键总长度越大。 | 同一原生语义前缀和状态代次只保存一次；比较为可用原生页持有有界引用与复制的成本，避免长期锁住无关页。键复用原生增量哈希加位置。原生哈希还包含适用的 LoRA、MM、salt 等身份，只有 token tuple 时可能跨语义覆盖；题给纯文本负载未报告使用这些特性。[张量 clone](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/runner.py#L94) · [原生哈希附加身份](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_utils.py#L525) |
 | 仓库独立 FIFO（未接入上面的服务字典） | `put` 同键覆盖未扣旧字节。主机例中预算 100 B，同键两次写 40 B，账面 80 B、实际 40 B，会导致提前淘汰。超限条目裁掉全部检查点后还能留下 0 字节键。 | 替换前减旧账，明确替换后 FIFO 顺序，裁空条目不入库。对覆盖、零预算、超大条目验证 `gdn_used == 所有活跃张量字节之和`。单纯修此容器不会限制服务字典。[FIFO 实现](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/store.py#L65) |
 
 ### 四、调度与性能成本
@@ -176,5 +178,3 @@ curl -fsS http://127.0.0.1:8011/metrics |
 固定间隔会反复枚举候选，每个成功点逐层 clone conv 和 SSM；恢复路径还会在普通 decode 逐行切片、构造并哈希长前缀。DP 冻结后仍会在位置查询时通过 Manager 读取就绪标志和列表，预热到冻结也未补齐旧前缀的新候选。对本负载，优先在一次 admission 查询已驻留的点，在各进程按版本缓存发布的计划，并用完整、可恢复的尾部命中收益选择写入位置。用同一 P 分桶比较每请求 CPU 查表时间、设备复制次数/字节、有效跳过 token 和解码每 token 时间，才能量化各项开销。[每步 worker 扫描](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/patch.py#L445) · [DP 位置读取](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/shared.py#L105)
 
 参考仓另有一个可在 CPU 复现的策略库问题。其 14 项策略测试中 13 项通过，`test_tracker_periodic_replans` 失败。`periodic` tracker 在初次求解前调用 `get_positions` 会先返回备用位置，到不了按周期首次求解的判断。应先处理首次求解的触发条件，再选备用位置，并保留这个回归测试。题给服务走 `frozen` 且显式调用 `solve()`，该失败不能解释 D 组的现场速度。[提前返回](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/src/vllm_ascend_sparse_pc/strategies.py#L308) · [参考测试](https://github.com/Nicklaus421/vllm-ascend-sparsepc-plugin/blob/a3df5010b02d91ca2facd480f5a1cfe579b29c6f/tests/test_strategies.py#L308)
-
-**与联合分支的区别。** 本仓联合实现已经采用逐 rank 的预算、提交确认和页身份校验，并在启用 OSCAR 时保存局部 BF16 KV。联合实现自身仍有成本。它从每 rank 的原生 KV 预算扣除快照预算，即使库为空也会影响页容量；若一次 3,840-token chunk 内的 768、1,536、2,304、3,072 四个点均获准保存，该路径对每个 GDN 层从相同起点额外处理 `768+1536+2304+3072=7680` 个 token 以取得中间态。可比较单次扫描导出多个中间态或串联分段的实现，逐点校验 BF16 状态和实际总耗时。这两项属于联合代码，不能用来解释题给独立插件的测速。[联合预算](../oscar_ascend/integration/sparsepc_memory.py#L18) · [联合 GDN 捕获](../oscar_ascend/integration/sparsepc_gdn.py#L148)
