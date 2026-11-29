@@ -6,7 +6,7 @@
 
 ## OSCAR 与 SparsePC 联合部署
 
-`configs/target.json` 中的 `enable_oscar` 和 `enable_sparsepc` 分别控制 FULL attention 的 KV 压缩与 GDN 状态检查点。此分支默认两个开关都为 `true`，并启用 vLLM 前缀缓存。用同一候选命令即可测试四种组合。
+在 [configs/target.json](configs/target.json) 中，`enable_oscar` 控制 FULL attention 的 KV 存储和读取，`enable_sparsepc` 控制 GDN 状态检查点的选择、保存和恢复。两者独立。本分支提交的配置同时开启两者，并设置 `enable_prefix_caching: true`。保留此前缀缓存设置时，可以用同一条 `candidate` 命令切换四种组合。
 
 | `enable_oscar` | `enable_sparsepc` | 运行路径 |
 |---|---|---|
@@ -21,27 +21,64 @@ git pull --ff-only
 bash scripts/install_serve.sh --variant candidate --log-dir logs/sparsepc-serve
 ```
 
-在启动命令后添加 `--plan` 可以在本地查看两项开关、所有 SparsePC 参数、实际 vLLM argv 和编译步骤。显式使用 `--variant native` 可在本次启动中将两项都关闭。默认端口为 8989，TP4 使用物理卡 0–3，token 预算沿用 perf 的 16384。启动脚本将配置传给同一环境中的调度器和 TP worker，安装项目自身的 `oscar_ascend` 入口。有单独安装的 `ascend_sparse_pc` 入口时，启动脚本将它从 vLLM 的加载列表中排除，避免对同一个方法重复打补丁。
+修改 JSON 后重新启动服务使配置生效。显式使用 `--variant native` 会在本次启动中关闭 OSCAR 和 SparsePC。`enable_prefix_caching` 是 vLLM 的独立开关。将它设为 `false` 或传入 `--no-enable-prefix-caching` 后，OSCAR 仍可压缩当前请求的 KV，SparsePC 会跳过检查点捕获、跨请求复用和 HBM 预算预留。
+
+启动前可先运行以下命令，查看输出中 `runtime_selection` 的两项开关和 `sparsepc` 参数，以及 `vllm_argv` 中的前缀缓存和调度配置。
+
+```bash
+bash scripts/install_serve.sh --variant candidate --plan
+```
+
+默认端口为 8989，TP4 使用物理卡 0–3。`max_num_batched_tokens` 仍是 vLLM 每次调度的 token 预算，当前为 16384。一个 prefill 步内可出现多个 SparsePC 候选位置。启动脚本安装项目自身的 `oscar_ascend` 入口，并从加载列表中排除单独安装的 `ascend_sparse_pc` 入口，以避免重复安装同一钩子。
 
 ### SparsePC 策略和参数
 
-配置文件中出现的字段优先，其次使用同名的环境变量，最后使用参考插件的默认值。SparsePC 环境变量的公共前缀为 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_`。顶层 `enable_sparsepc` 对应后缀 `ENABLED`，其余字段均位于 `sparsepc` 对象。使用旧配置且未设置环境变量时，OSCAR 默认开启，SparsePC 默认关闭。
+以下是当前配置中的相关字段。修改已有 `configs/target.json` 中对应的键即可，模型、设备和其他启动参数继续使用同一文件中的设置。
 
-| JSON 字段 | 环境变量后缀 | 默认值 | 用途 |
+```json
+{
+  "enable_oscar": true,
+  "enable_sparsepc": true,
+  "enable_prefix_caching": true,
+  "sparsepc": {
+    "strategy": "fixed_interval",
+    "checkpoint_interval": 256,
+    "kernel_block_size": 16,
+    "budget_gb": 1.0,
+    "bin_size": 16,
+    "num_checkpoints": 16,
+    "warmup_requests": 100,
+    "laplace_alpha": 1.0,
+    "recompute_attn_weight": 0.0,
+    "gamma": 0.99,
+    "replan_interval": 100
+  }
+}
+```
+
+启动器**逐字段**从 JSON、对应环境变量、内置默认值依次取值。顶层 `enable_oscar` 对应 `OSCAR_ENABLED`，`enable_sparsepc` 对应 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED`。JSON 开关使用布尔值 `true` / `false`，环境开关使用 `1` / `0`。旧配置缺少这两个键且环境也未指定时，OSCAR 默认开启，SparsePC 默认关闭。要用环境变量调整某一项，先从所用 JSON 中省略该键。例如，文件中已有 `"checkpoint_interval": 256` 时，启动器会选用 256。
+
+下表列出 `sparsepc` 对象的全部字段。环境变量名由 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_` 加上表中后缀组成。
+
+| JSON 字段 | 环境变量后缀 | 默认值 | 适用范围与含义 |
 |---|---|---|---|
-| `strategy` | `STRATEGY` | `fixed_interval` | 支持固定间隔和 `hist_exp_decay` 的直方图动态规划 |
-| `checkpoint_interval` | `CHECKPOINT_INTERVAL` | 256 | 固定间隔候选位置，单位 token。DP 预热时也使用此间隔 |
-| `kernel_block_size` | `KERNEL_BLOCK_SIZE` | 16 | 将候选位置向下取整到该 token 粒度并去重 |
-| `bin_size` | `BIN_SIZE` | 16 | 重叠前缀深度直方图的桶宽，单位 token |
-| `num_checkpoints` | `NUM_CHECKPOINTS` | 16 | DP 求解的检查点数量预算 M |
-| `warmup_requests` | `WARMUP_REQUESTS` | 100 | 累积多少次有效重叠观测后求解 |
-| `laplace_alpha` | `LAPLACE_ALPHA` | 1.0 | 平滑时分配给直方图的伪计数总量 |
-| `recompute_attn_weight` | `RECOMPUTE_ATTN_WEIGHT` | 0.0 | DP 重算成本模型的 attention 项权重 |
-| `gamma` | `GAMMA` | 0.99 | 传给参考 tracker 的衰减因子。当前冻结模式不衰减 |
-| `replan_interval` | `REPLAN_INTERVAL` | 100 | tracker 的重规划间隔。当前冻结模式只求解一次 |
-| `budget_gb` | `BUDGET_GB` | 1.0 | 本分支每个 TP rank 的检查点载荷上限，单位 GiB，包括 GDN 状态和检查点私有 BF16 KV |
+| `strategy` | `STRATEGY` | `fixed_interval` | 可选 `fixed_interval`（按 token 间隔选点）或 `hist_exp_decay`（按前缀重叠深度的分布做动态规划，简称 DP）。 |
+| `checkpoint_interval` | `CHECKPOINT_INTERVAL` | 256 | 正整数，单位 token。固定模式每隔这么多 token 提出一个候选位置。DP 在预热期间以及未得到可用解时也使用这个间隔。 |
+| `kernel_block_size` | `KERNEL_BLOCK_SIZE` | 16 | 两种策略共用的候选位置对齐粒度，单位 token，取正整数。每个位置向下取整到其倍数，去掉零和重复位置。OSCAR 物理页大小由原有缓存布局决定。 |
+| `budget_gb` | `BUDGET_GB` | 1.0 | 两种策略共用的**每个 TP rank** 的 HBM 预算，单位 GiB。TP4 默认从每卡的原生 KV 池额度中预留 1 GiB。取非负数，设为 0 时没有可驻留的 SparsePC 检查点。 |
+| `bin_size` | `BIN_SIZE` | 16 | DP 直方图的桶宽，单位 token，取正整数。宽度为 16 时，深度 256–271 归入同一桶。桶越宽，DP 能区分的前缀深度越粗。 |
+| `num_checkpoints` | `NUM_CHECKPOINTS` | 16 | DP 求解时可选择的位置数上限，取非负整数。对齐、当前前缀长度和 HBM 预算都可能使实际可用数量更少。设为 0 时 DP 无解，服务继续按固定间隔选点。 |
+| `warmup_requests` | `WARMUP_REQUESTS` | 100 | DP 求解前需要的有效观测数，取非负整数。调度器使用按原生缓存粒度向下对齐后仍大于零的 FULL KV 重叠深度。设为 0 时，首次有效观测即触发求解。 |
+| `laplace_alpha` | `LAPLACE_ALPHA` | 1.0 | DP 直方图的平滑强度，取非负数。这是从第 0 桶到最后一个有观测的桶均分的伪计数总量。设为 0 时只使用实测计数。 |
+| `recompute_attn_weight` | `RECOMPUTE_ATTN_WEIGHT` | 0.0 | DP 重算代价中的 attention 权重，取非负数。设为 0 时，各深度的单位重算代价相同。设为正值时，DP 会给较深位置的重算更高权重。它只影响选点。 |
+| `gamma` | `GAMMA` | 0.99 | 参考 tracker 的历史观测衰减系数，范围为 `[0, 1]`。当前服务在预热期间等权计数，求解后冻结，因此调整此值不会改变当前服务的选点。 |
+| `replan_interval` | `REPLAN_INTERVAL` | 100 | 参考 tracker 的周期性重规划间隔，以观测数计，取正整数。当前服务只求解一次，调整此值不会触发第二次求解。 |
 
-切换到 DP 时将 `sparsepc.strategy` 改为 `hist_exp_decay`。选择器依据已观测前缀深度求解并冻结位置。本分支接入目标为本地前缀缓存、原生 GDN `align` 模式与 PP=1。上表参数保持参考插件的选择策略。两种策略产生的 token 位置都属于候选，调度器只能复用已捕获完整状态、四个 TP rank 均已确认可读、所依赖 FULL KV 页仍然有效的检查点。
+**固定间隔示例。** 默认配置的候选位置为 256、512、768……。若将 `checkpoint_interval` 改为 250 并保留 `kernel_block_size=16`，则前几个原始位置 250、500、750 分别对齐到 240、496、736。
+
+**切换到 DP。** 将上例中的 `strategy` 改为 `"hist_exp_decay"` 即可沿用其他默认值。预热期间，服务按固定间隔放置检查点。第 100 次有效观测触发一次求解，之后各请求共享冻结的候选位置，并按自己的前缀长度筛选。这里的 DP 指动态规划，TP4 部署仍使用 `data_parallel_size=1`。
+
+候选位置表示可以尝试保存或复用状态。实际命中还要求检查点完整、各 TP rank 已确认可读，且所依赖的 FULL KV 页仍有效。调度器优先尝试满足条件且至少与原生命中一样长的最深候选，否则沿用原生命中结果。此分支的联合部署使用本地前缀缓存和 PP=1。
 
 本命令部署的 Qwen3.8-27B 沿用 Qwen3.5 系列的原生 GDN `align` 配置。该系列的 vLLM 模型构造函数会拒绝 `--mamba-cache-mode all`。对原生支持 `all` 的其他模型，SparsePC 的 `all` 路径要求每个 GDN 缓存组的一行状态能覆盖整个模型上下文。
 
@@ -77,7 +114,7 @@ grep -E '\[oscar\] attention|\[sparsepc\] (restore|recompute)' logs/sparsepc-ser
 ```
 
 - `[oscar] attention` 在 worker 首次实际走 OSCAR attention 时输出。启动配置中的开关值仅表示选择了这条路径。
-- `[sparsepc] restore` 由 rank 0 记录恢复成功的请求，`checkpoint` 是实际恢复位置，`overlap` 是 FULL KV 命中的前缀长度。
+- `[sparsepc] restore` 由 rank 0 记录恢复成功的请求。`checkpoint` 是实际恢复位置，`overlap` 是确认的共享前缀长度。两者之差就是需要从检查点向前重算的 token 数。
 - `[sparsepc] recompute` 由 rank 0 记录恢复后重算的 token 区间。每个 FULL 层中，一个查询 token 读取一个逻辑 KV token 计一对。`int2_kv_pairs` 和 `native_kv_pairs` 分别表示涉及 INT2 与原生精度 KV 的对数。多个查询读同一历史 token 会多次计入，数值单位见 `unit=query_kv_pairs_per_full_layer`。
 
 周期性服务统计继续写入 `logs/sparsepc-serve/statistics/*.jsonl`。终端保留 vLLM 自身的日志。
@@ -180,6 +217,8 @@ git pull --ff-only && bash scripts/install_observe_serve.sh --variant candidate
 它安装/编译，先执行fe0数值门，再对新旧算子做相同输入逐位对拍、图回放及交替A/B测速；任何失败立即停止，绝不自动换成另一个服务。通过后才启动候选测试服务。模型质量与8分钟目标仍待用户完整评测，算子通过不代表这些目标完成。
 
 ### 一键观察 fe0 的实际 AISBench 负载
+
+在本分支复现历史 OSCAR fe0 对照时，先在 `configs/target.json` 将 `enable_oscar` 设为 `true`、`enable_sparsepc` 设为 `false`。联合模式的临时 BF16 KV 使用 `candidate` 的缓存布局。
 
 ```bash
 git pull --ff-only && bash scripts/install_observe_serve.sh --variant baseline
