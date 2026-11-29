@@ -4,6 +4,86 @@
 
 已实现 FULL 层 INT2 缓存、真正的 Cube/Vector attention、融合旋转/裁剪/写入、精确窗口、MTP 位置修正、固定图缓冲、外部插件及一键安装/探针/服务流程。GDN 使用原生状态和 reshape。新增代码不覆盖原生 vLLM/Ascend 源文件。
 
+## OSCAR 与 SparsePC 联合部署
+
+`configs/target.json` 中的 `enable_oscar` 和 `enable_sparsepc` 分别控制 FULL attention 的 KV 压缩与 GDN 状态检查点。此分支默认两个开关都为 `true`，并启用 vLLM 前缀缓存。用同一候选命令即可测试四种组合。
+
+| `enable_oscar` | `enable_sparsepc` | 运行路径 |
+|---|---|---|
+| true | true | OSCAR 管理 sink、INT2 历史和 recent。SparsePC 管理检查点，并为恢复保留临时 BF16 KV |
+| true | false | 使用 perf 分支的 OSCAR 候选配置和原生前缀缓存 |
+| false | true | 使用原生 FULL attention 和 SparsePC 检查点 |
+| false | false | 使用原生 FULL attention 和原生前缀缓存 |
+
+```bash
+git switch codex/oscar-sparsepc
+git pull --ff-only
+bash scripts/install_serve.sh --variant candidate --log-dir logs/sparsepc-serve
+```
+
+在启动命令后添加 `--plan` 可以在本地查看两项开关、所有 SparsePC 参数、实际 vLLM argv 和编译步骤。显式使用 `--variant native` 可在本次启动中将两项都关闭。默认端口为 8989，TP4 使用物理卡 0–3，token 预算沿用 perf 的 16384。启动脚本将配置传给同一环境中的调度器和 TP worker，安装项目自身的 `oscar_ascend` 入口。有单独安装的 `ascend_sparse_pc` 入口时，启动脚本将它从 vLLM 的加载列表中排除，避免对同一个方法重复打补丁。
+
+### SparsePC 策略和参数
+
+配置文件中出现的字段优先，其次使用同名的环境变量，最后使用参考插件的默认值。SparsePC 环境变量的公共前缀为 `VLLM_ASCEND_SPARSE_PREFIX_CACHE_`。顶层 `enable_sparsepc` 对应后缀 `ENABLED`，其余字段均位于 `sparsepc` 对象。使用旧配置且未设置环境变量时，OSCAR 默认开启，SparsePC 默认关闭。
+
+| JSON 字段 | 环境变量后缀 | 默认值 | 用途 |
+|---|---|---|---|
+| `strategy` | `STRATEGY` | `fixed_interval` | 支持固定间隔和 `hist_exp_decay` 的直方图动态规划 |
+| `checkpoint_interval` | `CHECKPOINT_INTERVAL` | 256 | 固定间隔候选位置，单位 token。DP 预热时也使用此间隔 |
+| `kernel_block_size` | `KERNEL_BLOCK_SIZE` | 16 | 将候选位置向下取整到该 token 粒度并去重 |
+| `bin_size` | `BIN_SIZE` | 16 | 重叠前缀深度直方图的桶宽，单位 token |
+| `num_checkpoints` | `NUM_CHECKPOINTS` | 16 | DP 求解的检查点数量预算 M |
+| `warmup_requests` | `WARMUP_REQUESTS` | 100 | 累积多少次有效重叠观测后求解 |
+| `laplace_alpha` | `LAPLACE_ALPHA` | 1.0 | 平滑时分配给直方图的伪计数总量 |
+| `recompute_attn_weight` | `RECOMPUTE_ATTN_WEIGHT` | 0.0 | DP 重算成本模型的 attention 项权重 |
+| `gamma` | `GAMMA` | 0.99 | 传给参考 tracker 的衰减因子。当前冻结模式不衰减 |
+| `replan_interval` | `REPLAN_INTERVAL` | 100 | tracker 的重规划间隔。当前冻结模式只求解一次 |
+| `budget_gb` | `BUDGET_GB` | 1.0 | 本分支每个 TP rank 的检查点载荷上限，单位 GiB，包括 GDN 状态和检查点私有 BF16 KV |
+
+切换到 DP 时将 `sparsepc.strategy` 改为 `hist_exp_decay`。选择器依据已观测前缀深度求解并冻结位置。本分支接入目标为本地前缀缓存、原生 GDN `align` 模式与 PP=1。上表参数保持参考插件的选择策略。两种策略产生的 token 位置都属于候选，调度器只能复用已捕获完整状态、四个 TP rank 均已确认可读、所依赖 FULL KV 页仍然有效的检查点。
+
+本命令部署的 Qwen3.8-27B 沿用 Qwen3.5 系列的原生 GDN `align` 配置。该系列的 vLLM 模型构造函数会拒绝 `--mamba-cache-mode all`。对原生支持 `all` 的其他模型，SparsePC 的 `all` 路径要求每个 GDN 缓存组的一行状态能覆盖整个模型上下文。
+
+原生 prefill chunk 结束时可以直接保存该步的 GDN 终态。若选中的位置位于 chunk 内部，需要从该 chunk 的原始初态用同一个 GDN 算子计算至该位置，额外结果只写入检查点。缩短固定间隔会增加可能命中的位置，也会增加捕获工作量和显存占用。
+
+### 检查点的 BF16 KV 和运行证据
+
+检查点以绝对 token 位置 `C` 为右开端点。联合模式使用 OSCAR 的 `candidate` 配方，为每个 FULL 层保存 `[min(C, max(sink_tokens, C - recent_tokens)), C)` 的 BF16 K/V。数据取自 INT2 量化前的窗口写入路径，此时 K 已按头中心化，K 和 V 已旋转。这份快照与对应的 GDN conv/SSM 状态共用一个生命周期。sink 覆盖的 token 可以从 OSCAR 的精确 sink 窗口读取。当前 recent 中其余需要的 token 即使此刻可读，也会形成独立快照，生产请求继续运行、recent 环往前滚动后仍然可恢复。同一逻辑 token 只统计一次。
+
+建池时从每个 rank 的原生 KV 分配预算预留 `budget_gb × 1024³` 字节。各 rank 在自己的限额内为检查点状态和临时 BF16 KV 记账。依赖的原生 FULL 页继续由块池管理。空间不足时按产生检查点的前缀做 FIFO 淘汰，正在恢复的读者持有引用，待其释放和设备完成后才回收载荷。较老的 INT2 历史仍可能参与恢复后的 attention，局部 BF16 保护的准确率和吞吐量需要用目标模型实测。
+
+服务启动后，在另一终端运行以下两个串行请求。默认 TP4 和固定间隔 256 下，它们共享精确的前 1152 个 token，随后分叉。第一个请求可以在 1024 处生成检查点，第二个请求可以复用它。使用 token ID 可避免字符串分词边界的差异。
+
+```bash
+python3 - <<'PY'
+import json
+from urllib.request import Request, urlopen
+
+url = "http://127.0.0.1:8989/v1/completions"
+prefix = [1000] * 1152
+for suffix in ([1001] * 256, [1002] * 64):
+    body = {"model": "qwen3.8", "prompt": prefix + suffix, "max_tokens": 1, "temperature": 0}
+    request = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=180) as response:
+        print(json.load(response)["usage"])
+PY
+```
+
+用以下命令核对同一服务进程的日志。
+
+```bash
+grep -E '\[oscar\] attention|\[sparsepc\] (restore|recompute)' logs/sparsepc-serve/serve.log
+```
+
+- `[oscar] attention` 在 worker 首次实际走 OSCAR attention 时输出。启动配置中的开关值仅表示选择了这条路径。
+- `[sparsepc] restore` 由 rank 0 记录恢复成功的请求，`checkpoint` 是实际恢复位置，`overlap` 是 FULL KV 命中的前缀长度。
+- `[sparsepc] recompute` 由 rank 0 记录恢复后重算的 token 区间。每个 FULL 层中，一个查询 token 读取一个逻辑 KV token 计一对。`int2_kv_pairs` 和 `native_kv_pairs` 分别表示涉及 INT2 与原生精度 KV 的对数。多个查询读同一历史 token 会多次计入，数值单位见 `unit=query_kv_pairs_per_full_layer`。
+
+周期性服务统计继续写入 `logs/sparsepc-serve/statistics/*.jsonl`。终端保留 vLLM 自身的日志。
+
+独立参考插件在 Qwen3.8-27B、TP4、4096 token 调度预算下的内存布局、六个 attention 块示例和选择器行为见[参考插件六问六答](docs/sparsepc_checkpoint_qa_zh.md)。
+
 ## LongBench v2 离线统计：按输入长度分析准确率与无答案回复
 
 使用已完成的 AISBench 日志和对应 `outputs/` 结果，无需重跑 benchmark、启动模型或连接 NPU。脚本从日志自动查找各轮保存的结果，默认按 **4096 token** 分桶，并使用最多 **8 个工作线程**并行分析。

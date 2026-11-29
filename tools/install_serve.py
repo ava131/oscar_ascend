@@ -12,7 +12,8 @@ import sys
 from .deploy import plan as deploy_plan
 from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv, diagnose_guard_enabled
-from .serving_variants import variant_config, variant_features, runtime_feature_summary
+from .serving_features import variant_config, runtime_feature_summary
+from .serving_variants import variant_features
 from .model_config import add_model_arguments, apply_model_options
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,7 @@ def main(argv=None, *, serve=None, native=False) -> int:
     parser.add_argument("--config", type=Path, default=ROOT / "configs/target.json")
     parser.add_argument("--plan", action="store_true", help="print commands without installing or touching an NPU")
     parser.add_argument("--log-dir", type=Path)
-    parser.add_argument("--variant", choices=("baseline", "candidate"), default="candidate",
+    parser.add_argument("--variant", choices=("baseline", "candidate", "native"), default="candidate",
                         help="default candidate enables current BF16 alignment; explicit baseline selects the historical FP32 route")
     parser.add_argument("--rear-cards", action="store_true",
                         help="use physical Ascend devices 4,5,6,7 and port 7878 for this launch only")
@@ -41,6 +42,7 @@ def main(argv=None, *, serve=None, native=False) -> int:
     parser.add_argument("--rotation-workers", default="auto")
     add_model_arguments(parser)
     args = parser.parse_args(argv)
+    native = native or args.variant == "native"
     from .startup_threads import resolve_workers, serving_env
     build_jobs = resolve_workers(args.build_jobs)
     rotation_workers = resolve_workers(args.rotation_workers)
@@ -74,7 +76,8 @@ def main(argv=None, *, serve=None, native=False) -> int:
             atomic_json(log_dir / "status.json", status)
         raise
     enabled = config.get("experimental_history_reuse", False)
-    variant = "native" if native else "candidate" if enabled else "baseline"
+    variant = ("candidate" if enabled else "baseline") if config["enable_oscar"] else (
+        "sparsepc" if config["enable_sparsepc"] else "native")
     # #128/#151/#155: explicit config flags can normalize scheduler/capacity
     # even without --variant. The command must read the same config we report.
     write_effective = (args.variant is not None or args.rear_cards or
@@ -96,7 +99,7 @@ def main(argv=None, *, serve=None, native=False) -> int:
         stages.append((name, command))
     if [name for name, _ in stages] != list(BUILD_PHASES):
         raise RuntimeError(f"deploy plan no longer provides the expected build phases {BUILD_PHASES}; refusing to improvise")
-    if native:
+    if not config["enable_oscar"]:
         stages = [(name, command) for name, command in stages if name == "install-plugin"]
     serve_command = [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)] + (["--native"] if native else [])
     status.update(variant=variant, original_config=str(args.config.resolve()),
@@ -143,8 +146,6 @@ def main(argv=None, *, serve=None, native=False) -> int:
     rc = 0
     try:
         for name, command in stages:
-            if native and name in ("build-ops", "prepare-rotations"):
-                continue
             result = run_phase(name, command, cwd=ROOT, log_dir=log_dir,
                                timeout=config["phase_timeout_seconds"], env=env,
                                grace=config["shutdown_timeout_seconds"], heartbeat=60)

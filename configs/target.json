@@ -17,6 +17,21 @@
   "max_model_len": 262144,
   "use_native_token_budget": false,
   "enable_prefix_caching": true,
+  "enable_oscar": true,
+  "enable_sparsepc": true,
+  "sparsepc": {
+    "strategy": "fixed_interval",
+    "checkpoint_interval": 256,
+    "kernel_block_size": 16,
+    "bin_size": 16,
+    "num_checkpoints": 16,
+    "warmup_requests": 100,
+    "gamma": 0.99,
+    "replan_interval": 100,
+    "laplace_alpha": 1.0,
+    "budget_gb": 1.0,
+    "recompute_attn_weight": 0.0
+  },
   "max_num_seqs": 128,
   "gpu_memory_utilization": 0.9,
   "compilation_config": {

@@ -41,6 +41,7 @@ from .phase import atomic_json, cleanup_group, live_log, terminal_line
 from .plog import OwnedProcessGroup, attach_plog
 from .prepare_rotations import model_geometry
 from .target_cli import ROOT, serve_argv, target_env, diagnose_guard_enabled
+from oscar_ascend.sparsepc_config import feature_config
 
 PROMPT_SENTENCE = (
     "A small research team records river levels each morning. "
@@ -259,7 +260,7 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     lifecycle = {} if lifecycle is None else lifecycle
     trace_dir = log_dir / f"trace-{uuid.uuid4().hex}"
     trace_dir.mkdir()
-    environment = target_env(config)
+    environment = target_env(config, native=native)
     environment["OSCAR_TRACE_DIR"] = str(trace_dir)
     environment["OSCAR_TARGET_CONFIG"] = str(Path(config_path).resolve())
     if not native and config.get("diagnostic_device_timing") is True:
@@ -281,7 +282,9 @@ def managed_server(config, config_path, *, log_dir, lifecycle=None, command=None
     grace = _positive_time(config, "shutdown_timeout_seconds", 30)
     process = None
     ownership = None
-    lifecycle.update(status="starting", command=command, variant="native" if native else "oscar",
+    features = feature_config(config, native=native)
+    lifecycle.update(status="starting", command=command, **features,
+                     variant="oscar" if features["enable_oscar"] else "sparsepc" if features["enable_sparsepc"] else "native",
                      target_argv=serve_argv(config),
                      log=str(log), trace_dir=str(trace_dir), cleanup_complete=False,
                      debug_sync=environment.get("OSCAR_DEBUG_SYNC", "0").lower() in {"1", "true"})
@@ -897,7 +900,10 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
 
     try:
         config = json.loads(config_path.read_text())
-        correctness_only = correctness_only or config.get("experimental_bf16_attention", False)
+        features = feature_config(config)
+        report.update(features)
+        oscar = features["enable_oscar"]
+        correctness_only = correctness_only or config.get("experimental_bf16_attention", False) or not oscar
         if correctness_only:
             report.update(validation_mode="correctness_only_user_requested",
                           performance="not_run_user_requested",
@@ -967,10 +973,13 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
                     break
                 server.check_alive()
                 time.sleep(0.2)
-            records = read_telemetry(server.trace_dir)
-            report["telemetry"] = evaluate_telemetry(records, tensor_parallel_size=4, expected_layers=expected_layers)
-            atomic_json(log_dir / "telemetry_records.json", records)
-            if report["mtp"]["status"] != "passed" or report["telemetry"]["status"] != "passed":
+            if oscar:
+                records = read_telemetry(server.trace_dir)
+                report["telemetry"] = evaluate_telemetry(records, tensor_parallel_size=4, expected_layers=expected_layers)
+                atomic_json(log_dir / "telemetry_records.json", records)
+            else:
+                report["telemetry"] = {"status": "oscar_disabled"}
+            if report["mtp"]["status"] != "passed" or (oscar and report["telemetry"]["status"] != "passed"):
                 raise ServiceProbeError("HTTP completed, but mandatory TP4/FULL/graph/MTP evidence did not pass")
             report["device_completion"] = "real_service_requests_completed"
             if not serve and not correctness_only:
@@ -996,7 +1005,7 @@ def run_service(config_path, *, output, log_dir, serve=False, correctness_only=F
                     try:
                         observer_result["report"] = observe(server.base_url, output=observer_path,
                             stop=observer_stop, sample_interval=1.0, idle_seconds=15.0,
-                            variant="oscar", ready=observer_ready)
+                            variant="oscar" if oscar else "native", ready=observer_ready)
                     except BaseException as error:
                         observer_result["report"] = {"status": "failed",
                             "error": f"{type(error).__name__}: {error}"}

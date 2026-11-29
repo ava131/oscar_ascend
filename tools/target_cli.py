@@ -3,12 +3,14 @@
 # #127/#128：绑定原生910B4的BF16状态精度，原生页容量与MTP视图继续由原生spec决定。
 from __future__ import annotations
 import argparse
+import importlib.metadata
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 from .model_config import add_model_arguments, apply_model_options, resolve_mamba_cache_dtypes
+from oscar_ascend.sparsepc_config import PREFIX, feature_config, feature_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,7 +85,7 @@ def serve_argv(config: dict) -> list[str]:
     return args
 
 
-def target_env(config: dict, base: dict[str, str] | None = None) -> dict[str, str]:
+def target_env(config: dict, base: dict[str, str] | None = None, *, native=False) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
     if config.get("experimental_bf16_attention",False) and not diagnose_guard_enabled(config):
         # User paused performance work. A stale inherited observer control
@@ -95,10 +97,17 @@ def target_env(config: dict, base: dict[str, str] | None = None) -> dict[str, st
     if not isinstance(devices, list) or len(devices) != 4 or len(set(devices)) != 4 or any(type(x) is not int or x < 0 for x in devices):
         raise ValueError("configs/target.json devices must contain the four physical NPU IDs selected for this task")
     env["ASCEND_RT_VISIBLE_DEVICES"] = ",".join(map(str, devices))
-    env["OSCAR_ENABLED"] = "1"
+    env.update(feature_env(feature_config(config, env, native=native)))
     plugins = [p.strip() for p in env.get("VLLM_PLUGINS", "").split(",") if p.strip()]
-    # With no allowlist vLLM loads every registered plugin. Do not accidentally exclude Ascend.
-    if plugins:
+    # vLLM uses one allowlist across plugin groups. Preserve default discovery
+    # unless the separately installed upstream patch would be applied twice.
+    if "VLLM_PLUGINS" not in env:
+        entries = importlib.metadata.entry_points()
+        if entries.select(group="vllm.general_plugins", name="ascend_sparse_pc"):
+            plugins = sorted({ep.name for group in entries.groups if group.startswith("vllm.")
+                              for ep in entries.select(group=group)})
+    if plugins or "VLLM_PLUGINS" in env:
+        plugins = [p for p in plugins if p != "ascend_sparse_pc"]
         for required in ("ascend", "oscar_ascend"):
             if required not in plugins:
                 plugins.append(required)
@@ -115,6 +124,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     original = json.loads(args.config.read_text())
     config = apply_model_options(original, args, require_model=not args.print_command)
+    config.update(feature_config(config, native=args.native))
+    if (config["enable_oscar"] and config["enable_sparsepc"]
+            and "experimental_official_math" not in config):
+        # Direct target_cli with a user-authored target needs the same rotated
+        # BF16 window layout as the install_serve candidate.
+        from .serving_features import variant_config
+        config = variant_config(config, "candidate")
     command = serve_argv(config)
     if args.print_command:
         import shlex
@@ -132,14 +148,18 @@ def main(argv=None) -> int:
 
 def _run_service(config: dict, config_path: Path, command: list[str], *, native: bool) -> int:
     from .startup_threads import serving_env, THREAD_ENV
-    env = serving_env(target_env(config))
+    env = serving_env(target_env(config, native=native))
     for key in THREAD_ENV:
         os.environ.pop(key, None)
     print("[oscar] SERVING_THREADS native_default=1", flush=True)
     # Outer AOT lookup precedes the inner backend hash. Bind both namespaces
     # before plugin/torch/vLLM imports; keep the complete serving argv unchanged.
     from .compile_cache import select_compile_cache
-    cache = select_compile_cache(config, native=native, env=env)
+    oscar = env["OSCAR_ENABLED"] == "1"
+    sparsepc = env[PREFIX + "ENABLED"] == "1"
+    if oscar and sparsepc and config.get("experimental_official_math") is False:
+        raise ValueError("SparsePC's BF16 checkpoint windows require the OSCAR candidate variant")
+    cache = select_compile_cache(config, native=not (oscar or sparsepc), env=env)
     print("[oscar] COMPILE_CACHE " + json.dumps(cache, separators=(",", ":")), flush=True)
     if "OSCAR_PASSIVE_TIMING_CONTROL" not in env:
         os.environ.pop("OSCAR_PASSIVE_TIMING_CONTROL",None)
@@ -149,8 +169,7 @@ def _run_service(config: dict, config_path: Path, command: list[str], *, native:
         print("[oscar] PERF_DIAGNOSTIC mode=trap target_eager=true "
               "guard_host_sync=1 requires_user_load=true performance_valid=false "
               "bug_fixed=not_established", flush=True)
-    if native:
-        os.environ["OSCAR_ENABLED"]="0"
+    if not (oscar or sparsepc):
         if os.environ.get("OSCAR_PROFILE_CONTROL") or os.environ.get("OSCAR_PASSIVE_TIMING_CONTROL") or os.environ.get("OSCAR_TIMER_CONTROL"):
             # Passive runner/graph timing only; platform/cache routing stays
             # native and no OSCAR runtime is installed.
@@ -159,8 +178,9 @@ def _run_service(config: dict, config_path: Path, command: list[str], *, native:
     else:
         from oscar_ascend.plugin import register
         register()
-        from oscar_ascend.integration.runtime_api import require_runtime
-        require_runtime().assert_ready()
+        if oscar:
+            from oscar_ascend.integration.runtime_api import require_runtime
+            require_runtime().assert_ready()
     import torch
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "1")))
     # Same order as the engine, archive #28/#78.

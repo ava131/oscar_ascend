@@ -46,6 +46,7 @@ _finder = None
 _enabled = False
 _passive_only = False
 _stats_only = False
+_sparse_only = False
 _prefix_checkpoint_leases = WeakSet()
 
 
@@ -299,6 +300,8 @@ def _patch_prefix_checkpoint_scheduler(module):
                       "terminal=last_token_and_full_drop low_budget=native_state_blocks "
                       "retention=active_prompt_checkpoint_v1",
                       flush=True)
+            if os.getenv("VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED") == "1":
+                _bind_sparse_scheduler(scheduler)
             return result
         return wrapped
 
@@ -546,6 +549,9 @@ def _patch_gdn_prefill_classification(module: ModuleType) -> None:
     def retain_prefill(original):
         def wrapped(builder, common_attn_metadata, spec_sequence_masks_cpu, num_accepted_tokens):
             from .integration.prefill_state_contract import keep_prefill_state
+            if (os.environ.get("VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED") == "1"
+                    and builder.vllm_config.cache_config.mamba_cache_mode == "all"):
+                return spec_sequence_masks_cpu, num_accepted_tokens
             return keep_prefill_state(builder, original, common_attn_metadata,
                                       spec_sequence_masks_cpu, num_accepted_tokens)
         return wrapped
@@ -844,7 +850,57 @@ def _patch_internal_profile_rpc(module):
 _callbacks["vllm_ascend.worker.worker"] = _patch_internal_profile_rpc
 
 
-def _apply_callback(callback, module: ModuleType) -> None:
+def _patch_oscar_evidence(module):
+    from .integration.oscar_evidence import install_oscar_evidence
+    install_oscar_evidence(module, _patch)
+
+
+_callbacks["oscar_ascend.integration.impl"] = _patch_oscar_evidence
+
+
+def _bind_sparse_scheduler(scheduler):
+    if scheduler.cache_config.enable_prefix_caching:
+        from .integration.sparsepc_scheduler import SparseScheduler
+        scheduler._sparsepc = SparseScheduler(scheduler)
+
+
+def _patch_sparse_seam(callback, module):
+    if callback is _patch_scheduler and _sparse_only:
+        def initialized(original):
+            def wrapped(scheduler, *args, **kwargs):
+                original(scheduler, *args, **kwargs)
+                _bind_sparse_scheduler(scheduler)
+            return wrapped
+        _patch(module.Scheduler, "__init__", initialized)
+    elif callback is _patch_runner:
+        def initialized(original):
+            def wrapped(runner, *args, **kwargs):
+                original(runner, *args, **kwargs)
+                if runner.cache_config.enable_prefix_caching:
+                    from .integration.sparsepc_runner import SparseRunner
+                    runner._sparsepc = SparseRunner(runner)
+            return wrapped
+        _patch(module.NPUModelRunner, "__init__", initialized)
+    elif callback is _patch_native_gdn:
+        from .integration.sparsepc_worker import install_gdn_capture
+        install_gdn_capture(module.AscendGatedDeltaNetAttention, _patch)
+    elif callback is _patch_mtp_proposer:
+        from .integration.sparsepc_worker import install_mtp_proof
+        install_mtp_proof(module.AscendSpecDecodeBaseProposer, _patch)
+    elif callback is _patch_internal_profile_rpc:
+        from .integration.sparsepc_memory import install_memory_reservation
+        install_memory_reservation(module.NPUWorker, _patch)
+
+
+def _install_selected_hooks(callback, module: ModuleType) -> None:
+    if os.environ.get("VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED") == "1":
+        _patch_sparse_seam(callback, module)
+    if _sparse_only:
+        if callback is _patch_gdn_prefill_classification:
+            callback(module)
+        elif callback is _patch_scheduler and os.environ.get("OSCAR_SERVING_STATS") == "1":
+            _patch_stats_scheduler(module)
+        return
     if _stats_only:
         if callback is not _patch_scheduler:
             return
@@ -857,9 +913,13 @@ def _apply_callback(callback, module: ModuleType) -> None:
         elif callback not in {_patch_stats_scheduler, _patch_graph_evidence, _patch_mtp_forward,
                               _patch_native_attention, _patch_native_gdn}:
             return
+    callback(module)
+
+
+def _apply_callback(callback, module: ModuleType) -> None:
     first = len(_patches)
     try:
-        callback(module)
+        _install_selected_hooks(callback, module)
     except BaseException:
         # A future import can fail after one descriptor was patched. Restore
         # only this callback's changes before propagating that import failure.
@@ -924,11 +984,24 @@ def register() -> None:
     This function imports no torch, torch_npu, vllm, or vllm_ascend module.
     It also performs no operator loading or device initialization.
     """
-    global _enabled, _finder, _stats_only
+    global _enabled, _finder, _stats_only, _sparse_only
     if os.environ.get("OSCAR_ENABLED") != "1":
         # Spawned native TP workers invoke this general-plugin entry point.
         # They must install only observation, never the OSCAR runtime factory.
-        if os.environ.get("OSCAR_PROFILE_CONTROL"):
+        if os.environ.get("VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED") == "1":
+            if not _enabled:
+                _sparse_only = True
+                _enabled = True
+                _finder = _NativeSeamFinder()
+                sys.meta_path.insert(0, _finder)
+                try:
+                    for name, callback in _callbacks.items():
+                        if name in sys.modules:
+                            _apply_callback(callback, sys.modules[name])
+                except BaseException:
+                    unregister()
+                    raise
+        elif os.environ.get("OSCAR_PROFILE_CONTROL"):
             register_passive_observer()
         elif os.environ.get("OSCAR_SERVING_STATS") == "1" and not _enabled:
             _stats_only = True
@@ -988,7 +1061,7 @@ def register_passive_observer() -> None:
 
 def unregister() -> None:
     """Restore exact original descriptors; refuse to erase another plugin."""
-    global _enabled, _finder, _passive_only, _stats_only
+    global _enabled, _finder, _passive_only, _stats_only, _sparse_only
     for patch in _patches:
         if patch.owner.__dict__.get(patch.name) is not patch.replacement:
             raise OscarHookConflictError(f"cannot restore externally changed {patch.owner.__name__}.{patch.name}")
@@ -1007,6 +1080,7 @@ def unregister() -> None:
     _enabled = False
     _passive_only = False
     _stats_only = False
+    _sparse_only = False
     _clear_loaded_selector_cache()
 
 

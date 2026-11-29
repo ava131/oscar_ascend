@@ -23,6 +23,8 @@ class Writer:
         self.stop = threading.Event()
         self.dropped = 0
         self.error = None
+        self.console_summaries = (os.getenv("VLLM_ASCEND_SPARSE_PREFIX_CACHE_ENABLED") != "1"
+                                  or bool(os.getenv("OSCAR_PROFILE_CONTROL")))
         directory = Path(os.environ.get("OSCAR_SERVING_STATS_DIR", "logs/serving-statistics"))
         self.path = directory / (stats.run_id + ".jsonl")
         self.thread = threading.Thread(target=self.run, daemon=True, name="OscarStatistics")
@@ -58,7 +60,8 @@ class Writer:
                 continue
             try:
                 line = json.dumps(row, allow_nan=False)
-                self.stats.print_record(row)
+                if self.console_summaries or row.get("dropped_records") or row.get("persistence_error"):
+                    self.stats.print_record(row)
                 if stream:
                     stream.write(line + "\n")
                     if row["event"] == "SUMMARY":

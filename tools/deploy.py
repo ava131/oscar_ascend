@@ -13,7 +13,7 @@ import sys
 from .phase import atomic_json, run_phase, terminal_line
 from .target_cli import target_env, serve_argv
 from .model_config import add_model_arguments, apply_model_options
-from .serving_variants import variant_config
+from .serving_features import variant_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -105,12 +105,15 @@ def _temporary_process_context(env: dict[str, str], argv: list[str]):
         sys.argv = prior_argv
 
 
-def _bf16_plan(config_path: Path, log_dir: Path):
+def _bf16_plan(config_path: Path, log_dir: Path, *, oscar=True):
     """Reuse the complete signed correctness gates, without paired load."""
-    return [
-        ("bf16-correctness-gates", [sys.executable, "-m", "tools.observe_serve",
+    preparation = ("bf16-correctness-gates", [sys.executable, "-m", "tools.observe_serve",
             "--config", str(config_path), "--variant", "candidate", "--probe-only",
-            "--log-dir", str(log_dir / "bf16-correctness")]),
+            "--log-dir", str(log_dir / "bf16-correctness")]) if oscar else (
+                "install-plugin", [sys.executable, "-m", "pip", "install", "--no-deps",
+                                   "--no-build-isolation", "-e", str(ROOT)])
+    return [
+        preparation,
         ("service-probe", [sys.executable, "-m", "tools.service_probe", "--config", str(config_path),
             "--correctness-only", "--log-dir", str(log_dir / "service-probe"),
             "--output", str(log_dir / "service-probe-report.json")]),
@@ -120,7 +123,8 @@ def _bf16_plan(config_path: Path, log_dir: Path):
 def _run_bf16_deployment(config, config_path, log_dir, status, env) -> int:
     status.update(performance="not_run_user_requested", validation_mode="correctness_only_user_requested")
     digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
-    stages = _bf16_plan(config_path, log_dir)
+    oscar = config["enable_oscar"]
+    stages = _bf16_plan(config_path, log_dir, oscar=oscar)
     gate_status_path = log_dir / "bf16-correctness" / "status.json"
     service_path = log_dir / "service-probe-report.json"
     for path in (gate_status_path, service_path):
@@ -145,13 +149,14 @@ def _run_bf16_deployment(config, config_path, log_dir, status, env) -> int:
                         or report.get("official_attention_gate" if config.get("experimental_official_math",False) else "aligned_attention_gate" if config.get("experimental_aligned_math",False) else "bf16_attention_gate", {}).get("status") != "passed"):
                     raise RuntimeError("fresh BF16 correctness/graph gates or effective config binding incomplete")
                 status["bf16_correctness"] = {"status": "passed", "report": str(gate_status_path)}
-            else:
+            elif name == "service-probe":
                 report = _report(service_path)
                 if (report.get("status") != "passed" or report.get("resource_release") != "passed"
                         or report.get("server", {}).get("cleanup_complete") is not True
                         or report.get("device_completion") != "real_service_requests_completed"
                         or report.get("mtp", {}).get("status") != "passed"
-                        or report.get("telemetry", {}).get("status") != "passed"
+                        or report.get("telemetry", {}).get("status") != (
+                            "passed" if oscar else "oscar_disabled")
                         or report.get("validation_mode") != "correctness_only_user_requested"
                         or report.get("performance") != "not_run_user_requested"
                         or report.get("target_config_sha256") != digest):
@@ -209,8 +214,8 @@ def main(argv=None) -> int:
             atomic_json(log_dir / "status.json", status)
         raise
     effective_path = log_dir / "effective-target.json" if config != original_config else args.config.resolve()
-    bf16 = config.get("experimental_bf16_attention", False) and not args.only
-    stages = _bf16_plan(effective_path, log_dir) if bf16 else plan(args.config, log_dir)
+    correctness = (config.get("experimental_bf16_attention", False) or not config["enable_oscar"]) and not args.only
+    stages = _bf16_plan(effective_path, log_dir, oscar=config["enable_oscar"]) if correctness else plan(args.config, log_dir)
     if args.only:
         stages = [x for x in stages + diagnostic_plan(log_dir) if x[0] == args.only]
         if len(stages) != 1:
@@ -224,7 +229,9 @@ def main(argv=None) -> int:
     if args.plan:
         print(json.dumps({"stages": stages, "serve": [sys.executable, "-m", "tools.target_cli", "--config", str(effective_path)],
                           "vllm_argv": serve_argv(config), "model_resolution": config["model_resolution"],
-                          "performance": "not_run_user_requested" if bf16 else "legacy_paired_protocol",
+                          "enable_oscar": config["enable_oscar"], "enable_sparsepc": config["enable_sparsepc"],
+                          "sparsepc": config["sparsepc"],
+                          "performance": "not_run_user_requested" if correctness else "legacy_paired_protocol",
                           "target_devices": config["devices"], "production_status": "requires_target_probes_and_resource_release"}, indent=2))
         return 0
     # Observation can run without hardware ownership; actual NPU phases require it.
@@ -245,7 +252,7 @@ def main(argv=None) -> int:
         env["OSCAR_TERMINAL_LOG_MODE"] = "compact"
     print(f"[oscar] devices={env.get('ASCEND_RT_VISIBLE_DEVICES', 'diagnostic')} port={config['port']}", flush=True)
     print("[oscar] MODEL_SELECTION " + json.dumps(config["model_resolution"], sort_keys=True), flush=True)
-    if bf16:
+    if correctness:
         try:
             return _run_bf16_deployment(config, effective_path, log_dir, status, env)
         except Exception as error:

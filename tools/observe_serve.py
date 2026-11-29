@@ -23,7 +23,8 @@ from .npu_resources import DEFAULT_RELEASE_TOLERANCE, read_npu_resources, wait_f
 from .phase import atomic_json, live_log, run_phase, terminal_line
 from .service_probe import managed_server
 from .target_cli import target_env, serve_argv, diagnose_guard_enabled
-from .serving_variants import variant_config, variant_features, runtime_feature_summary
+from .serving_features import variant_config, runtime_feature_summary
+from .serving_variants import variant_features
 from .model_config import add_model_arguments, apply_model_options
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -239,7 +240,7 @@ def _preflight(config_path: Path, config: dict, env: dict, log_dir: Path,
                             "-e", str(ROOT)]),
     ):
         _phase(name, command, config=config, env=env, log_dir=log_dir, status=status)
-    if variant == "native":
+    if not config.get("enable_oscar", variant != "native"):
         return
     from .paired_concurrency_probe import ensure_current_operators, ensure_native_current_attention
     acceptance = json.loads((ROOT / "configs/acceptance.json").read_text())
@@ -1192,6 +1193,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
         if diagnose_trap:
             selected["diagnose_guard"] = True
         config = variant_config(selected, variant)
+        attention_variant = variant if config["enable_oscar"] else "native"
         timing_disabled = config.get('experimental_bf16_attention',False) and not (diagnose_trap or diagnose_q4 or diagnose_mixed)
         if timing_disabled:
             status.update(measurement='operator_correctness_probe' if probe_only else 'service_correctness_and_passive_counters',
@@ -1212,15 +1214,13 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
             "effective_sha256": hashlib.sha256(effective_path.read_bytes()).hexdigest()}
         if config.get("diagnostic_device_timing") is True or config.get("profiler_config") is not None:
             raise ValueError("passive observation requires unarmed debug/profiler configuration")
-        identity = _source_identity(variant, config)
+        identity = _source_identity(attention_variant, config)
         status["source_identity"] = identity
         env = target_env(config)
         for key in _DEBUG_ENV:
             env.pop(key, None)
         env.update(OSCAR_TARGET_CONFIG=str(effective_path), OSCAR_TERMINAL_LOG_MODE="compact",
-                   PYTHONUNBUFFERED="1", OSCAR_PASSIVE_VARIANT=variant)
-        if variant == "native":
-            env["OSCAR_ENABLED"] = "0"
+                   PYTHONUNBUFFERED="1", OSCAR_PASSIVE_VARIANT=attention_variant)
         control = log_dir / "passive-control.json"
         control.unlink(missing_ok=True)
         if timing_disabled:
@@ -1242,7 +1242,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
             with live_log(log_dir / "preflight-console.log", mode="compact") as preflight:
                 with redirect_stdout(preflight), redirect_stderr(preflight):
                     _preflight(effective_path, config, env, log_dir, status, variant)
-                    if variant == "candidate":
+                    if variant == "candidate" and config["enable_oscar"]:
                         if config.get("experimental_official_math", False):
                             _official_attention_gate(effective_path, config, env, log_dir, status)
                         elif config.get("experimental_aligned_math", False):
@@ -1287,7 +1287,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
                     if config.get("experimental_request_windows", False):
                         _request_window_gate(effective_path, config, env, log_dir, status)
             if probe_only:
-                status.update(status="operator_probes_passed", service_started=False,
+                status.update(status="operator_probes_passed" if config["enable_oscar"] else "oscar_disabled", service_started=False,
                               performance_acceptance="not_run_user_requested" if config.get("experimental_bf16_attention",False) else "operator_only_not_end_to_end")
                 atomic_json(log_dir / "status.json", status)
                 _terminal(f"[oscar] OBSERVE_PROBE_DONE variant={variant} service_started=false "
@@ -1316,7 +1316,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
                                     _terminal(f"[oscar] OBSERVE_COUNTERS running={window.get('peak_observed_running')} "
                                               f"waiting={window.get('peak_observed_waiting')} performance=not_run_user_requested")
                                     return
-                                evidence = _step_summary(server.trace_dir, summary_path, variant)
+                                evidence = _step_summary(server.trace_dir, summary_path, attention_variant)
                                 observer_report["latest_step_status"] = evidence["status"]
                                 mtp = window.get("mtp_delta", {})
                                 if _index == 0:
@@ -1334,7 +1334,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
                                     output=log_dir / "external-load.json", stop=stop,
                                     ready=observer_ready,
                                     sample_interval=1.0, idle_seconds=15.0,
-                                    variant="native" if variant == "native" else "oscar",
+                                    variant="oscar" if config["enable_oscar"] else "native",
                                     on_window_end=window_done, announce_ready=False)
                             thread = threading.Thread(target=worker, daemon=True,
                                                       name="oscar-passive-observer")
@@ -1382,7 +1382,7 @@ def run(config_path: Path, log_dir: Path, variant: str, *, probe_only: bool = Fa
                 elif isinstance(trace_path, str):
                     try:
                         status["step_evidence"] = _step_summary(
-                            Path(trace_path), log_dir / "summary.json", variant)
+                            Path(trace_path), log_dir / "summary.json", attention_variant)
                     except BaseException as summary_error:
                         status["step_evidence"] = {"status": "missing", "reason":
                             f"{type(summary_error).__name__}: {summary_error}",
@@ -1441,8 +1441,8 @@ def main(argv=None) -> int:
         diagnostic = diagnose_guard_enabled(config)
         if diagnostic and (args.variant == "native" or args.probe_only):
             parser.error("--diagnose-trap requires an OSCAR service, not native or probe-only")
-        phases = ["install", "signed_operator_gate" if args.variant != "native" else "native_start"]
-        if args.variant == "candidate":
+        phases = ["install", "signed_operator_gate" if config["enable_oscar"] else "native_start"]
+        if args.variant == "candidate" and config["enable_oscar"]:
             if config.get("experimental_official_math", False):
                 phases.append("official_rotation_merge_precision_error_graph_gate")
             elif config.get("experimental_aligned_math", False):

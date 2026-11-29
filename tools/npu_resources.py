@@ -40,8 +40,7 @@ def _validate_snapshot(snapshot, devices):
 
 def collect_resources(devices):
     # Enforce current-task physical selection before importing either backend.
-    os.environ.update(target_env({"devices": devices}))
-    os.environ["OSCAR_ENABLED"] = "0"
+    os.environ.update(target_env({"devices": devices}, native=True))
     import torch
     import torch_npu  # noqa: F401
     if not torch.npu.is_available() or torch.npu.device_count() != len(devices):
@@ -60,8 +59,7 @@ def collect_resources(devices):
 def read_npu_resources(config, *, log_dir: Path, timeout: float = 30):
     if timeout <= 0 or not math.isfinite(timeout):
         raise ValueError("NPU resource observation timeout must be positive and finite")
-    environment = target_env(config)
-    environment["OSCAR_ENABLED"] = "0"  # This observer constructs no model/plugin.
+    environment = target_env(config, native=True)
     phase = f"npu-memory-{time.monotonic_ns()}"
     result = run_phase(phase, [sys.executable, "-m", "tools.npu_resources", "--collect",
         "--devices", *map(str, config["devices"])], cwd=ROOT,
