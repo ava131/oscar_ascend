@@ -1,5 +1,7 @@
 # Agent 启动指令（v2）：将 OSCAR KV Cache INT2 量化适配到 vLLM Ascend 0.23.0
 
+> 2026-11-29 联合分支从性能基线 fb1a507 和 SparsePC 参考仓 a3df501 重建。两个开关独立生效。检查点包含 GDN 状态和量化前的局部 BF16 KV，调度器按 rank 完成通知和物理页身份判定能否跳过前缀。启动命令和日志字段见 [README](README.md#oscar-与-sparsepc-联合部署)。档案 #178 保留了上一版 59.84% 和基线 61.5% 的现场反馈；本次重建的模型精度和吞吐待真机验证。
+
 > 2026-10-28最新：PC align的短prefill续块也会触发#163错误fold。当前外部插件按真实prefill阶段统一保护none/align MTP及图选择；正常decode和所有OSCAR CANN/PT/16K/PC hash/lookup/MTP/timer保持。207项主机回归通过，不冒称四指标已达标。此前native_exact已撤下，见[当前状态修复](docs/gdn_prefill_state_20261028.md)。
 
 > 2026-10-21数值修复：candidate默认v4，所有FULL来源统一旋转域、FP32 partial合并后仅一次最终逆旋转；新reader/prepare与current-only/MTP/APC探针一起切换，旧v3与timer不改。窗口采用明确native fixed-per-forward映射，不冒称SGLang 8-token分配器/未知V2 PT等价。原生GDN BF16、graph、预算与设备不变，禁止连接真机/测速，模型质量仍待用户验收。见docs/official_math_v4_20261021.md。
