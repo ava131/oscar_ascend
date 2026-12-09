@@ -369,9 +369,27 @@ PD 合部让 prefill、MTP 验证和生成共享设备与调度预算。整轮�
 
 提取表三个时间段的 prompt 加生成 token 积分，0.23 合计 **7.745 M**，0.30 合计 **8.350 M**。按该积分，0.30 反而多记了约 60.5 万 token。两轮交付的生成 token 相同，采样起点和请求首次输出的入账时机不同。要判断前缀复用实际省了多少工作，应优先从已有逐请求结果或服务计数汇总 233 条请求的 computed/cached token，再与完整日志区间核对。滚动命中率和这两组积分都不足以单独确定前缀复用的贡献。
 
+### 一次目标模型前向包含哪些计算？
+
+本文把**当前批次的 token 一起经过一次 Qwen 主模型的 64 层网络**计为一次目标模型前向。一个批次可以包含多条请求，也可以同时包含 prefill 和 decode。TP4 的四张卡各自计算模型的一部分，合起来完成这一次前向。
+
+| 执行顺序 | 本步处理的内容 | 计数口径 |
+|---|---|---|
+| 调度和组批 | 调度器选择请求，分配本步的 token 预算。runner 准备 token、位置、页表和槽号。 | 为本次前向准备输入 |
+| 输入嵌入 | 主模型将本步的 token ID 转成向量。 | 目标模型前向开始 |
+| 经过 64 层 | 16 个 FULL 层做 Q/K/V 投影、位置编码和因果 attention，使用并更新 KV 缓存。48 个 GDN 层做卷积和门控递归计算，读取或更新请求状态。每层还执行归一化、残差连接和前馈网络（FFN），并按张量并行策略通信。 | 整批 token 一起经过所有层，合计一次前向 |
+| 最终归一化 | 主模型归一化最后一层的输出，返回隐藏状态。 | 目标模型前向结束 |
+| 生成输出与后续草稿 | vLLM 在需要输出的位置计算 logits。普通解码从中采样，MTP 验证利用这些分数决定可接受的草稿。后续草稿由单层 MTP 模型生成。 | 单独统计采样和草稿调用 |
+
+[主模型的输入、层循环与输出](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_next.py#L699) · [FULL、GDN 与 FFN](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5.py#L144) · [logits 计算入口](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5.py#L426)
+
+**32K prefill。** 假设一条请求有 32,768 个输入 token，前缀零命中，调度器分两步各给它 16,384 个位置。第一次前向处理前半段，保存各 FULL 层的 KV 和各 GDN 层的状态，此时客户端还收不到输出 token。第二次前向只为后半段计算新的隐藏状态，FULL 层可以读取前半段的 KV，GDN 层从已保存的状态继续计算。处理完整个 prompt 后，服务才生成第一个输出 token。两次前向服务同一条请求；若其他请求也占用预算，该请求可能跨更多次前向。
+
+**MTP3 批量验证。** 假设同一步有 8 条 decode 请求，每条都验证 3 个草稿 token。每条请求需要 4 个 logits 位置，其中 3 个用于验证草稿，另 1 个在全部通过时提供额外 token。主模型将这 **8 条请求、32 个有效位置**合成一批，**只执行一次目标前向**。各请求最终交付多少 token 取决于接受了几个草稿以及是否触发停止条件。下表中的 33.58 个输出 token/前向衡量全程平均产出；计算平均 batch size 则需要逐步统计参与的请求数。[验证位置计算](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/worker/model_runner_v1.py#L1786) · [MTP 的 FULL 层](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5_mtp.py#L119) · [后续草稿生成循环](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/spec_decode/llm_base_proposer.py#L1672)
+
 ### 两版的调用数能还原出多少次模型前向？
 
-目标模型有 16 个 FULL attention 层、48 个 GDN 层。MTP 模型复用一个 FULL 层；按本次固定宽度 3 的顺序草稿路径，每轮可产生三次 draft FULL 调用。设 `E` 为从 host 可见 GDN 计数推得的目标模型 eager 前向数，`G` 为从 FULL 图任务更新推得的图前向数，`S = E + G`。一次前向可以服务多条请求，eager 批次也可以混合 prefill 和 decode。[模型层配置](../reports/official_alignment_20261018/official_qwen38_config.json#L21) · [目标模型层分派](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5.py#L144) · [MTP 的 FULL 层](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5_mtp.py#L119) · [后续草稿轮](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/spec_decode/llm_base_proposer.py#L1672)
+设 `E` 为从 host 可见 GDN 计数推得的目标模型 eager 前向数，`G` 为从 FULL 图任务更新推得的图前向数，`S = E + G`。核对 FIA 总数时，一轮可观察到目标模型的 16 次 FULL 调用，另有 MTP 单层顺序生成三个草稿的 3 次 FULL 调用。[模型层配置](../reports/official_alignment_20261018/official_qwen38_config.json#L21)
 
 | 每 rank 的计数或推算 | 0.23 | 0.30 | 含义 |
 |---|---:|---:|---|
@@ -384,7 +402,16 @@ PD 合部让 prefill、MTP 验证和生成共享设备与调度预算。整轮�
 | 整轮交付 token ÷ `S` | 30.79 | 33.58 | 每次推算前向平均交付 token 增加约 9.1% |
 | Benchmark Duration ÷ `S` | 501.33 ms | 460.31 ms | 每次推算前向分摊的整轮时间下降约 8.2%，含客户端、调度、混批及设备执行 |
 
-按旧版每次前向平均分摊的整轮时间计算，少执行 322 次对应 **161.43 秒**。按新版的 3,553 次计算，每次分摊时间下降对应 **145.77 秒**。两项合计 307.20 秒。这是同一整轮耗时的算术分解，权重选旧版还是新版会改变两项的数值。前一项还需区分批内有效 token、前缀复用和 MTP 接受情况；后一项同时包含批形状构成及同形状执行速度的变化。
+### 为什么两项合计 307.20 秒？
+
+在两次实测之间插入一个假设：前向次数先降到新版的 3,553 次，每次仍按旧版平均分摊时间计算。这个中间值约为 **1,781.24 秒**。
+
+| 从哪种状态到哪种状态 | 计算方式 | 整轮耗时差 |
+|---|---|---:|
+| 旧版实测 → 假设状态 | 只对减少的 322 次前向，乘以旧版每次平均分摊时间（约 501.33 ms） | 161.43 s |
+| 假设状态 → 新版实测 | 只对保留的 3,553 次前向，乘以每次平均分摊时间的降幅（约 41.03 ms） | 145.77 s |
+
+按未取整值计算，两段合计 **307.20 秒**，等于两次 AISBench 实测的差值。第一段计算减少的前向，第二段计算保留的前向。这里的分摊时间用整轮耗时除以前向次数，包含组批、草稿、等待和设备执行；单独给 GDN、FIA 或调度器分配秒数，还需要各自的执行证据。若改用新版均值计算第一段，两段的数值会随之改变，总差值保持相同。
 
 host 层看到的 `all_reduce`（158,046 → 138,314）可由 `128×E+10×S` 精确复算；`aten::matmul`（356,953 → 311,619）同样符合 `304×E+19×S`。这两式是本次汇总计数的核对式。每次推算前向的 host kernel launch 数也很接近（1,125.69 → 1,124.28）。因此，整轮少了约 12% 的 host MatMul 和 all-reduce 调用，已有前向次数及 eager/graph 构成变化可以解释。若要判断 FFN 或通信实现本身提速，需要相同形状下的设备时间。将 0.23 的 695.6 秒 MatMul 或 477.7 秒 HCCL 设备时长直接乘调用降幅，得不出整轮收益或其上界。
 
