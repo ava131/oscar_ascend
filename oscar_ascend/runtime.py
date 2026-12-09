@@ -840,11 +840,15 @@ class AscendRuntimeProvider:
                 prepared = prepare_device_rotations(artifact, device=device, tp_rank=rank, tp_size=world)
             except ValueError as error:
                 raise OscarReadinessError(str(error)) from error
+            from .tensor_parallel import kv_head_indices
+            local_heads = len(kv_head_indices(artifact["global_kv_heads"], rank, world))
             for rotation in prepared.values():
                 mean = getattr(rotation, "key_mean", None)
-                if (rotation.key_transposed.ndim != 2 or rotation.inverse_value_transposed.ndim != 2
-                        or mean is None or tuple(mean.shape) != (dim,)):
-                    raise OscarReadinessError("perhead-center runtime requires one local KV head and its explicit mean (Qwen27B TP4)")
+                shape = (dim, dim) if local_heads == 1 else (local_heads, dim, dim)
+                mean_shape = (dim,) if local_heads == 1 else (local_heads, dim)
+                if (tuple(rotation.key_transposed.shape) != shape or tuple(rotation.inverse_value_transposed.shape) != shape
+                        or mean is None or tuple(mean.shape) != mean_shape):
+                    raise OscarReadinessError("perhead-center runtime rotation/mean geometry differs from the native TP KV heads")
         else:
             prepared = prepare_device_rotations(artifact, device=device)
         # Archive #86/#97: target-head constants are loaded once before KV
@@ -860,15 +864,16 @@ class AscendRuntimeProvider:
         identity = torch.eye(dim, device=device, dtype=torch.float32)
         # The uncalibrated native draft is its own layer: identity + zero mean,
         # never any target layer's per-head centering vector (archive #86).
+        draft_mean_shape = (dim,) if artifact.get("format_version") != 2 or local_heads == 1 else (local_heads, dim)
         prepared[None] = DeviceRotation(identity, identity, identity, False,
-                                       key_mean=(torch.zeros(dim, device=device, dtype=torch.float32)
+                                       key_mean=(torch.zeros(draft_mean_shape, device=device, dtype=torch.float32)
                                                  if artifact.get("format_version") == 2 else None))
         if self.config.get("experimental_bf16_attention", False):
             # Reserve natural BF16 Rv before native KV profiling. The writer
             # retains FP32 artifact constants; aligned producers use BF16 copies.
             if self.config.get("experimental_aligned_math",False):
                 self.bf16_key_rotations[cache_key] = {
-                    name: rotation.key_transposed.T.to(dtype=torch.bfloat16).contiguous()
+                    name: rotation.key_transposed.transpose(-1, -2).to(dtype=torch.bfloat16).contiguous()
                     for name, rotation in prepared.items()}
             self.bf16_rotations[cache_key] = {
                 name: rotation.inverse_value_transposed.to(dtype=torch.bfloat16).contiguous()
@@ -952,7 +957,7 @@ class AscendRuntimeProvider:
             if workspace.geometry.tokens < token_capacity:
                 raise OscarReadinessError("native token capacity exceeds the profiled OSCAR workspace")
             rotation = rotations[name]
-            rk = rotation.key_transposed.T
+            rk = rotation.key_transposed.transpose(-1, -2)
             rv = rotation.inverse_value_transposed
             self.layers[name] = LayerState(byte_raw, packed, spec, snapshots, wk, wv, tags,
                                           rk, rv, rotation.key_transposed, rotation.value_transposed,

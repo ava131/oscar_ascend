@@ -4,6 +4,8 @@ OSCAR 通过外部插件为 FULL attention 提供 INT2 KV 缓存、BF16 精确�
 
 在已通过设备探针的机器上，运行 `git pull --ff-only && bash scripts/install_serve.sh --variant candidate` 可编译并启动正式服务。后四张卡追加 `--rear-cards`。
 
+TP2/TP8 配置与逐头旋转兼容实现见 [TP 兼容说明](docs/tensor_parallel_compat.md)。默认配置仍为 TP4；新增分片/复制路径已有主机数值与启动回归，NPU 图捕获和推理尚待验证。
+
 ## vllm-v0.30-release 与 perf 分支的差异
 
 [官方 SGLang OSCAR 与本仓的 attention 实现对照](docs/sglang_oscar_vs_ascend_v030.md)涵盖 INT2 布局、编解码和 BS=1、128K 的优化分析。[零历史与前缀命中时的 prefill / decode 全流程](docs/sglang_oscar_vs_ascend_v030.md#prefill-decode-flow) · [C4、C16、C1、q4、q1 及其他成组操作逐项对照](docs/sglang_oscar_vs_ascend_v030.md#grouped-ops)

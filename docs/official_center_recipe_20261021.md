@@ -8,7 +8,7 @@ git pull --ff-only && bash scripts/install_serve.sh --variant candidate
 
 candidate 默认使用 `rotation_variant=perhead_center`、校准 recipe 3、PT schema 2。每个全局 KV 头分别拟合 K/V 矩阵，K 矩阵来自该头的 `unit_mean_eig(M_q)`，V 矩阵来自该头的能量加权 `S_v`；二者均为官方 `U·H·Pbr`。每头保存 post-RoPE K 均值。公式来源为官方固定版本38680852的 `rotation/tools/fit_oscar2_variants.py` 的 center 分支，不再先跨头平均成共享矩阵。
 
-当前服务目标Qwen27B的4个KV头、TP4按原生TP rank取对应矩阵和均值，避免把某头参数广播到其它头。此版本的center运行路径明确要求每rank一个KV头，其他TP布局拒绝启动，不悄悄退回共享V1。旧V1路径仍保留。
+初版针对Qwen27B的4个KV头，仅支持TP4、每rank一个KV头。2026-12-09 的兼容改造按原生TP规则支持每rank多个KV头以及跨rank复制KV头，仍保持每个全局头自己的矩阵与均值，不切换到共享V1。TP2/TP8的配置、校准数学和验证边界见 [TP兼容说明](tensor_parallel_compat.md)。
 
 生产K在预分配缓冲执行BF16均值相减，然后BF16旋转；Q只旋转。相同的中心化K供给历史INT2写入、精确窗口和current，禁止只中心化历史。最终输出仍沿用v4的FP32合并后一次BF16逆旋转。MTP独立使用identity和零均值，不使用目标层统计。新增当前步scratch在KV profiling前分配，纳入字节账；不修改CANN、INT2 codec、timer、原生GDN、graph或启动argv。
 

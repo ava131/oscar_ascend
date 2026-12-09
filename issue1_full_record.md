@@ -28910,3 +28910,13 @@ FAILED tests/test_cv_contracts.py::test_npu_cv_matches_independent_dense_pr_orac
 用户转述的 910B4 摘要记录 `run_id=feb16c6d9d644747ac34cb9d7dd9ae6b`、`benchmark_id=068e2ef8-e9d6-4aed-b64b-93cec8b9633b`、`layer=null`，三项均为 `enabled=true`、`coverage=unavailable`。错误包含 `sample_layer_unavailable`、`no_target_projection_observed` 和 `no_target_writer_observed`。AISBench 完成 233 条请求，用时 1492.3685 秒。用户另附的服务日志属于 `95c7d51fa1254f978b0a6ff921888351`。
 
 主机复现确认，vLLM 0.30 默认关闭微批时，旧代码的 `num_ubatches == 1` 判断跳过了绑定。修复后按上游 `use_ubatching` 决定是否绑定。客户端在握手时显示 FULL 层名或不可用原因及本轮服务日志路径。本次故障影响工作量计数；现场缺少可用于逐项归因的数据。[实测解读与计数口径](docs/qwen27b_910b4_attention_32k.md#attention-port-run)
+
+## [179] 真机条目（2026-12-09用户回传）· candidate改TP2后旋转准备拒绝启动
+
+**现场证据**：用户在 `vllm-v0.30-release` 使用 `install_serve.sh --variant candidate`，将devices设为4、5、6、7且TP2。07:34:00的Worker_TP0/TP1日志均显示 `_prepare_rotations` → `prepare_device_rotations` → `ValueError: perhead_center currently requires one KV head per TP rank (Qwen27B TP4)`，随后包装为 `OscarReadinessError` 并退出。FA3未启用行是INFO，不据此归因。用户另反馈devices仅4、5时立即失败，但未提供该场景完整真机栈。
+
+**源码根因（同族#86/#97/#123）**：启动环境硬编码四个设备；candidate把qqt_sst强制选为perhead_center；旋转参数加载要求global_kv_heads等于TP，并按rank索引单个矩阵。runtime、BF16中心化与矩阵接口也只接受一个本地KV头。全局4个KV头在TP2应为每rank两个头，不能只删检查或广播某个头的参数。主机独立复现双卡设备校验异常，不能将此复现补写为已取得的真机错误栈。
+
+**兼容实现**：新分支 `codex/tp-flexible-rotations` 按只读vLLM0.30的QKVParallelLinear规则切分/复制KV头，加载各头矩阵与均值，按GQA组旋转Q和输出，K/V分头处理，MTP继续独立identity/零均值；TP4保持原二维matmul。设备环境与资源采集改为可变数量。TP8原生使用rank//replicas映射，校准先合并同一KV头副本的Q Gram，再计算能量加权V协方差；原始采样TP从manifest/rank记录读取，不用当前服务配置重标。匹配的全局artifact继续复用。CANN源、codec、timer及默认target配置未改。
+
+**本地验证及未完成项**：核心361项通过、8项原有大型主机路由去重跳过；覆盖不同头参数防广播、独立dense attention/逆旋转、TP2/4/8同源校准等价和旧样本跨TP重拟合。模拟服务28项通过，另2项本地健康检查超时在隔离复验中通过。扩展中的31项旧PC/算子名断言失败在未修改基线复现，不修改当前release默认政策来迎合旧断言。未连接真机，NPU算子执行、多头matmul、MTP、图捕获/回放、质量与性能均未验收。配置和范围见 `docs/tensor_parallel_compat.md`；隔离recipe4逐头clip实验仍不支持单rank多KV头，默认candidate recipe3标量clip支持。
