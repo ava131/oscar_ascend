@@ -12,6 +12,8 @@ OSCAR 通过外部插件为 FULL attention 提供 INT2 KV 缓存、BF16 精确�
 
 在移植前的 233 条 GSM8K 请求上，910B4 的 PD 合部服务从 v0.23 升到 v0.30 后，原生整轮输出吞吐提高 33.54%，OSCAR 提高 11.26%。[从前缀命中到 FULL attention 的完整讲解](docs/qwen27b_910b4_attention_32k.md) · [批尾补齐、负 slot 与 K/V 量化](docs/qwen27b_910b4_attention_32k.md#current-suffix-slots)
 
+12 月 9 日的独立原生 profiling 运行缩短了 307.20 秒。四卡调用数支持目标模型少执行约 322 次前向，并指向新版 GDN 状态读写路径。[整轮耗时、kernel 证据与 OSCAR 的适用范围](docs/qwen27b_910b4_attention_32k.md#native-profile-233-20261209)
+
 完整重放 5,000 token、按整页命中时，v0.30 单机路径可复用前 4,608 个已验证的 token。v0.23 的 MTP 路径会回退最后一个匹配块。按各自页大小计算，升级后原生可多复用 768 token，OSCAR 可多复用 2,304 token。[5,000-token 算例推导](docs/qwen27b_v023_v030_aisbench_qa.md#prefix-replay-5000)
 
 当前 910B4 candidate 对满足条件的零历史后缀调用 FIA V1。q1/q4、C4、C16 自定义注意力核内部使用 Ascend C `SoftmaxFlashV2`。[算子 V1/V2 对照](docs/qwen27b_v023_v030_aisbench_qa.md#operator-interfaces)

@@ -2,7 +2,7 @@
 
 在 233 条 GSM8K 长请求上，原生 vLLM 从 v0.23 升到 v0.30 后缩短的整轮时间更多，OSCAR v0.30 仍最先完成。前缀匹配决定一条请求还剩多少输入 token 需要计算，调度器决定其中多少个进入本步。对于同样一批新 token，原生全注意力层（FULL attention）读取 BF16 页，OSCAR 则读取 INT2 历史并在计算时重建 K/V。
 
-[233 条实测与批量](#gsm8k-233-source-audit) · [5,000 token 重放与 32K 命中算例](#prefix-steps) · [一次 FULL 层的读写](#attention-terms) · [补齐行、负 slot 与写核](#current-suffix-slots) · [四项上游改动](#gsm8k-233-commits) · [请求类型与实现选择](#deployment-choice) · [可移植的优化](#native-ideas-for-oscar)
+[233 条实测与批量](#gsm8k-233-source-audit) · [四卡 profile 与 307.20 秒耗时差](#native-profile-233-20261209) · [5,000 token 重放与 32K 命中算例](#prefix-steps) · [一次 FULL 层的读写](#attention-terms) · [补齐行、负 slot 与写核](#current-suffix-slots) · [四项上游改动](#gsm8k-233-commits) · [请求类型与实现选择](#deployment-choice) · [可移植的优化](#native-ideas-for-oscar)
 
 <a id="gsm8k-233-source-audit"></a>
 
@@ -348,3 +348,81 @@ PD 合部让 prefill、MTP 验证和生成共享设备与调度预算。整轮�
 1. **统计每次重建服务的 query 数。** C4/C16 在同请求、同 KV 头、同历史范围且查询组齐全时共享一个 256 位置的历史 tile。两个请求即便引用同一页，也会各自重建。应分别统计共享 tile 和独立 tile，以分辨相同命中率下的解包次数。[C16 成簇条件](../csrc/kernels/attention_cv_official_pipeline_cluster16.cpp#L472) · [q4/q1 流水](../csrc/kernels/attention_cv_official_decode.cpp#L753)
 2. **统计写核实际处理的批尾补齐行。** 每次调用都记录写核收到的总行数及其中的批尾补齐行数。另计有效请求范围内被 MTP 显式屏蔽的草稿行。按补齐行数对比设备耗时，判断这些操作对整步耗时的影响。[写核](../csrc/kernels/store_aligned_int2.cpp#L137) · [MTP 草稿行标记](../oscar_ascend/integration/draft_discard.py#L160)
 3. **区分三路合并和零历史分支。** 通用路径把历史、窗口和本步 K/V 的 partial、LSE 用 FP32 合并，再舍入、逆旋转。符合条件的批尾零历史后缀可直接用当前 K/V 调用 FIA。比较设备耗时时应保留这两类步各自的次数。[任务范围](../csrc/kernels/attention_official_tasks.cpp#L145) · [合并与写回](../oscar_ascend/integration/impl.py#L324) · [混批分派](../oscar_ascend/integration/mixed_decode_split.py#L31)
+
+<a id="native-profile-233-20261209"></a>
+
+## 233 条长请求的四卡 profile 与 307.20 秒整轮耗时差
+
+12 月 9 日这轮 AISBench 在 Ascend 910B4、TP4、PD 合部环境下完成了相同工作量：233 条成功请求，输入 8,530,103 token，每条生成 512 token，共输出 119,296 token。原生 vLLM 0.23 耗时 **1,942.6645 秒**，0.30 耗时 **1,635.4652 秒**，缩短 **307.1993 秒（15.81%）**。两版输出吞吐分别为 61.41 和 72.94 token/s。此前相同工作量的独立运行节省了 531.75 秒。[此前四组原生与 OSCAR 的对照](#gsm8k-233-source-audit)
+
+本轮数值来自用户提供的本地日志提取结果。整轮耗时对应两份 `original0.{23,30}_pc_32k233hit50mean20_speed_bench_profile_20261209.log` 的 3949、3345 行。0.23 四个 rank 都有设备 kernel 明细。0.30 四个 rank 有 host 调用，设备解析报告 `kernel dict is empty`，host 时间线覆盖 benchmark 前约 44 秒、后约 12 秒。下文的前向次数由汇总值推算，仍需用 benchmark 时间窗内的原始标记复核。两版 CANN 分别为 9.1.0、9.2.1，torch-npu 分别为 2.10.0.post4、post7。源码核对使用 vLLM 的 `0fc695fc`、`ced6857a` 和 vllm-ascend 的 `5cb98caa`、`c09d3e20`；0.23 GDN 同时核对了项目保存的 PR #12607 版本。[版本记录](reference_manifest.md)
+
+### 整轮差距在中段形成
+
+| 客户端完成进度 | 0.23 耗时 | 0.30 耗时 | 节省（旧减新） |
+|---|---:|---:|---:|
+| 0 → 47 个请求 | 365 s | 379 s | −14 s |
+| 47 → 210 个请求 | 1,474 s | 1,167 s | **307 s** |
+| 210 → 233 个请求 | 104 s | 90 s | 14 s |
+
+进度条按秒取整。0.30 的第一批完成得稍晚，优势在约第 47 至 70 个请求之间出现；第 116 至 140 个请求和第 163 至 186 个请求两个区间就分别省了 65、66 秒。仅凭首批延迟无法判断首批是否更大。两版的服务日志都将新算 prompt token 计入 `Avg prompt throughput`，并在请求首次输出时汇入统计。某十秒窗口内完成 prefill 的长请求数量会影响该窗口的读数。它能反映服务进度，无法定位该窗口内某次 FIA 的耗时。[0.23 统计口径](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/metrics/loggers.py#L145) · [0.30 统计口径](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/metrics/loggers.py#L147) · [首次输出的计数](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/metrics/stats.py#L465)
+
+提取表三个时间段的 prompt 加生成 token 积分，0.23 合计 **7.745 M**，0.30 合计 **8.350 M**。按该积分，0.30 反而多记了约 60.5 万 token。两轮交付的生成 token 相同，采样起点和请求首次输出的入账时机不同。要判断前缀复用实际省了多少工作，应优先从已有逐请求结果或服务计数汇总 233 条请求的 computed/cached token，再与完整日志区间核对。滚动命中率和这两组积分都不足以单独确定前缀复用的贡献。
+
+### 两版的调用数能还原出多少次模型前向？
+
+目标模型有 16 个 FULL attention 层、48 个 GDN 层。MTP 模型复用一个 FULL 层；按本次固定宽度 3 的顺序草稿路径，每轮可产生三次 draft FULL 调用。设 `E` 为从 host 可见 GDN 计数推得的目标模型 eager 前向数，`G` 为从 FULL 图任务更新推得的图前向数，`S = E + G`。一次前向可以服务多条请求，eager 批次也可以混合 prefill 和 decode。[模型层配置](../reports/official_alignment_20261018/official_qwen38_config.json#L21) · [目标模型层分派](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5.py#L144) · [MTP 的 FULL 层](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/model_executor/models/qwen3_5_mtp.py#L119) · [后续草稿轮](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/spec_decode/llm_base_proposer.py#L1672)
+
+| 每 rank 的计数或推算 | 0.23 | 0.30 | 含义 |
+|---|---:|---:|---|
+| `E`：GDN 调用数 ÷ 48 | 44,736 ÷ 48 = 932 | 38,544 ÷ 48 = 803 | 少 129 次目标前向，不能按请求解释成 129 个 prompt chunk |
+| `G`：图任务更新数 ÷ 16 | 47,088 ÷ 16 = 2,943 | 44,000 ÷ 16 = 2,750 | 少 193 次图前向，包含多个图桶 |
+| `S`：两类合计 | **3,875** | **3,553** | **少 322 次，降 8.31%** |
+| FIA 总计数，按 `(16+3)×S` 核对 | 73,625 | 67,507 | 两版均吻合；0.30 缺设备执行明细 |
+| host 可见的 `unified_attention_with_output`，按 `16×E+3×S` 核对 | 26,537 | 23,507 | 含草稿调用，不能全部标为 prefill |
+| `all_gather`，按 `7×S` 核对 | 27,125 | 24,871 | 两版均吻合 |
+| 整轮交付 token ÷ `S` | 30.79 | 33.58 | 每次推算前向平均交付 token 增加约 9.1% |
+| Benchmark Duration ÷ `S` | 501.33 ms | 460.31 ms | 每次推算前向分摊的整轮时间下降约 8.2%，含客户端、调度、混批及设备执行 |
+
+按旧版每次前向平均分摊的整轮时间计算，少执行 322 次对应 **161.43 秒**。按新版的 3,553 次计算，每次分摊时间下降对应 **145.77 秒**。两项合计 307.20 秒。这是同一整轮耗时的算术分解，权重选旧版还是新版会改变两项的数值。前一项还需区分批内有效 token、前缀复用和 MTP 接受情况；后一项同时包含批形状构成及同形状执行速度的变化。
+
+host 层看到的 `all_reduce`（158,046 → 138,314）可由 `128×E+10×S` 精确复算；`aten::matmul`（356,953 → 311,619）同样符合 `304×E+19×S`。这两式是本次汇总计数的核对式。每次推算前向的 host kernel launch 数也很接近（1,125.69 → 1,124.28）。因此，整轮少了约 12% 的 host MatMul 和 all-reduce 调用，已有前向次数及 eager/graph 构成变化可以解释。若要判断 FFN 或通信实现本身提速，需要相同形状下的设备时间。将 0.23 的 695.6 秒 MatMul 或 477.7 秒 HCCL 设备时长直接乘调用降幅，得不出整轮收益或其上界。
+
+### 哪项内核改动最符合本轮计数？
+
+**最具体的线索是 GDN prefill 的状态读写。** 0.23 从 `ssm_state[prefill_state_indices]` 取出状态，完成递归计算后按相同索引写回。项目保存的 PR #12607 已使用融合 ChunkGDN，仍保留这次索引写回。0.30 的 Ascend #14340 同时修改了 FULL KV 视图和 GDN 状态访问。在满足条件的 FLA 或 fused chunk 分支中，`gather_ssm_states` 按实际行距读取选中的状态行，冷请求直接产生零初态；`scatter_ssm_states_` 仅写回选中的行。兼容分支仍使用索引赋值。[0.23 原版](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/ops/gdn.py#L400) · [0.23 项目参考版本](https://github.com/vllm-project/vllm-ascend/blob/16e0ef697e4c3f59cf907c05f625cdcd9b5abea6/vllm_ascend/ops/gdn.py#L406) · [0.30 分支条件和调用点](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/ops/gdn.py#L776) · [状态行读写核](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/ops/triton/mamba/state_index.py#L124)
+
+| host 计数 | 0.23 | 0.30 |
+|---|---:|---:|
+| 全部 `aten::index_put_` | **48,611** | **3,559** |
+| 减去推算的目标前向数 `S` | **44,736** | **6** |
+| host 可见 GDN 调用数 | **44,736** | **38,544** |
+
+旧版余数恰好等于全部 44,736 次 GDN 调用；新版仍执行了 38,544 次 GDN 调用，但原来的索引写回特征几乎消失。这比根据中段吞吐曲线推断 FIA 提速更有针对性。要确认其中多少次确实发生在 GDN 内，需要按父调用归组。0.30 缺设备时间，无法确定节省的字节和秒数。日志中的 `causal_conv1d_update` 回退只涉及卷积，无法据此判断 GDN 状态读写分支。
+
+该 PR 的上游实验也说明了布局的影响：在另一模型的新非连续布局上，通用索引比专用行读写慢很多，旧索引对照还出现过异常提前结束。其正式升级前后对比则为 393.008 → 395.881 秒。两项测试使用 35B-A3B W8A8、TP2+EP、并发 64；它们支持检查状态行距和访问方式，不能为本轮 27B TP4 分配秒数。[上游 #14340 的实现与实验条件](https://github.com/vllm-project/vllm-ascend/commit/5fa57c55bb37861d3da0274fbf7a28d15d745b87)
+
+### FULL attention、前缀复用与 host 等待能解释多少？
+
+| 变化 | 两版源码与本轮证据 | 能归到整轮的时间 |
+|---|---|---|
+| KV 写入，Ascend #11713 | 旧版裁有效行后调用 ATB reshape/cache，新版准备连续 K/V 和 slot 后调用 Norm scatter。两种旧设备写核是不同调用路径，现有数据不支持每次写入都串行执行两核。0.23 两核合计 1.639 s，只衡量所列写核自身的旧设备成本。 | 新版设备写核、输入整理与下游影响均未计时。[原生写入](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/device/device_op.py#L165) |
+| 分页 FIA，Ascend #14340、#17925 | 0.23 已将有历史的 K/V 与页表交给 FIA。新版允许带页表的 FIA 使用跨步长视图，无页表分支保留连续化。旧张量本来连续时，旧版也无需复制。全模型 clone 增加、contiguous 新增都需要父调用和实际 copy 才能定位到 FIA。 | 同形状 FIA 时间差、实际少搬的 KV 字节均未知。[旧版选择 K/V](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/attention/attention_v1.py#L1174) · [新版 FIA 输入条件](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/device/device_op.py#L209) |
+| KV 布局、容量和本地前缀 | 描述符 #51718 给出各层及块的地址。容量 625,620 → 645,162 token。另有两项运行期机制：等待请求可能因可用块不足而延后；0.30 单实例无 connector 时可保留本地匹配的 EAGLE 尾块，混合组仍须满足 GDN 检查点边界。两项都可能改变批组成，尤其在中段。 | 即使确实零抢占，准入仍可能改变。滚动命中率时间均值 1.03% → 9.05% 不能给出累计少算的 token 或 50–80 秒的上限。[描述符](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/kv_cache_interface.py#L1361) · [等待请求准入](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/core/sched/scheduler.py#L1159) · [0.23 匹配](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L300) · [0.30 单实例条件](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L40) |
+| FIA 图更新，Ascend #16798 | 0.23 已捕获并更新 FIA，0.30 用 UpdatableGraph 登记并更新参数。更新次数差恰好等于 193×16。0.23 单个 Model ID 23 的 39,616 次 FIA 只对应 2,476 次目标前向，另有 7,472 次未计入该桶。 | 单桶的 141.9 s 不能代表全部图；本轮缺每步暴露的更新间隙，收益未知。[0.23 更新点](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/attention/attention_v1.py#L764) · [新版更新流](https://github.com/vllm-project/vllm-ascend/blob/c09d3e20b9c45c80b34ae3781440d90904a44023/vllm_ascend/compilation/updatable_graph.py#L162) |
+
+**275.2 秒是 rank 0 的累计同步调用时长差。** 19,365 → 17,757 次、均值 88.15 → 80.64 ms，能分解这一个 API 的累计值。0.30 的 rank 0 比每个其他 rank 恰好多等了 3,553 次，与推算的目标前向数相同。vLLM 由指定 TP rank 返回模型输出，异步输出在 CPU 取数前会等复制事件。这为核对 rank 角色提供了具体调用点，无法单凭等待最长判定哪张卡拖慢了请求。275.2 秒可与计算、通信、复制重叠，32.0 秒也不能作为唯一未解释余额。[输出 rank 的选择](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/executor/multiproc_executor.py#L541) · [等待输出复制](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/worker/gpu_model_runner.py#L345)
+
+同理，0.23 单 rank 全部设备任务时长相加得到 1,882.83 秒；测忙碌率应先对同一设备各 stream 的活动区间取并集。0.30 也没有对应设备数据，把旧版的 96.9% 乘入新版整轮时长无法推出“设备侧省了 298 秒”。`aclrtMemcpyAsync` host 时间下降 60.3 秒同时受方向、大小、调用和等待位置影响，不能直接记给 CANN 升级或 D2D 搬运。
+
+### OSCAR 应优先查哪条路径？
+
+**先确认已经继承的 GDN 状态读写。** OSCAR 沿用原生 GDN 算子；其缓存适配还专门为 GDN 建立连续的状态视图。因此两者可以调用相同的新版行读写核，但原先通用索引遇到的行距、页内填充和每步处理的请求数可能不同。原生取得的相对收益不能直接移给 OSCAR。[OSCAR 的 GDN 入口](../oscar_ascend/plugin.py#L669) · [OSCAR 的连续状态视图](../oscar_ascend/integration/cache_release.py#L108)
+
+**FULL 层值得查压缩历史的重复读取与重建。** 原生 FIA 可直接读 BF16 KV。OSCAR 的 q4/q1、C4/C16 按页表读 INT2 记录，在核内分 tile 解包和反量化；精确窗口和本步 K/V 各有来源，最后合并 partial 与 LSE。符合条件的零历史后缀只把当前 BF16 Q/K/V 送入 FIA。生产路径没有先恢复整段历史 BF16 张量再送 FIA 的步骤。可移植的思路是让同一请求、同一历史页的有效 query 复用页号和已重建的 tile。应先看 C4/C16 已共享多少、q4/q1 仍重复多少，才有依据选择下一处改动。[FULL 分派和合并](../oscar_ascend/integration/impl.py#L248) · [当前段 FIA](../oscar_ascend/integration/current_attention.py#L147) · [C16 读取和解包](../csrc/kernels/attention_cv_official_pipeline_cluster16.cpp#L548)
+
+**已有文件还可以回答三个问题：**
+
+1. 两版各 rank 只保留 AISBench 活跃窗，按 target forward、draft、graph ID 和 step 标记重新计数。首先核对 3,875/3,553 和 932/803；再取每步有效请求数、新算 prompt 行数和接受的 draft token，区分减少前向的几种原因。
+2. 对匹配的 GDN prefill 或混合步，把 `aten::index_put_` 按 `qwen_gdn_attention_core` 父调用归组，核实旧版 44,736 次中有多少对应 SSM 写回。在新版查对应 gather/scatter 的 host launch、所选后端、shape 和 stride。若导出能关联到具体 launch，即可确认路径；若替换成立，也只能先报告次数。
+3. 在旧版设备 trace 将 FULL 层的缓存写、FIA 前真实复制、FIA 主核分别汇总；在新版 host trace 按同形状和父调用核对复制方向、字节及来源。若本地仍保留新版原始设备任务数据，可补查导出遗漏。仅有当前 host 导出时，**307.20 秒中尚无可独立核验的逐 kernel 或逐 PR 整轮贡献**。
