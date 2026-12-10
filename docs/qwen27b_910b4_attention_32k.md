@@ -2,7 +2,7 @@
 
 在 233 条 GSM8K 长请求上，原生 vLLM 从 v0.23 升到 v0.30 后缩短的整轮时间更多，OSCAR v0.30 仍最先完成。前缀匹配决定一条请求还剩多少输入 token 需要计算，调度器决定其中多少个进入本步。对于同样一批新 token，原生全注意力层（FULL attention）读取 BF16 页，OSCAR 则读取 INT2 历史并在计算时重建 K/V。
 
-[233 条实测与批量](#gsm8k-233-source-audit) · [四卡 profile 与 307.20 秒耗时差](#native-profile-233-20261209) · [5,000 token 重放与 32K 命中算例](#prefix-steps) · [一次 FULL 层的读写](#attention-terms) · [补齐行、负 slot 与写核](#current-suffix-slots) · [四项上游改动](#gsm8k-233-commits) · [请求类型与实现选择](#deployment-choice) · [可移植的优化](#native-ideas-for-oscar)
+[233 条实测与批量](#gsm8k-233-source-audit) · [四卡 profile 与 307.20 秒耗时差](#native-profile-233-20261209) · [eager、图回放与前缀命中](#native-profile-eager-graph-prefix) · [本地 DeepSeek 提取提示词](#native-profile-deepseek) · [5,000 token 重放与 32K 命中算例](#prefix-steps) · [一次 FULL 层的读写](#attention-terms) · [补齐行、负 slot 与写核](#current-suffix-slots) · [四项上游改动](#gsm8k-233-commits) · [请求类型与实现选择](#deployment-choice) · [可移植的优化](#native-ideas-for-oscar)
 
 <a id="gsm8k-233-source-audit"></a>
 
@@ -401,6 +401,57 @@ PD 合部让 prefill、MTP 验证和生成共享设备与调度预算。整轮�
 | `all_gather`，按 `7×S` 核对 | 27,125 | 24,871 | 两版均吻合 |
 | 整轮交付 token ÷ `S` | 30.79 | 33.58 | 每次推算前向平均交付 token 增加约 9.1% |
 | Benchmark Duration ÷ `S` | 501.33 ms | 460.31 ms | 每次推算前向分摊的整轮时间下降约 8.2%，含客户端、调度、混批及设备执行 |
+
+<a id="native-profile-eager-graph-prefix"></a>
+
+### 为什么 eager 少了 129 次，图回放少了 193 次？
+
+四卡汇总推算的 eager 目标前向从 932 降到 803（−13.84%），图前向从 2,943 降到 2,750（−6.56%）。图占全部目标前向的比例从 **75.95% 升到 77.40%**。用旧版的路径占比计算，如果只把总前向从 3,875 降到 3,553，应少约 77 次 eager 和 245 次图前向。新版 eager 占比又从 24.05% 降到 22.60%，相对这个假设再少约 52 次 eager、多约 52 次图前向。两项按各自方向相加，分别得到 129 和 193。这项计算解释两列计数之间的关系，无法识别哪一步切换了模式。
+
+**影响 eager 步数的三个量。** 一次 eager 前向可以处理多条请求的 prefill，也可以同时包含 prefill 和 decode，还可以全部用于未进图的 decode。设 `C` 为 eager 批中实际新算的 prompt 行总数，`D` 为每个含新算 prompt 行的 eager 批平均处理的这类行数，`U` 为没有新算 prompt 行的 eager 步数。于是 **eager 步数 = C/D + U**。真实前缀复用增加能降低 C，调度器把剩余输入集中在更少的批次能提高 D，更多纯 decode 批满足图条件能降低 U。932 恰好等于 233×4，混批下不能据此认定每条请求恰好经过四次 prefill。
+
+本轮的 **13.84%** 衡量 eager 步数降幅，**1.03% → 9.05%** 是引擎滚动命中率的时间均值，上升 **8.02 个百分点**。两者没有固定倍数。即使两版 U 都等于零，单靠减少输入工作量，也需要 C 下降 13.84% 才能解释 129 步。如果 C 完全相同，则需要 D 增加 16.06%。还需核对新算 prompt 是否在两版间转移到其他执行路径，才能把 C 的变化归给前缀复用。
+
+**32K 的切块例子。** 下表按两版调度器的 Mamba align 规则计算。假设只有一条请求，每步实际可用 16,384 个位置，启用 MTP3，未配置 KV connector，不触发更小的 prefill 限额、共享分叉或块内检查点。各项数字都是本次前向新算的 prompt 行数。[0.23 切块规则](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/sched/scheduler.py#L293) · [0.30 切块规则](https://github.com/vllm-project/vllm/blob/ced6857afa0ea7b2e3f0846a62e1394e90f15607/vllm/v1/core/sched/scheduler.py#L424) · [Ascend 单实例的末块处理](../references/vllm-ascend-v0.30.0/vllm_ascend/patch/platform/patch_mamba_block_aligned_split.py#L69)
+
+| 输入与本地命中 | 0.23 | 0.30 |
+|---|---|---|
+| 32,768，均零命中 | 16,128 + 15,360 + 1,280，**3 步** | 16,384 + 16,384，**2 步** |
+| 36,610，均零命中，接近本批输入均值 | 16,128 + 16,128 + 3,072 + 1,282，**4 步** | 16,384 + 16,384 + 3,584 + 258，**4 步** |
+| 同一条 36,610 输入，如 0.30 已命中 4,096 | 同上一行作冷请求参照 | 16,384 + 15,872 + 258，**3 步** |
+
+第一行中，旧版按 768 对齐中间块，并在旧 MTP 最后可缓存位置 31,488 停一次。新版的 512-token 块刚好整除本步预算，也整除这条输入，零命中就能少一步。第二行说明这一收益取决于输入长度。第三行中，新版复用了 11.19% 的输入，这一条请求参与的 prefill 前向少了 25%。在并发 32 的实测中，若同一步还有其他请求要计算，单条请求少参与一次，整批前向仍可能照常执行。
+
+**图回放的判定也变了。** 在本轮 MTP3 的普通验证步，两版都检查批中每条请求是否恰好调度四个位置，以及对应的图桶是否可用。0.23 在该合部配置下检查各请求已有计算状态。0.30 的 Ascend #14639 对 hybrid 模型进一步检查每条请求在本步开始前是否已完成 prompt。举例说，七条请求正在验证草稿，第八条已有历史但还剩四个 prompt token，这一批在旧版可能进图，新版会走 eager。这个变化单独会增加此类 eager 步。全程 eager 的数量和占比都下降，需要继续核对其他批次。图前向少 193 次，还可能来自每个图步服务更多真实请求、每次验证交付更多 token，或由 eager 混合步交付的输出增加。前缀命中会减少需要预填充的输入，但全部请求仍需交付 119,296 个输出 token。[0.23 图判定](https://github.com/vllm-project/vllm-ascend/blob/5cb98caaadeff42b5b62b996e34bb2aaa29d20fd/vllm_ascend/worker/model_runner_v1.py#L2950) · [Ascend #14639](https://github.com/vllm-project/vllm-ascend/commit/c8537ac0e9affffd0788a77782b77545b0bb018e) · [0.30 图判定及分离部署例外](../references/vllm-ascend-v0.30.0/vllm_ascend/worker/model_runner_v1.py#L3345)
+
+### 前缀命中率为何上升？如何核对真实复用量？
+
+| 变化 | 对本轮的意义 | 可用现有文件核对的证据 |
+|---|---|---|
+| 本地可恢复的末块 | Ascend #16449 允许合部、无 connector 的实例保留已验证的末个匹配块，也允许 prefill 在该边界保存 GDN 状态。FULL KV 和对应 GDN 状态都驻留时，同一输入能恢复得更深。 | [5,000-token 例子](#prefix-steps)中，两版完整块都止于 4,608，旧版回退后最多命中 3,840，新版最多命中 4,608。可比较同一请求在两版的实际命中长度。[Ascend #16449](https://github.com/vllm-project/vllm-ascend/commit/7f6c984b1204a3e2f11bf018f881193a6d7203b7) |
+| 共享前缀的 GDN 检查点 | 如果 FULL 页能匹配得更远，GDN 的可恢复状态却停在较早位置，新版会把更远的匹配位置交给调度器。调度器可在有效边界切开 prefill 并保存状态。当前请求可能多切一次，以后具有同一前缀的请求可以少算一段。 | 按实际准入顺序比较同一前缀家族的命中深度，并核对前一条请求是否已走过该检查点。物理内核块 128 单独不能确定匹配粒度。[组间匹配差](../references/vllm-ascend-v0.30.0/vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L438) · [恢复位置](../references/vllm-v0.30.0/vllm/v1/core/kv_cache_manager.py#L312) · [调度器选择切点](../references/vllm-v0.30.0/vllm/v1/core/sched/scheduler.py#L495) |
+| 可复用页的驻留时间 | 0.30 优先重新分配没有缓存哈希的空闲块，给仍能匹配的页更多保留机会。原生池容量也从 625,620 增到 645,162 token。已释放的页仍可保留旧前缀。分配器复用该页就会淘汰旧内容，即使运行中的请求从未被抢占。 | 查看两次使用同一前缀之间的页回收、淘汰或复用距离。仅有 KV 使用率时，此项贡献未知。[空闲块回收](../references/vllm-v0.30.0/vllm/v1/core/block_pool.py#L770) |
+| 命中率的记账时机 | 0.23 查找前缀时即记录查询和命中 token。队头请求若分配 KV 失败，下轮再查会再记一遍。0.30 将记录移到成功准入之后。旧版重复查询低命中请求会拉低命中率。重复查询高命中请求则会抬高它。 | 比较已准入请求的真实本地命中 token 总数，同时单列查询尝试的命中数和查询数。引擎约每十秒打印一次，默认窗口保留最近约 1,000 条查询记录。按时间平均会重复加权同一批记录。[0.23 查询处](https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/vllm/v1/core/kv_cache_manager.py#L228) · [vLLM #48860](https://github.com/vllm-project/vllm/pull/48860) · [0.30 准入处](../references/vllm-v0.30.0/vllm/v1/core/sched/scheduler.py#L1202) · [窗口算法](../references/vllm-v0.30.0/vllm/v1/metrics/stats.py#L35) |
+
+<a id="native-profile-deepseek"></a>
+
+### 给本地 DeepSeek 的增量提取提示词
+
+```text
+只分析 2026-12-09 原生 N23/N30 的 233 请求 profile 轮次。整轮 1942.6645 / 1635.4652 秒，输入各 8,530,103，输出各 119,296。用已有 AISBench、服务日志、四个 rank 的 trace、已保存的 metrics 或逐请求结果。不要重跑。目标是解释 eager 少 129 次、图前向少 193 次，以及滚动 prefix hit 从 1.03% 升到 9.05%。按以下四张表输出，保留文件行号或事件名、单位和覆盖率。缺字段写“未记录”。
+
+1. 目标前向计数。将各版 trace 对齐各自 benchmark 活跃窗，交代时钟对齐依据、窗外及边界计数。分开目标 forward、draft_token、capture、warmup 和 replay。四 rank 互核，只取一份代表整模型。优先找逐步标记、真实 replay API 或 CUDAGraph Stats 的 Runtime Mode、Unpadded Tokens、Padded Tokens、Count，再核对 eager GDN/48、图任务更新/16。列两版 eager、图、总步数及占比。记录是否支持 932/803、2943/2750。一次性 Replaying aclgraph 提示不能计次数。
+
+2. eager 少在哪类批次。按 step ID 归并真实请求，用每请求 prompt_len、计入本地命中后的步前 computed、实际 q_len 划分纯 prefill、prefill+decode 混批、纯 decode、无法判定。只计目标模型有效行，分开新算 prompt、重算、验证、padding。对每类和两版列步数、实际请求数/步、新算 prompt 行总量及每步均值/p50/p90。对含新算 prompt 行的步算 C（总新算行）、P（步数）、D=C/P。对其余已判明没有新算 prompt 的步算 U。用 E=C/D+U 对账。给出按旧 D 计的工作量项 (C23−C30)/D23、每步装入行数的变化项 C30×(1/D23−1/D30)、零 prompt 步差 U23−U30，单位是步。分母或覆盖不足时不做分解。用数据集行号或实际输入 token 的哈希配对请求，核对 cached_tokens，再比较零命中/相同命中请求的切点、每请求参与的 prefill 步数、一批同时容纳几条 prefill。找一条可复核的切块实例。若只能取到 host shape，按可确认的形状分桶，并标出无法区分的类别。
+
+   若缺少 scheduler 字段，查 qwen_gdn_attention_core 的 core_attn_out 第一维 T，按目标层或同一前向去重，比较 T 的分布，并注明是否含 padding。若确认 T 是有效行且知道真实请求数 B，固定 MTP3 下 T>4×B 的步可排除普通纯验证批。T≤4×B 的步仍可能含 prompt。ChunkGDN 也可能处理混在 spec decode 批里的普通单 token decode，单独看到该核不能证明有新 prompt。
+
+3. 图少在哪类批次。每版列图内实际验证请求参与总次数 R（同一请求跨步分别计）、图内交付 token Y、R/G、Y/R，并核对图和 eager 交付之和。按实际 batch 分桶，列 MTP drafted/accepted/交付 token。用本轮整体验证率作旁证，区分 PC 命中和 MTP 接受率。单列旧图步中“全批 q=4，但至少一条请求 0<computed<prompt_len”的去重步数，检查新版是否走 eager。同时查两版哪些纯 decode 步因不满足宽度或图桶条件走 eager。缺少实际 batch 时，分别报告图桶大小与未补齐行数。Running 或补齐后的行数不能替代真实 batch。
+
+4. 查询命中和已服务请求复用。若有 metrics 快照，同一 engine 取窗末减窗初，核对 reset、其他流量和重复导出。列 vllm:prefix_cache_queries_total、vllm:prefix_cache_hits_total，以及 vllm:prompt_tokens_by_source_total 的 local_compute、local_cache_hit、external_kv_transfer。查 request_prefill_kv_computed_tokens 的 sum/count。若有响应，用 usage.prompt_tokens_details.cached_tokens 或相应字段，对每个成功请求去重，核对 233 条和输入总数。分别给查询口径 H/Q、成功请求本地命中 token/输入 token、新算输入 token。标明仅有 cached 总数时能否排除外部复用。找同一队头重复 lookup 未准入的计数。若能配对请求，报告零命中变有命中、已有命中变深或变浅的请求数和 token 差。按实际准入顺序查共享前缀家族、页边界、GDN 检查点、淘汰。只有十秒日志时，保留首/末/时间均值。完整覆盖时可另积分 Avg prompt throughput，用生成 token 积分核对覆盖，注明首尾缺窗及误差。
+
+结尾回答以下问题。129 个 eager 步中哪些变化能用工作量、组批或路径切换解释？图少 193 步时，图内实际批量或每请求产出如何变化？8.02 个百分点中能否确认实际多复用了多少 token？逐项区分实测、条件推算和未知。N30 缺设备 kernel，以上按步或 token 的结果不要换算成某项节省的端到端秒数。
+```
 
 ### 为什么两项合计 307.20 秒？
 
